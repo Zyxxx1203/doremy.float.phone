@@ -72,7 +72,9 @@ export function DualPetFloat() {
     pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
   }, []);
   const recordInteraction = useCallback((action: Action) => {
-    const sessionId = getActiveChatSessionId() || kvGet(LAST_SESSION_KEY);
+    const activeId = getActiveChatSessionId();
+    const activeSession = activeId ? findChatSessionById(activeId) : null;
+    const sessionId = activeSession && !activeSession.isGroup ? activeId : kvGet(LAST_SESSION_KEY);
     const session = sessionId ? findChatSessionById(sessionId) : null;
     if (!session || session.isGroup) return;
     const current = pendingInteraction.current;
@@ -119,8 +121,9 @@ export function DualPetFloat() {
       const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
       if (!message) return;
       const activeSessionId = getActiveChatSessionId();
-      if (activeSessionId) kvSet(LAST_SESSION_KEY, activeSessionId);
-      const targetSessionId = activeSessionId || kvGet(LAST_SESSION_KEY);
+      const activeSession = activeSessionId ? findChatSessionById(activeSessionId) : null;
+      if (activeSession && !activeSession.isGroup) kvSet(LAST_SESSION_KEY, activeSessionId);
+      const targetSessionId = activeSession && !activeSession.isGroup ? activeSessionId : kvGet(LAST_SESSION_KEY);
       if (message.sessionId !== targetSessionId || message.role !== "assistant") return;
       const raw = String(message.rawResponseText || message.content || "");
       const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\\s*:\\s*["']([^"']{1,24})["']/i)
