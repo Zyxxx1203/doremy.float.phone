@@ -12,8 +12,8 @@
 .dual-pet-person.argument.role,.dual-pet-person.apology.role{right:12px;transform:rotate(9deg);filter:grayscale(.25)}
 .dual-pet-person.holding:after,.dual-pet-person.resisting:after{content:"";position:absolute;right:-22px;top:34px;width:28px;border-top:3px solid #e59ab6;border-radius:50%;box-shadow:0 0 8px #e59ab688}
 .dual-pet-person.resisting{transition:none}
-.dual-pet-person.resisting.user{transform:translateX(calc(var(--pull, 0) * -1px))}
-.dual-pet-person.resisting.role{transform:translateX(calc(var(--pull, 0) * 1px))}
+.dual-pet-person.resisting.user{translate:calc(var(--pull, 0px) * -1) 0}
+.dual-pet-person.resisting.role{translate:var(--pull, 0px) 0}
 .dual-pet-wheel{position:absolute;bottom:105px;display:flex;gap:6px;padding:8px;background:rgba(255,255,255,.96);border:1px solid #ddd5e6;border-radius:22px;box-shadow:0 8px 28px #0002;pointer-events:auto;max-width:min(300px,94vw);flex-wrap:wrap}
 .dual-pet-root.interaction-top .dual-pet-wheel{top:125px;bottom:auto}
 .dual-pet-wheel button{width:47px;height:49px;border:0;background:#f7f2fa;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:#51445f}
