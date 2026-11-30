@@ -260,7 +260,7 @@ internal val SURVEY_AGENT_JS = """
     var items = plan.map(function (item) { return { q: String(item.q || ''), o: String(item.o || ''), used: false }; });
     var submitted = false;
     var pages = 0;
-    for (var i = 0; i < 60; i += 1) {
+    for (var i = 0; i < 180; i += 1) {
       var beforeText = textOf(document.body);
       var groups = radioGroups();
       if (groups.length) {
