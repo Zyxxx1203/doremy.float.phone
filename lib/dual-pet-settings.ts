@@ -10,6 +10,8 @@ export type DualPetSettings = {
   interactionPosition: "auto" | "top" | "bottom";
   userLabel: string;
   roleLabel: string;
+  userAvatarRef?: string;
+  roleAvatarRef?: string;
   allowAutonomousInteractions: boolean;
   interactionFrequency: "low" | "normal" | "high";
 };
