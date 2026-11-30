@@ -51,18 +51,34 @@ export function DualPetFloat() {
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const movedDuringDrag = useRef(false);
   const timers = useRef<number[]>([]);
+  const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
-  const recordInteraction = useCallback((action: Action, count = 1) => {
-    const sessionId = getActiveChatSessionId();
-    if (!sessionId) return;
-    const session = findChatSessionById(sessionId);
+  const flushInteraction = useCallback(() => {
+    const pending = pendingInteraction.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pendingInteraction.current = null;
+    const session = findChatSessionById(pending.sessionId);
     if (!session || session.isGroup) return;
     const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手" };
-    pushChatMessage({ sessionId, role: "system", content: count > 1 ? `桌宠互动：${labels[action]} × ${count}` : `桌宠互动：${labels[action]}`, origin: "chat" });
+    pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
   }, []);
+  const recordInteraction = useCallback((action: Action) => {
+    const sessionId = getActiveChatSessionId();
+    if (!sessionId || !findChatSessionById(sessionId)?.isGroup === false) return;
+    const current = pendingInteraction.current;
+    if (current && current.sessionId === sessionId && current.action === action) {
+      window.clearTimeout(current.timer);
+      current.count += 1;
+      current.timer = window.setTimeout(flushInteraction, 1800);
+      return;
+    }
+    flushInteraction();
+    pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 1800) };
+  }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
-  useEffect(() => () => timers.current.forEach(window.clearTimeout), []);
+  useEffect(() => () => { timers.current.forEach(window.clearTimeout); flushInteraction(); }, [flushInteraction]);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
     const timer = window.setTimeout(() => setPet(current => {
@@ -92,6 +108,7 @@ export function DualPetFloat() {
       const roll = Math.random();
       if (roll > 0.42) return current;
       const action: Action = current.userMood === "sad" || current.userMood === "hurt" ? "hug" : roll < 0.14 ? "kiss" : "hug";
+      recordInteraction(action);
       const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
       kvSet(STATE_KEY, JSON.stringify(next));
       window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
@@ -105,8 +122,7 @@ export function DualPetFloat() {
     const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
     recordInteraction(action);
     if (action === "bonk" || action === "scold") {
-      persist({ ...pet, phase: "approach", action, userMood: "angry", roleMood: "sad", affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() });
-      later(() => setPet(current => { if (current.phase !== "approach") return current; const next = { ...current, phase: "argument" as Phase }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 550);
+      persist({ ...pet, phase: "argument", action, userMood: "angry", roleMood: "sad", affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() });
       later(() => setPet(current => { if (current.phase !== "argument") return current; const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 2300);
       return;
     }
@@ -161,7 +177,7 @@ export function DualPetFloat() {
     onPointerCancel: onPetPointerUp,
   });
   return (
-    <div className={`dual-pet-root ${pet.phase !== "idle" && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
+    <div className={`dual-pet-root ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ "--pull": `${pull}px` } as React.CSSProperties} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "user" ? null : "user"); }} aria-label="我的小人">
