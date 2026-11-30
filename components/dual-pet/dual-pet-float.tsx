@@ -50,6 +50,8 @@ export function DualPetFloat() {
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const movedDuringDrag = useRef(false);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressed = useRef(false);
   const timers = useRef<number[]>([]);
   const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
@@ -158,7 +160,11 @@ export function DualPetFloat() {
     later(() => setPet(current => { const done = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1700);
   };
   const onPetPointerDown = (who: "user" | "role", event: React.PointerEvent<HTMLButtonElement>) => {
-    if (pet.phase !== "holding") return;
+    if (pet.phase !== "holding") {
+      longPressed.current = false;
+      longPressTimer.current = window.setTimeout(() => { longPressed.current = true; setMenu(who); }, 520);
+      return;
+    }
     dragStart.current = { x: event.clientX, y: event.clientY };
     setDragging(who);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -174,6 +180,7 @@ export function DualPetFloat() {
     }
   };
   const onPetPointerUp = () => {
+    if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
     if (pull >= 82) {
       persist({ ...pet, phase: "idle", action: null, showApology: false, lastInteractionAt: Date.now() });
       setMenu(null);
@@ -183,7 +190,19 @@ export function DualPetFloat() {
     dragStart.current = null; setDragging(null); setPull(0);
   };
   if (!settings.enabled) return null;
-  const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerHeight > 0 && window.innerHeight - 190 < 180);
+  const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerWidth < 700);
+  const tapPet = (who: "user" | "role", event: React.MouseEvent<HTMLButtonElement>) => {
+    if (movedDuringDrag.current) { movedDuringDrag.current = false; return; }
+    if (longPressed.current) { longPressed.current = false; return; }
+    const touchedHead = (event.target as HTMLElement).closest(".dual-pet-face") !== null;
+    setPet(current => {
+      const next = who === "user"
+        ? { ...current, userMood: (touchedHead ? "happy" : "neutral") as Mood }
+        : { ...current, roleMood: (touchedHead ? "shy" : "happy") as Mood, affection: clamp(current.affection + 1), lastMoodAt: Date.now() };
+      kvSet(STATE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
   const sharedProps = (who: "user" | "role") => ({
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPetPointerDown(who, event),
     onPointerMove: onPetPointerMove,
@@ -194,10 +213,10 @@ export function DualPetFloat() {
     <div className={`dual-pet-root ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
-      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "user" ? `${-pull}px 0` : "0 0" }} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "user" ? null : "user"); }} aria-label="我的小人">
+      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "user" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
         <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "role" ? `${pull}px 0` : "0 0" }} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "role" ? null : "role"); }} aria-label="角色小人">
+      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "role" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={16}/><span>{label}</span></button>)}</div>}
