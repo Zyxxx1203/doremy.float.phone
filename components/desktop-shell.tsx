@@ -17,7 +17,6 @@ import { PhoneSettingsApp } from "@/components/phone-settings-app";
 import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
-import { QuestionnaireApp } from "@/components/questionnaire/questionnaire-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
@@ -576,25 +575,15 @@ function migrateMemoArchiveIcon(layout: DesktopLayout, widgets: WidgetInstance[]
   return next;
 }
 
-const QUESTIONNAIRE_ICON_MIGRATION_KEY = "ai_phone_questionnaire_icon_v1";
-/** 老用户桌面上补一次「问卷」图标；只在首次迁移时执行，不复活用户删掉的图标。 */
+const QUESTIONNAIRE_ICON_MIGRATION_KEY = "ai_phone_questionnaire_private_app_v1";
+/** 问卷迁出桌面内置应用后，清理旧桌面入口；不再自动补回。 */
 function migrateQuestionnaireIcon(layout: DesktopLayout, widgets: WidgetInstance[], dock: DesktopIconId[], folders: DesktopFolderMap): DesktopLayout {
   if (kvGet(QUESTIONNAIRE_ICON_MIGRATION_KEY) === "1") return layout;
-  const folderMembers = new Set(Object.values(folders).flatMap(folder => folder.icons));
-  const already = getDesktopPageKeysForState(layout, widgets).some(pageKey => (layout[pageKey] ?? []).some(icon => icon.id === "questionnaire"));
-  if (already || dock.includes("questionnaire") || folderMembers.has("questionnaire")) {
-    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
-    return layout;
-  }
   const next = cloneDesktopLayout(layout, widgets);
-  ensureDesktopPage(next, "page3");
-  const widgetOcc = buildWidgetOccupancy(widgets.filter(widget => widget.page === 3));
-  const usedCells = new Set((next.page3 ?? []).map(icon => `${icon.row},${icon.col}`));
-  const free = findNearestFreeCell(3, 1, widgetOcc, usedCells);
-  if (free) {
-    next.page3.push({ id: "questionnaire", ...free });
-    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
+  for (const pageKey of getDesktopPageKeysForState(next, widgets)) {
+    next[pageKey] = (next[pageKey] ?? []).filter(icon => icon.id !== "questionnaire");
   }
+  kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
   return next;
 }
 
