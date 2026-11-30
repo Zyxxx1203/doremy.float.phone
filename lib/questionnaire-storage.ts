@@ -27,7 +27,7 @@ export type QuestionnaireRecord = {
     /** 原站结果页上的角色/类型名与描述（能识别 DOM 时）。 */
     officialResultName?: string;
     officialResultDescription?: string;
-    summary?: string;
+    summary?: string;\n    favorite?: boolean;
     createdAt: string;
 };
 
