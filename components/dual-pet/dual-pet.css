@@ -28,13 +28,19 @@
 .dual-pet-pull-zone small{font-size:10px;background:#fff9;padding:3px 7px;border-radius:10px;white-space:nowrap}
 .dual-pet-pull-zone.resisting{color:#c34f83}
 .dual-pet-sparkle{position:absolute;left:50%;top:22px;color:#d89bb6;pointer-events:none}
-.dual-pet-person.kiss.user,.dual-pet-person.hug.user,.dual-pet-person.pat.user{animation:dual-pet-affection .55s ease-in-out infinite alternate}
-.dual-pet-person.kiss.role{animation:dual-pet-blush .7s ease-in-out infinite alternate}
+.dual-pet-person.kiss.user,.dual-pet-person.hug.user{animation:dual-pet-lean-user .55s ease-in-out infinite alternate}
+.dual-pet-person.pat.user{animation:dual-pet-affection .55s ease-in-out infinite alternate}
+.dual-pet-person.kiss.role{animation:dual-pet-lean-role .7s ease-in-out infinite alternate}
+.dual-pet-person.hug.role{animation:dual-pet-hug-role .55s ease-in-out infinite alternate}
+.dual-pet-person.pat.role{animation:dual-pet-blush .7s ease-in-out infinite alternate}
 .dual-pet-person.bonk.user,.dual-pet-person.scold.user{animation:dual-pet-angry .18s ease-in-out 3}
 .dual-pet-person.bonk.role,.dual-pet-person.scold.role{animation:dual-pet-shake .25s ease-in-out 3}
 .dual-pet-person.makeup.role{animation:dual-pet-kneel .6s ease-in-out infinite alternate;transform-origin:bottom center}
 @keyframes dual-pet-affection{from{translate:0 0;scale:1}to{translate:0 -8px;scale:1.06}}
 @keyframes dual-pet-blush{from{scale:1}to{scale:1.08;rotate:4deg}}
+@keyframes dual-pet-lean-user{from{translate:0 0;scale:1}to{translate:9px -5px;scale:1.05}}
+@keyframes dual-pet-lean-role{from{translate:0 0;scale:1}to{translate:-9px -4px;scale:1.05}}
+@keyframes dual-pet-hug-role{from{translate:0 0;scale:1}to{translate:-10px 0;scale:1.06}}
 @keyframes dual-pet-angry{0%,100%{rotate:0}30%{rotate:-12deg}70%{rotate:12deg}}
 @keyframes dual-pet-shake{0%,100%{translate:0 0}50%{translate:5px 0}}
 @keyframes dual-pet-kneel{from{translate:0 0;scale:1}to{translate:0 8px;scale:1 .88}}
