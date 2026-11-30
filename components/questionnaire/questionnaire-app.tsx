@@ -67,7 +67,8 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     const [notice, setNotice] = useState("");
     const [record, setRecord] = useState<QuestionnaireRecord | null>(null);
     const [history, setHistory] = useState<QuestionnaireRecord[]>(() => loadQuestionnaireRecords());
-    const [tab, setTab] = useState<"run" | "history">("run");\n    const [historyFilter, setHistoryFilter] = useState<"all" | "favorites">("all");
+    const [tab, setTab] = useState<"run" | "history">("run");
+    const [historyFilter, setHistoryFilter] = useState<"all" | "favorites">("all");
     const [manualText, setManualText] = useState("");
     const [manualBusy, setManualBusy] = useState(false);
     const [officialBusy, setOfficialBusy] = useState(false);
@@ -87,7 +88,16 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
         window.setTimeout(() => setProgress(null), 900);
     };
 
-    const visibleHistory = history.filter(item => historyFilter === "all" || item.favorite);\n\n    const toggleFavorite = () => {\n        if (!record) return;\n        const updated = saveQuestionnaireRecord({ ...record, favorite: !record.favorite });\n        setRecord(updated);\n        setHistory(loadQuestionnaireRecords());\n    };\n\n    const selectedCharacter = useMemo(
+    const visibleHistory = history.filter(item => historyFilter === "all" || item.favorite);
+
+    const toggleFavorite = () => {
+        if (!record) return;
+        const updated = saveQuestionnaireRecord({ ...record, favorite: !record.favorite });
+        setRecord(updated);
+        setHistory(loadQuestionnaireRecords());
+    };
+
+    const selectedCharacter = useMemo(
         () => characters.find(character => character.id === characterId) || characters[0] || null,
         [characters, characterId],
     );
@@ -528,23 +538,29 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                     onDelete={() => removeRecord(record.id)}
                     onOfficial={() => void runOfficialSubmit()}
                     officialBusy={officialBusy}
+                    onToggleFavorite={toggleFavorite}
                 />
             )}
 
             {tab === "history" && (
-                <div className="space-y-2 px-1">
-                    {!history.length && <div className="rounded-2xl bg-white p-8 text-center text-sm text-stone-500"><ClipboardList size={22} className="mx-auto mb-2 text-stone-300" />还没有问卷记录</div>}
-                    {history.map(item => (
-                        <button type="button" key={item.id} onClick={() => { setRecord(item); setTab("run"); }} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#eee3e9] bg-white p-3 shadow-sm text-left">
+                <div className="space-y-3 px-1">
+                    <div className="flex gap-2 rounded-2xl bg-stone-100/80 p-1">
+                        <button type="button" onClick={() => setHistoryFilter("all")} className={"flex-1 rounded-xl px-3 py-2 text-xs " + (historyFilter === "all" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>全部记录</button>
+                        <button type="button" onClick={() => setHistoryFilter("favorites")} className={"flex-1 rounded-xl px-3 py-2 text-xs " + (historyFilter === "favorites" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>♥ 我的收藏</button>
+                    </div>
+                    {!visibleHistory.length && <div className="rounded-3xl bg-white p-8 text-center text-sm text-stone-500"><ClipboardList size={22} className="mx-auto mb-2 text-stone-300" />{historyFilter === "favorites" ? "还没有收藏的测评" : "还没有问卷记录"}</div>}
+                    {visibleHistory.map(item => (
+                        <button type="button" key={item.id} onClick={() => { setRecord(item); setTab("run"); }} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#eee3e9] bg-white p-3 text-left shadow-sm">
                             <span className="min-w-0">
                                 <span className="block truncate text-sm font-medium text-stone-800">{item.title}</span>
                                 <span className="mt-0.5 block text-xs text-stone-500">{item.characterName} · {stamp(item.createdAt)}{item.score ? " · " + item.score.top3[0]?.name + " " + item.score.top3[0]?.percent + "%" : ""}</span>
                             </span>
-                            <span className="shrink-0 text-xs text-stone-400">查看 ›</span>
+                            <span className="flex shrink-0 items-center gap-2 text-xs text-stone-400">{item.favorite && <Heart size={13} fill="currentColor" className="text-rose-400" />}查看 ›</span>
                         </button>
                     ))}
                 </div>
             )}
+
         </PageShell>
     );
 }
@@ -556,6 +572,7 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
     onDelete: () => void;
     onOfficial: () => void;
     officialBusy: boolean;
+    onToggleFavorite: () => void;
 }) {
     const answers = record.answers;
     return (
@@ -563,10 +580,15 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
             <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                        <p className="text-[10px] font-semibold tracking-[0.22em] text-[#b07c94]">YOUR CHARACTER RESULT</p>\n                        <p className="mt-2 text-xl font-semibold text-[#493447]">{record.score?.profile?.name || record.interpretation?.headline || record.title}</p>\n                        <p className="mt-1 text-xs text-stone-500">{record.title} · {record.characterName} 的专属结果</p>
+                        <p className="text-[10px] font-semibold tracking-[0.22em] text-[#b07c94]">YOUR CHARACTER RESULT</p>
+                        <p className="mt-2 text-xl font-semibold text-[#493447]">{record.score?.profile?.name || record.interpretation?.headline || record.title}</p>
+                        <p className="mt-1 text-xs text-stone-500">{record.title} · {record.characterName} 的专属结果</p>
                         <p className="mt-1 text-xs text-stone-500">{record.characterName} 的作答 · {stamp(record.createdAt)}</p>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">\n                        <button type="button" onClick={onToggleFavorite} aria-label={record.favorite ? "取消收藏" : "收藏结果"} className={"rounded-lg p-2 " + (record.favorite ? "text-rose-500" : "text-stone-400")}><Heart size={17} fill={record.favorite ? "currentColor" : "none"} /></button>\n                        <button type="button" onClick={onDelete} aria-label="删除记录" className="rounded-lg p-2 text-stone-400 hover:text-red-600"><Trash2 size={16} /></button>\n                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                        <button type="button" onClick={onToggleFavorite} aria-label={record.favorite ? "取消收藏" : "收藏结果"} className={"rounded-lg p-2 " + (record.favorite ? "text-rose-500" : "text-stone-400")}><Heart size={17} fill={record.favorite ? "currentColor" : "none"} /></button>
+                        <button type="button" onClick={onDelete} aria-label="删除记录" className="rounded-lg p-2 text-stone-400 hover:text-red-600"><Trash2 size={16} /></button>
+                    </div>
                 </div>
                 {record.score ? (
                     <>
