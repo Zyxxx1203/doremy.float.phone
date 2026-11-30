@@ -348,6 +348,49 @@ function extractStructuredQuestions(source: string): QuestionnaireQuestion[] {
     return found.slice(0, 500);
 }
 
+function extractJsQuestionLists(source: string): QuestionnaireQuestion[] {
+    const found: QuestionnaireQuestion[] = [];
+    const names = ["questionList", "quizQuestions", "testQuestions", "surveyQuestions", "questions", "QUESTIONS"];
+    for (const name of names) {
+        const block = extractBlock(source, name);
+        if (!block) continue;
+        for (const item of objectBlocks(block)) {
+            const questionMatch = item.match(/(?:^|[,{])\\s*(?:q|question|questionText|prompt|title|text)\\s*:\\s*(['"])((?:\\\\.|(?!\\1)[\\s\\S])*?)\\1/);
+            const optionsMatch = /(?:opts|options|choices|answers|alternatives)\\s*:\\s*\\[/.exec(item);
+            if (!questionMatch || !optionsMatch) continue;
+            const optionsStart = optionsMatch.index + optionsMatch[0].length - 1;
+            const optionsEnd = scanBalanced(item, optionsStart);
+            if (optionsEnd < 0) continue;
+            const optionsBlock = item.slice(optionsStart + 1, optionsEnd);
+            const labels: string[] = [];
+            const objectLabelRe = /(?:label|text|title|name|value|t)\\s*:\\s*(['"])((?:\\\\.|(?!\\1)[\\s\\S])*?)\\1/g;
+            let labelMatch: RegExpExecArray | null;
+            while ((labelMatch = objectLabelRe.exec(optionsBlock))) {
+                const label = decodeJsString(labelMatch[2]);
+                if (label && !labels.includes(label)) labels.push(label);
+            }
+            if (!labels.length) {
+                const stringRe = /(['"])((?:\\\\.|(?!\\1)[\\s\\S])*?)\\1/g;
+                while ((labelMatch = stringRe.exec(optionsBlock))) {
+                    const label = decodeJsString(labelMatch[2]);
+                    if (label && !labels.includes(label)) labels.push(label);
+                }
+            }
+            if (labels.length >= 2) found.push({
+                question: decodeJsString(questionMatch[2]).slice(0, 600),
+                options: labels.map((label, optionIndex) => ({ key: String(optionIndex + 1), label })),
+            });
+        }
+    }
+    const seen = new Set<string>();
+    return found.filter(item => {
+        const key = item.question.toLowerCase().replace(/\\s+/g, "");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).slice(0, 500);
+}
+
 function extractFieldsetQuestions(source: string): QuestionnaireQuestion[] {
     const found: QuestionnaireQuestion[] = [];
     const fieldsets = source.match(/<fieldset\b[^>]*>[\s\S]*?<\/fieldset>/gi) || [];
