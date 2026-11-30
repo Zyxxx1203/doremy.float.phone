@@ -7,6 +7,9 @@ export type DualPetSettings = {
   scale: number;
   opacity: number;
   showMoodBubble: boolean;
+  showAffection: boolean;
+  userLabel: string;
+  roleLabel: string;
   allowAutonomousInteractions: boolean;
   interactionFrequency: "low" | "normal" | "high";
 };
@@ -17,6 +20,9 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   scale: 1,
   opacity: 1,
   showMoodBubble: true,
+  showAffection: true,
+  userLabel: "我",
+  roleLabel: "TA",
   allowAutonomousInteractions: true,
   interactionFrequency: "normal",
 };
@@ -31,6 +37,9 @@ export function loadDualPetSettings(): DualPetSettings {
       ...DEFAULT_DUAL_PET_SETTINGS,
       ...value,
       enabled: value.enabled === true,
+      userLabel: typeof value.userLabel === "string" ? value.userLabel.slice(0, 8) : DEFAULT_DUAL_PET_SETTINGS.userLabel,
+      roleLabel: typeof value.roleLabel === "string" ? value.roleLabel.slice(0, 8) : DEFAULT_DUAL_PET_SETTINGS.roleLabel,
+      showAffection: value.showAffection !== false,
       scale: Math.max(0.75, Math.min(1.35, Number(value.scale) || 1)),
       opacity: Math.max(0.35, Math.min(1, Number(value.opacity) || 1)),
       interactionFrequency: ["low", "normal", "high"].includes(String(value.interactionFrequency))
