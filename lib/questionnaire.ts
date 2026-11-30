@@ -287,6 +287,86 @@ function extractTitle(html: string): string {
     return h1 ? stripVisibleText(h1[1]).slice(0, 120) : "";
 }
 
+function extractStructuredQuestions(source: string): QuestionnaireQuestion[] {
+    const roots: unknown[] = [];
+    const scripts = Array.from(source.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)).map(match => match[1]);
+    const candidates = [...scripts, source];
+    for (const candidate of candidates) {
+        const trimmed = candidate.trim();
+        if (!trimmed) continue;
+        try { roots.push(JSON.parse(trimmed)); } catch { /* most scripts are executable JS, not pure JSON */ }
+        const stateRe = /(?:__NEXT_DATA__|__INITIAL_STATE__|__NUXT__|__APOLLO_STATE__|__PRELOADED_STATE__)\\s*=\\s*([\\[{])/g;
+        let stateMatch: RegExpExecArray | null;
+        while ((stateMatch = stateRe.exec(candidate))) {
+            const start = stateMatch.index + stateMatch[0].length - 1;
+            const end = scanBalanced(candidate, start);
+            if (end < 0) continue;
+            try { roots.push(JSON.parse(candidate.slice(start, end + 1))); } catch { /* ignore non-JSON JS objects */ }
+        }
+    }
+    const found: QuestionnaireQuestion[] = [];
+    const seen = new Set<string>();
+    const visited = new WeakSet<object>();
+    const optionKeys = ["options", "choices", "answers", "alternatives", "optionList", "suggestedAnswer", "answerOptions"];
+    const add = (questionValue: unknown, rawOptions: unknown) => {
+        const question = typeof questionValue === "string" ? questionValue.trim() : "";
+        if (!question || !Array.isArray(rawOptions)) return;
+        const options = rawOptions.map((option, index) => {
+            if (typeof option === "string" || typeof option === "number") return { key: String(index + 1), label: String(option).trim() };
+            if (!option || typeof option !== "object") return null;
+            const item = option as Record<string, unknown>;
+            const label = item.text ?? item.label ?? item.title ?? item.name ?? item.value ?? item.description;
+            return label == null ? null : { key: String(item.key ?? item.id ?? item.value ?? index + 1), label: String(label).trim() };
+        }).filter((item): item is { key: string; label: string } => Boolean(item?.label));
+        if (options.length < 2) return;
+        const signature = question.toLowerCase().replace(/\\s+/g, "") + "|" + options.map(item => item.label).join("|");
+        if (seen.has(signature)) return;
+        seen.add(signature);
+        found.push({ question: question.slice(0, 600), options });
+    };
+    const visit = (value: unknown, depth: number) => {
+        if (!value || typeof value !== "object" || depth > 12) return;
+        if (visited.has(value as object)) return;
+        visited.add(value as object);
+        if (Array.isArray(value)) {
+            value.slice(0, 2500).forEach(item => visit(item, depth + 1));
+            return;
+        }
+        const item = value as Record<string, unknown>;
+        const type = String(item["@type"] ?? item.type ?? "");
+        const question = item.question ?? item.questionText ?? item.prompt ?? item.title ??
+            (/QuizQuestion|Question/i.test(type) ? item.text : undefined);
+        for (const key of optionKeys) {
+            if (Array.isArray(item[key])) {
+                add(question, item[key]);
+                break;
+            }
+        }
+        Object.values(item).forEach(child => visit(child, depth + 1));
+    };
+    roots.forEach(root => visit(root, 0));
+    return found.slice(0, 500);
+}
+
+function extractFieldsetQuestions(source: string): QuestionnaireQuestion[] {
+    const found: QuestionnaireQuestion[] = [];
+    const fieldsets = source.match(/<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/gi) || [];
+    for (const fieldset of fieldsets) {
+        const legend = fieldset.match(/<legend\\b[^>]*>([\\s\\S]*?)<\\/legend>/i);
+        if (!legend) continue;
+        const question = stripVisibleText(legend[1]);
+        const labels = Array.from(fieldset.matchAll(/<label\\b[^>]*>([\\s\\S]*?)<\\/label>/gi))
+            .map(match => stripVisibleText(match[1]))
+            .filter(Boolean);
+        const unique = Array.from(new Set(labels));
+        if (question && unique.length >= 2) found.push({
+            question: question.slice(0, 600),
+            options: unique.map((label, index) => ({ key: String(index + 1), label })),
+        });
+    }
+    return found;
+}
+
 export function parseQuestionnaireHtml(html: string): QuestionnaireMeta {
     const source = html.length > MAX_SOURCE ? html.slice(0, MAX_SOURCE) : html;
     const qsBlock = extractBlock(source, "QS");
@@ -299,6 +379,8 @@ export function parseQuestionnaireHtml(html: string): QuestionnaireMeta {
             likert = likertResult.likert;
         }
     }
+    if (!questions.length) questions = extractStructuredQuestions(source);
+    if (!questions.length) questions = extractFieldsetQuestions(source);
     const dimsBlock = extractBlock(source, "DIMS");
     const dimensions = dimsBlock ? extractDimensions(dimsBlock) : [];
     const orderBlock = extractBlock(source, "ORDER");
