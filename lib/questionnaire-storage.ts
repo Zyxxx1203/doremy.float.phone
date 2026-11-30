@@ -28,6 +28,7 @@ export type QuestionnaireRecord = {
     officialResultName?: string;
     officialResultDescription?: string;
     summary?: string;
+    favorite?: boolean;
     createdAt: string;
 };
 

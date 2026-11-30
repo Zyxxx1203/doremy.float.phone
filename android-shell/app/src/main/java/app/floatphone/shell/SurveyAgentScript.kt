@@ -139,6 +139,27 @@ internal val SURVEY_AGENT_JS = """
       return true;
     });
   }
+  function sliderGroups() {
+    return Array.prototype.slice.call(document.querySelectorAll('input[type=range]')).filter(visible).map(function (input) {
+      var min = Number(input.min || 0);
+      var max = Number(input.max || 100);
+      var stepValue = Number(input.step || 1);
+      var step = Number.isFinite(stepValue) && stepValue > 0 ? stepValue : 1;
+      var container = input.parentElement;
+      for (var i = 0; i < 5 && container && textOf(container).length < 3; i += 1) container = container.parentElement;
+      var labels = container ? Array.prototype.slice.call(container.querySelectorAll('label,[class*=label],[class*=scale]')).map(textOf).filter(Boolean) : [];
+      var count = labels.length >= 2 && labels.length <= 11
+        ? labels.length
+        : Math.min(11, Math.max(2, Math.floor((max - min) / step) + 1));
+      var values = Array.from({ length: count }, function (_, index) {
+        return Math.min(max, min + Math.round(((max - min) * index / (count - 1)) / step) * step);
+      });
+      var options = labels.length === count
+        ? labels
+        : values.map(function (value) { return String(value); });
+      return { input: input, min: min, max: max, step: step, values: values, options: options, container: container };
+    });
+  }
   function currentQuestion() {
     var qEl = document.querySelector('#qBody,#qtext,[class*=question-title],[class*=questionText],[class*=question_text],[class*=q-title],.question-title,.q-title');
     var question = qEl ? textOf(qEl) : '';
@@ -150,12 +171,19 @@ internal val SURVEY_AGENT_JS = """
         options = groups[0].options.map(function (option) { return option.text; }).filter(Boolean);
       }
     }
+    if (options.length < 2) {
+      var sliders = sliderGroups();
+      if (sliders.length === 1) {
+        if (!question && sliders[0].container) question = textOf(sliders[0].container).slice(0, 600);
+        options = sliders[0].options;
+      }
+    }
     if (!question || options.length < 2) return null;
     return { question: question.slice(0, 600), options: options.slice(0, 12) };
   }
   async function maybeStart() {
     for (var i = 0; i < 3; i += 1) {
-      if (radioGroups().length || optionEls().length) return;
+      if (radioGroups().length || optionEls().length || sliderGroups().length) return;
       var start = buttonBy(/开始测试|开始答题|重新测试|再测一次|重新测|重测|重新开始|开始|进入|继续|下一步/);
       if (!start) return;
       clickEl(start);
@@ -181,7 +209,7 @@ internal val SURVEY_AGENT_JS = """
     var collected = [];
     try { collected = JSON.parse(localStorage.getItem('__qnQuestions') || '[]'); } catch (error) { }
     if (!Array.isArray(collected)) collected = [];
-    for (var i = 0; i < 40; i += 1) {
+    for (var i = 0; i < 160; i += 1) {
       await sleep(450);
       var beforeText = textOf(document.body);
       pagesText += '\n\n[第' + (i + 1) + '页]\n' + beforeText;
@@ -198,8 +226,19 @@ internal val SURVEY_AGENT_JS = """
           try { group.options[0].input.click(); group.options[0].el.click(); } catch (error) { }
         });
       } else {
-        var opts = optionEls();
-        if (opts.length) clickEl(opts[0]);
+        var sliders = sliderGroups();
+        if (sliders.length) {
+          sliders.forEach(function (slider) {
+            try {
+              slider.input.value = String(slider.min);
+              slider.input.dispatchEvent(new Event('input', { bubbles: true }));
+              slider.input.dispatchEvent(new Event('change', { bubbles: true }));
+            } catch (error) { }
+          });
+        } else {
+          var opts = optionEls();
+          if (opts.length) clickEl(opts[0]);
+        }
       }
       await sleep(700);
       var next = buttonBy(/下一题|下一页|下一步|继续/);
@@ -211,7 +250,7 @@ internal val SURVEY_AGENT_JS = """
       }
       // 有些测试点完选项就自动跳到下一题，没有“下一题”按钮。
       var afterText = textOf(document.body);
-      if (afterText !== beforeText && (radioGroups().length || optionEls().length)) {
+      if (afterText !== beforeText && (radioGroups().length || optionEls().length || sliderGroups().length)) {
         pages += 1;
         await sleep(500);
         continue;
@@ -227,7 +266,7 @@ internal val SURVEY_AGENT_JS = """
     var items = plan.map(function (item) { return { q: String(item.q || ''), o: String(item.o || ''), used: false }; });
     var submitted = false;
     var pages = 0;
-    for (var i = 0; i < 60; i += 1) {
+    for (var i = 0; i < 180; i += 1) {
       var beforeText = textOf(document.body);
       var groups = radioGroups();
       if (groups.length) {
@@ -247,8 +286,22 @@ internal val SURVEY_AGENT_JS = """
         for (var m = 0; m < items.length; m += 1) { if (!items[m].used) { nextItem = items[m]; break; } }
         if (nextItem) {
           nextItem.used = true;
-          var option = pickOption(optionEls(), nextItem.o);
-          if (option) clickEl(option);
+          var sliders = sliderGroups();
+          if (sliders.length) {
+            sliders.forEach(function (slider) {
+              var pickedIndex = slider.options.findIndex(function (label) { return norm(label) === norm(nextItem.o); });
+              if (pickedIndex < 0) pickedIndex = 0;
+              var value = slider.values[pickedIndex] == null ? slider.min : slider.values[pickedIndex];
+              try {
+                slider.input.value = String(value);
+                slider.input.dispatchEvent(new Event('input', { bubbles: true }));
+                slider.input.dispatchEvent(new Event('change', { bubbles: true }));
+              } catch (error) { }
+            });
+          } else {
+            var option = pickOption(optionEls(), nextItem.o);
+            if (option) clickEl(option);
+          }
         }
       }
       await sleep(700);
@@ -263,7 +316,7 @@ internal val SURVEY_AGENT_JS = """
       if (submit && !remaining) { clickEl(submit); submitted = true; break; }
       // 自动跳题的问卷：点完选项页面已变，但没有“下一题”按钮。
       var afterText = textOf(document.body);
-      if (remaining && afterText !== beforeText && (radioGroups().length || optionEls().length)) {
+      if (remaining && afterText !== beforeText && (radioGroups().length || optionEls().length || sliderGroups().length)) {
         pages += 1;
         await sleep(500);
         continue;
