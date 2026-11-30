@@ -139,6 +139,21 @@ internal val SURVEY_AGENT_JS = """
       return true;
     });
   }
+  function sliderGroups() {
+    return Array.prototype.slice.call(document.querySelectorAll('input[type=range]')).filter(visible).map(function (input) {
+      var min = Number(input.min || 0);
+      var max = Number(input.max || 100);
+      var step = Math.max(1, Number(input.step || 1));
+      var count = Math.min(11, Math.max(2, Math.floor((max - min) / step) + 1));
+      var container = input.parentElement;
+      for (var i = 0; i < 5 && container && textOf(container).length < 3; i += 1) container = container.parentElement;
+      var labels = container ? Array.prototype.slice.call(container.querySelectorAll('label,[class*=label],[class*=scale]')).map(textOf).filter(Boolean) : [];
+      var options = labels.length >= 2 && labels.length <= 11
+        ? labels.slice(0, 11)
+        : Array.from({ length: count }, function (_, index) { return String(min + index * step); });
+      return { input: input, min: min, max: max, step: step, options: options, container: container };
+    });
+  }
   function currentQuestion() {
     var qEl = document.querySelector('#qBody,#qtext,[class*=question-title],[class*=questionText],[class*=question_text],[class*=q-title],.question-title,.q-title');
     var question = qEl ? textOf(qEl) : '';
@@ -148,6 +163,13 @@ internal val SURVEY_AGENT_JS = """
       if (groups.length === 1) {
         if (!question) question = groups[0].question;
         options = groups[0].options.map(function (option) { return option.text; }).filter(Boolean);
+      }
+    }
+    if (options.length < 2) {
+      var sliders = sliderGroups();
+      if (sliders.length === 1) {
+        if (!question && sliders[0].container) question = textOf(sliders[0].container).slice(0, 600);
+        options = sliders[0].options;
       }
     }
     if (!question || options.length < 2) return null;
@@ -181,7 +203,7 @@ internal val SURVEY_AGENT_JS = """
     var collected = [];
     try { collected = JSON.parse(localStorage.getItem('__qnQuestions') || '[]'); } catch (error) { }
     if (!Array.isArray(collected)) collected = [];
-    for (var i = 0; i < 40; i += 1) {
+    for (var i = 0; i < 160; i += 1) {
       await sleep(450);
       var beforeText = textOf(document.body);
       pagesText += '\n\n[第' + (i + 1) + '页]\n' + beforeText;
@@ -198,8 +220,19 @@ internal val SURVEY_AGENT_JS = """
           try { group.options[0].input.click(); group.options[0].el.click(); } catch (error) { }
         });
       } else {
-        var opts = optionEls();
-        if (opts.length) clickEl(opts[0]);
+        var sliders = sliderGroups();
+        if (sliders.length) {
+          sliders.forEach(function (slider) {
+            try {
+              slider.input.value = String(slider.min);
+              slider.input.dispatchEvent(new Event('input', { bubbles: true }));
+              slider.input.dispatchEvent(new Event('change', { bubbles: true }));
+            } catch (error) { }
+          });
+        } else {
+          var opts = optionEls();
+          if (opts.length) clickEl(opts[0]);
+        }
       }
       await sleep(700);
       var next = buttonBy(/下一题|下一页|下一步|继续/);
