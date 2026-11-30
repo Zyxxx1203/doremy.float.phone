@@ -44,3 +44,5 @@
 .dual-pet-person.collapsed.role{transform:translateX(43px);opacity:.72}
 .dual-pet-collapse{position:absolute;right:8px;top:0;pointer-events:auto;border:1px solid #e7dce8;background:#fff9;border-radius:12px;padding:4px 8px;font-size:10px;color:#8b6d86}
 .dual-pet-root.interaction-top .dual-pet-collapse{top:0}
+
+.dual-pet-person.role.holding:after,.dual-pet-person.role.resisting:after{left:-22px;right:auto}
