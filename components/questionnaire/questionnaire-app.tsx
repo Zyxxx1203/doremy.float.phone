@@ -555,6 +555,8 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                     onOfficial={() => void runOfficialSubmit()}
                     officialBusy={officialBusy}
                     onToggleFavorite={toggleFavorite}
+                    onAnotherCharacter={inviteNextCharacter}
+                    canInviteAnother={characters.length > 1}
                 />
             )}
 
@@ -589,6 +591,8 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
     onOfficial: () => void;
     officialBusy: boolean;
     onToggleFavorite: () => void;
+    onAnotherCharacter: () => void;
+    canInviteAnother: boolean;
 }) {
     const answers = record.answers;
     return (
