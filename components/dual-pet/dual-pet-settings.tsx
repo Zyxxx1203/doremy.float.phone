@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
 import { findChatSessionById, getActiveChatSessionId } from "@/lib/chat-storage";
 import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
+import { loadImageGenerationSettings } from "@/lib/settings-storage";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -25,6 +26,8 @@ export function DualPetSettingsPanel() {
     if (!file) return;
     if (!file.type.startsWith("image/")) { setAvatarStatus("请选择图片文件。"); return; }
     if (file.size > 15 * 1024 * 1024) { setAvatarStatus("图片不能超过 15 MB。"); return; }
+    const imageSettings = loadImageGenerationSettings();
+    if (imageSettings.provider === "novelai") { setAvatarStatus("当前 NovelAI 方案不支持把上传图片作为身份参考。请切换到支持参考图的 OpenAI 兼容生图方案。"); return; }
     setGenerating(target);
     setAvatarStatus("正在规范化形象，请稍等…");
     try {
