@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, ThumbsDown, Smile, X, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { CHAT_MESSAGE_PUSHED_EVENT, type ChatMessage } from "@/lib/chat-storage";
-import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy" | "tired" | "hurt";
@@ -60,7 +60,7 @@ export function DualPetFloat() {
   const timers = useRef<number[]>([]);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
-  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);\n  useEffect(() => { const disable = () => saveDualPetSettings({ ...loadDualPetSettings(), enabled: false }); window.addEventListener("dual-pet-request-disable", disable); return () => window.removeEventListener("dual-pet-request-disable", disable); }, []);
   useEffect(() => () => timers.current.forEach(window.clearTimeout), []);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
@@ -180,10 +180,10 @@ export function DualPetFloat() {
     <div className="dual-pet-root" style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => { const next = { ...pet, phase: "idle" as Phase, action: null, showApology: false }; persist(next); }}>再等等</button></div>}
-      <button className={`dual-pet-person user ${pet.userMood} ${pet.phase}`} onClick={() => setMenu(menu === "user" ? null : "user")} aria-label="我的小人">
+      <button className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} onClick={() => setMenu(menu === "user" ? null : "user")} aria-label="我的小人">
         <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button className={`dual-pet-person role ${pet.roleMood} ${pet.phase}`} onClick={() => setMenu(menu === "role" ? null : "role")} aria-label="角色小人">
+      <button className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} onClick={() => setMenu(menu === "role" ? null : "role")} aria-label="角色小人">
         <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => runAction(id)}><Icon size={16}/><span>{label}</span></button>)}</div>}
