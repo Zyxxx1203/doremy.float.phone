@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, ThumbsDown, Smile, X, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
+import { CHAT_MESSAGE_PUSHED_EVENT, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import "./dual-pet.css";
 
@@ -75,15 +76,35 @@ export function DualPetFloat() {
     return () => window.clearTimeout(timer);
   }, [pet.lastMoodAt, pet.roleMood]);
   useEffect(() => {
+    const applyMood = (labels: unknown[]) => {
+      const mood = labels.map(moodFromLabel).find(Boolean) as Mood | undefined;
+      if (!mood) return;
+      setPet(current => {
+        const next = { ...current, roleMood: mood, lastMoodAt: Date.now() };
+        kvSet(STATE_KEY, JSON.stringify(next));
+        return next;
+      });
+    };
     const onMood = (event: Event) => {
       const detail = (event as CustomEvent<{ emotion?: unknown; label?: unknown; tags?: unknown }>).detail;
       const labels = Array.isArray(detail?.tags) ? detail.tags : [detail?.emotion, detail?.label];
-      const mood = labels.map(moodFromLabel).find(Boolean) as Mood | undefined;
-      if (!mood) return;
-      setPet(current => { const next = { ...current, roleMood: mood, lastMoodAt: Date.now() }; kvSet(STATE_KEY, JSON.stringify(next)); return next; });
+      applyMood(labels);
+    };
+    const onChatMessage = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
+      if (!message || message.role !== "assistant") return;
+      const raw = String(message.rawResponseText || message.content || "");
+      const match = raw.match(/["']emotion["']\\s*:\\s*["'](neutral|happy|sad|angry|shy|worried)["']/i)
+        || raw.match(/\\[emotion\\s*:\\s*(neutral|happy|sad|angry|shy|worried)\\]/i);
+      if (!match) return;
+      applyMood([match[1]]);
     };
     window.addEventListener("character-emotion-updated", onMood);
-    return () => window.removeEventListener("character-emotion-updated", onMood);
+    window.addEventListener(CHAT_MESSAGE_PUSHED_EVENT, onChatMessage);
+    return () => {
+      window.removeEventListener("character-emotion-updated", onMood);
+      window.removeEventListener(CHAT_MESSAGE_PUSHED_EVENT, onChatMessage);
+    };
   }, []);
   useEffect(() => {
     if (!settings.enabled || !settings.allowAutonomousInteractions || pet.phase !== "idle" || pet.showApology) return;
