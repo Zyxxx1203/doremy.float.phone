@@ -46,6 +46,7 @@ export function DualPetFloat() {
   const [settings, setSettings] = useState<DualPetSettings>(loadDualPetSettings);
   const [pet, setPet] = useState<PetState>(readState);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
@@ -116,7 +117,7 @@ export function DualPetFloat() {
     };
   }, []);
   useEffect(() => {
-    if (!settings.enabled || !settings.allowAutonomousInteractions || pet.phase !== "idle" || pet.showApology) return;
+    if (!settings.enabled || !settings.allowAutonomousInteractions || collapsed || pet.phase !== "idle" || pet.showApology) return;
     const ranges = { low: 150000, normal: 90000, high: 50000 };
     const id = window.setTimeout(() => {
       if (Math.random() > 0.42) return;
@@ -131,7 +132,7 @@ export function DualPetFloat() {
       });
     }, ranges[settings.interactionFrequency]);
     return () => window.clearTimeout(id);
-  }, [settings.enabled, settings.allowAutonomousInteractions, settings.interactionFrequency, pet.phase, pet.userMood, pet.showApology, pet.lastInteractionAt, recordInteraction]);
+  }, [settings.enabled, settings.allowAutonomousInteractions, settings.interactionFrequency, pet.phase, pet.userMood, pet.showApology, pet.lastInteractionAt, recordInteraction, collapsed]);
   const runAction = (action: Action) => {
     if (!["idle", "holding"].includes(pet.phase)) return;
     setMenu(null);
@@ -192,6 +193,7 @@ export function DualPetFloat() {
   if (!settings.enabled) return null;
   const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerWidth < 700);
   const tapPet = (who: "user" | "role", event: React.MouseEvent<HTMLButtonElement>) => {
+    if (collapsed) { setCollapsed(false); return; }
     if (movedDuringDrag.current) { movedDuringDrag.current = false; return; }
     if (longPressed.current) { longPressed.current = false; return; }
     const touchedHead = (event.target as HTMLElement).closest(".dual-pet-face") !== null;
@@ -210,7 +212,7 @@ export function DualPetFloat() {
     onPointerCancel: onPetPointerUp,
   });
   return (
-    <div className={`dual-pet-root ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
+    <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "user" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
@@ -226,6 +228,7 @@ export function DualPetFloat() {
       {pet.phase === "interaction" && <div className="dual-pet-action-label">{pet.action === "kiss" ? "啵啵！" : pet.action === "hug" ? "抱紧紧" : pet.action === "pat" ? "摸摸头" : pet.action === "makeup" ? "疯狂求和…" : "互动中"}</div>}
       {pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{pull > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
       {pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{pull >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
+      <button className="dual-pet-collapse" onClick={() => setCollapsed(value => !value)}>{collapsed ? "展开" : "收纳"}</button>
       <span className="dual-pet-sparkle"><Sparkles size={12}/></span>
     </div>
   );
