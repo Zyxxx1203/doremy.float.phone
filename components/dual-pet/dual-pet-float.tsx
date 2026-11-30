@@ -95,8 +95,8 @@ export function DualPetFloat() {
       const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
       if (!message || message.role !== "assistant") return;
       const raw = String(message.rawResponseText || message.content || "");
-      const match = raw.match(/["']emotion["']\s*:\s*["'](neutral|happy|sad|angry|shy|worried)["']/i)
-        || raw.match(/\[emotion\s*:\s*(neutral|happy|sad|angry|shy|worried)\]/i);
+      const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\s*:\s*["']([^"']{1,24})["']/i)
+        || raw.match(/\[(?:emotion|mood|情绪|心情|表情)\s*[:：]\s*([^\]\n]{1,24})\]/i)
       if (!match) return;
       applyMood([match[1]]);
     };
