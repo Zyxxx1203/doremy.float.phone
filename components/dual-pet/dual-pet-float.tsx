@@ -62,7 +62,8 @@ export function DualPetFloat() {
   const timers = useRef<number[]>([]);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
-  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);\n  useEffect(() => { const disable = () => saveDualPetSettings({ ...loadDualPetSettings(), enabled: false }); window.addEventListener("dual-pet-request-disable", disable); return () => window.removeEventListener("dual-pet-request-disable", disable); }, []);
+  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => { const disable = () => saveDualPetSettings({ ...loadDualPetSettings(), enabled: false }); window.addEventListener("dual-pet-request-disable", disable); return () => window.removeEventListener("dual-pet-request-disable", disable); }, []);
   useEffect(() => () => timers.current.forEach(window.clearTimeout), []);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
