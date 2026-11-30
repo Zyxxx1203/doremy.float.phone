@@ -137,7 +137,7 @@ export function DualPetFloat() {
         kvSet(STATE_KEY, JSON.stringify(argued));
         return argued;
       }), 600);
-      later(() => setPet(current => { if (current.phase !== "argument") return current; const done = { ...current, phase: "idle" as Phase, action: null, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 2300);
+      later(() => setPet(current => { if (current.phase !== "argument") return current; const done = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 2300);
       return;
     }
     const next = { ...pet, phase: "approach" as Phase, action, affection: clamp(pet.affection + delta), roleMood: action === "kiss" ? "shy" as Mood : "happy" as Mood, lastInteractionAt: Date.now(), showApology: false };
@@ -152,7 +152,7 @@ export function DualPetFloat() {
       setPet(current => {
         if (current.phase !== "idle" && current.phase !== "holding") return current;
         if (mood === "angry") {
-          const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, roleMood: "sad" as Mood, lastInteractionAt: Date.now() };
+          const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, roleMood: "sad" as Mood, showApology: true, lastInteractionAt: Date.now() };
           kvSet(STATE_KEY, JSON.stringify(next));
           window.setTimeout(() => setPet(now => { if (now.phase !== "apology") return now; const done = { ...now, phase: "idle" as Phase, action: null, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1800);
           return next;
@@ -166,7 +166,7 @@ export function DualPetFloat() {
     }, 400);
   };
   const acceptMakeup = () => {
-    const next = { ...pet, phase: "apology" as Phase, action: "makeup" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, affection: clamp(pet.affection + 5), showApology: false, lastInteractionAt: Date.now() };
+    const next = { ...pet, phase: "interaction" as Phase, action: "makeup" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, affection: clamp(pet.affection + 5), showApology: false, lastInteractionAt: Date.now() };
     persist(next);
     later(() => setPet(current => { const done = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1700);
   };
@@ -179,7 +179,7 @@ export function DualPetFloat() {
   return (
     <div className="dual-pet-root" style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
-      {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => { const next = { ...pet, showApology: false }; persist(next); }}>再等等</button></div>}
+      {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => { const next = { ...pet, phase: "idle" as Phase, action: null, showApology: false }; persist(next); }}>再等等</button></div>}
       <button className={`dual-pet-person user ${pet.userMood} ${pet.phase}`} onClick={() => setMenu(menu === "user" ? null : "user")} aria-label="我的小人">
         <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
