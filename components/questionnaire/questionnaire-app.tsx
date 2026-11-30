@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ClipboardList, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ChevronLeft, ClipboardList, Heart, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { PageShell } from "@/components/ui/page-shell";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
@@ -67,7 +67,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     const [notice, setNotice] = useState("");
     const [record, setRecord] = useState<QuestionnaireRecord | null>(null);
     const [history, setHistory] = useState<QuestionnaireRecord[]>(() => loadQuestionnaireRecords());
-    const [tab, setTab] = useState<"run" | "history">("run");
+    const [tab, setTab] = useState<"run" | "history">("run");\n    const [historyFilter, setHistoryFilter] = useState<"all" | "favorites">("all");
     const [manualText, setManualText] = useState("");
     const [manualBusy, setManualBusy] = useState(false);
     const [officialBusy, setOfficialBusy] = useState(false);
@@ -87,7 +87,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
         window.setTimeout(() => setProgress(null), 900);
     };
 
-    const selectedCharacter = useMemo(
+    const visibleHistory = history.filter(item => historyFilter === "all" || item.favorite);\n\n    const toggleFavorite = () => {\n        if (!record) return;\n        const updated = saveQuestionnaireRecord({ ...record, favorite: !record.favorite });\n        setRecord(updated);\n        setHistory(loadQuestionnaireRecords());\n    };\n\n    const selectedCharacter = useMemo(
         () => characters.find(character => character.id === characterId) || characters[0] || null,
         [characters, characterId],
     );
@@ -457,7 +457,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
 
             {tab === "run" && !record && (
                 <div className="space-y-3 px-1">
-                    <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                    <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                         <p className="text-sm font-semibold text-stone-800">发现一份新测评</p>
                         <p className="mt-1 text-xs text-stone-500">粘贴测评链接，或把题目直接贴进来。静态网页、常见题库结构和动态页面都会尝试解析。</p>
                         <div className="mt-3 flex gap-2">
@@ -473,7 +473,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                         </div>
                     </div>
 
-                    <details className="rounded-2xl border border-stone-200 bg-white p-4">
+                    <details className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                         <summary className="cursor-pointer text-sm font-semibold text-stone-800">小程序 / 读不到的页面：手动粘贴题目</summary>
                         <p className="mt-1 text-xs text-stone-500">把题目和选项按行粘贴进来，格式随意；模型会整理成题目列表。微信小程序链接无法自动读取，用这里。</p>
                         <textarea
@@ -486,7 +486,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                         <button type="button" disabled={manualBusy} onClick={() => void extractManualQuestions()} className="mt-2 rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs text-stone-700 disabled:opacity-50">{manualBusy ? "提取中…" : "从粘贴内容提取题目"}</button>
                     </details>
 
-                    <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                    <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                         <p className="text-sm font-semibold text-stone-800">让谁来做</p>
                         <select value={characterId} onChange={event => setCharacterId(event.target.value)} className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm">
                             {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
@@ -499,7 +499,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                     </div>
 
                     {meta && meta.questions.length > 0 && (
-                        <div className="rounded-2xl border border-stone-200 bg-white p-4">
+                        <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                             <div className="flex items-center justify-between gap-2">
                                 <p className="text-sm font-semibold text-stone-800">{meta.title || "未命名问卷"}</p>
                                 <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-500">{meta.questions.length} 题</span>
@@ -535,7 +535,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                 <div className="space-y-2 px-1">
                     {!history.length && <div className="rounded-2xl bg-white p-8 text-center text-sm text-stone-500"><ClipboardList size={22} className="mx-auto mb-2 text-stone-300" />还没有问卷记录</div>}
                     {history.map(item => (
-                        <button type="button" key={item.id} onClick={() => { setRecord(item); setTab("run"); }} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
+                        <button type="button" key={item.id} onClick={() => { setRecord(item); setTab("run"); }} className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#eee3e9] bg-white p-3 shadow-sm text-left">
                             <span className="min-w-0">
                                 <span className="block truncate text-sm font-medium text-stone-800">{item.title}</span>
                                 <span className="mt-0.5 block text-xs text-stone-500">{item.characterName} · {stamp(item.createdAt)}{item.score ? " · " + item.score.top3[0]?.name + " " + item.score.top3[0]?.percent + "%" : ""}</span>
@@ -549,7 +549,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     );
 }
 
-function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, officialBusy }: {
+function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, officialBusy, onToggleFavorite }: {
     record: QuestionnaireRecord;
     onAgain: () => void;
     onNew: () => void;
@@ -560,13 +560,13 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
     const answers = record.answers;
     return (
         <div className="space-y-3 px-1">
-            <div className="rounded-2xl border border-stone-200 bg-white p-4">
+            <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                         <p className="text-[10px] font-semibold tracking-[0.22em] text-[#b07c94]">YOUR CHARACTER RESULT</p>\n                        <p className="mt-2 text-xl font-semibold text-[#493447]">{record.score?.profile?.name || record.interpretation?.headline || record.title}</p>\n                        <p className="mt-1 text-xs text-stone-500">{record.title} · {record.characterName} 的专属结果</p>
                         <p className="mt-1 text-xs text-stone-500">{record.characterName} 的作答 · {stamp(record.createdAt)}</p>
                     </div>
-                    <button type="button" onClick={onDelete} aria-label="删除记录" className="shrink-0 rounded-lg p-2 text-stone-400 hover:text-red-600"><Trash2 size={16} /></button>
+                    <div className="flex shrink-0 items-center gap-1">\n                        <button type="button" onClick={onToggleFavorite} aria-label={record.favorite ? "取消收藏" : "收藏结果"} className={"rounded-lg p-2 " + (record.favorite ? "text-rose-500" : "text-stone-400")}><Heart size={17} fill={record.favorite ? "currentColor" : "none"} /></button>\n                        <button type="button" onClick={onDelete} aria-label="删除记录" className="rounded-lg p-2 text-stone-400 hover:text-red-600"><Trash2 size={16} /></button>\n                    </div>
                 </div>
                 {record.score ? (
                     <>
@@ -647,7 +647,7 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
                 </div>
             )}
 
-            <div className="rounded-2xl border border-stone-200 bg-white p-4">
+            <div className="rounded-3xl border border-[#eee3e9] bg-white/95 p-4 shadow-[0_8px_28px_rgba(91,56,76,0.06)]">
                 <p className="text-sm font-semibold text-stone-800">答题卡</p>
                 <div className="mt-3 space-y-3">
                     {answers.map(answer => {
