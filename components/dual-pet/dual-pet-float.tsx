@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, ThumbsDown, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
-import { findChatSessionById, getActiveChatSessionId, pushChatMessage } from "@/lib/chat-storage";
+import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, pushChatMessage, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import "./dual-pet.css";
 
@@ -98,8 +98,20 @@ export function DualPetFloat() {
       const detail = (event as CustomEvent<{ emotion?: unknown; label?: unknown; tags?: unknown }>).detail;
       applyMood(Array.isArray(detail?.tags) ? detail.tags : [detail?.emotion, detail?.label]);
     };
+    const onChatMessage = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
+      if (!message || message.role !== "assistant") return;
+      const raw = String(message.rawResponseText || message.content || "");
+      const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\\s*:\\s*["']([^"']{1,24})["']/i)
+        || raw.match(/\\[(?:emotion|mood|情绪|心情|表情)\\s*[:：]\\s*([^\\]\\n]{1,24})\\]/i);
+      if (match) applyMood([match[1]]);
+    };
     window.addEventListener("character-emotion-updated", onMood);
-    return () => window.removeEventListener("character-emotion-updated", onMood);
+    window.addEventListener(CHAT_MESSAGE_PUSHED_EVENT, onChatMessage);
+    return () => {
+      window.removeEventListener("character-emotion-updated", onMood);
+      window.removeEventListener(CHAT_MESSAGE_PUSHED_EVENT, onChatMessage);
+    };
   }, []);
   useEffect(() => {
     if (!settings.enabled || !settings.allowAutonomousInteractions || pet.phase !== "idle" || pet.showApology) return;
@@ -182,10 +194,10 @@ export function DualPetFloat() {
     <div className={`dual-pet-root ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
-      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ "--pull": `${pull}px` } as React.CSSProperties} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "user" ? null : "user"); }} aria-label="我的小人">
+      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "user" ? `${-pull}px 0` : "0 0" }} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "user" ? null : "user"); }} aria-label="我的小人">
         <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} style={{ "--pull": `${pull}px` } as React.CSSProperties} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "role" ? null : "role"); }} aria-label="角色小人">
+      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "role" ? `${pull}px 0` : "0 0" }} onClick={() => { if (movedDuringDrag.current) { movedDuringDrag.current = false; return; } if (!dragging) setMenu(menu === "role" ? null : "role"); }} aria-label="角色小人">
         <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={16}/><span>{label}</span></button>)}</div>}
