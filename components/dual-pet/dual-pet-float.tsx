@@ -74,6 +74,7 @@ export function DualPetFloat() {
   const recordInteraction = useCallback((action: Action) => {
     const activeId = getActiveChatSessionId();
     const activeSession = activeId ? findChatSessionById(activeId) : null;
+    if (activeSession && !activeSession.isGroup && activeId) kvSet(LAST_SESSION_KEY, activeId);
     const sessionId = activeSession && !activeSession.isGroup ? activeId : kvGet(LAST_SESSION_KEY);
     const session = sessionId ? findChatSessionById(sessionId) : null;
     if (!session || session.isGroup) return;
