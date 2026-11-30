@@ -144,14 +144,19 @@ internal val SURVEY_AGENT_JS = """
       var min = Number(input.min || 0);
       var max = Number(input.max || 100);
       var step = Math.max(1, Number(input.step || 1));
-      var count = Math.min(11, Math.max(2, Math.floor((max - min) / step) + 1));
       var container = input.parentElement;
       for (var i = 0; i < 5 && container && textOf(container).length < 3; i += 1) container = container.parentElement;
       var labels = container ? Array.prototype.slice.call(container.querySelectorAll('label,[class*=label],[class*=scale]')).map(textOf).filter(Boolean) : [];
-      var options = labels.length >= 2 && labels.length <= 11
-        ? labels.slice(0, 11)
-        : Array.from({ length: count }, function (_, index) { return String(min + index * step); });
-      return { input: input, min: min, max: max, step: step, options: options, container: container };
+      var count = labels.length >= 2 && labels.length <= 11
+        ? labels.length
+        : Math.min(11, Math.max(2, Math.floor((max - min) / step) + 1));
+      var values = Array.from({ length: count }, function (_, index) {
+        return Math.min(max, min + Math.round(((max - min) * index / (count - 1)) / step) * step);
+      });
+      var options = labels.length === count
+        ? labels
+        : values.map(function (value) { return String(value); });
+      return { input: input, min: min, max: max, step: step, values: values, options: options, container: container };
     });
   }
   function currentQuestion() {
@@ -285,7 +290,7 @@ internal val SURVEY_AGENT_JS = """
             sliders.forEach(function (slider) {
               var pickedIndex = slider.options.findIndex(function (label) { return norm(label) === norm(nextItem.o); });
               if (pickedIndex < 0) pickedIndex = 0;
-              var value = Math.min(slider.max, slider.min + pickedIndex * slider.step);
+              var value = slider.values[pickedIndex] == null ? slider.min : slider.values[pickedIndex];
               try {
                 slider.input.value = String(value);
                 slider.input.dispatchEvent(new Event('input', { bubbles: true }));
