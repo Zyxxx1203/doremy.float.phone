@@ -20,6 +20,7 @@
 .dual-pet-affection span{color:#8c788d;margin-left:3px}
 .dual-pet-action-label{position:absolute;left:50%;bottom:99px;transform:translateX(-50%);background:#fff;border-radius:18px;padding:6px 12px;font-size:12px;box-shadow:0 4px 16px #0002;white-space:nowrap}
 .dual-pet-root.interaction-top .dual-pet-action-label{top:0;bottom:auto}
+.dual-pet-root.interaction-top .dual-pet-affection{top:auto;bottom:0}
 .dual-pet-apology{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;border-radius:16px;padding:8px 10px;box-shadow:0 4px 16px #0002;font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:auto}
 .dual-pet-apology button{border:0;border-radius:12px;padding:5px 8px;background:#f5eaf3;font-size:11px}
 .dual-pet-pull-zone{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;color:#c66c96;font-size:18px;pointer-events:none}
