@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ClipboardList, Heart, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { ChevronLeft, ClipboardList, Heart, Loader2, RefreshCw, Sparkles, Trash2, UsersRound } from "lucide-react";
 import { PageShell } from "@/components/ui/page-shell";
 import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
@@ -351,6 +351,15 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
         setNotice(meta ? "可以重新让 TA 答一次。" : "");
     };
 
+    const inviteNextCharacter = () => {
+        if (characters.length < 2) return;
+        const currentIndex = characters.findIndex(character => character.id === characterId);
+        const next = characters[(currentIndex + 1 + characters.length) % characters.length];
+        setCharacterId(next.id);
+        setRecord(null);
+        setNotice("下一位登场：" + next.name + "。这份测评还在，直接开始就好。");
+    };
+
     const startNewQuestionnaire = () => {
         setRecord(null);
         setMeta(null);
@@ -572,7 +581,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     );
 }
 
-function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, officialBusy, onToggleFavorite }: {
+function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, officialBusy, onToggleFavorite, onAnotherCharacter, canInviteAnother }: {
     record: QuestionnaireRecord;
     onAgain: () => void;
     onNew: () => void;
@@ -693,9 +702,10 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
                 </div>
             </div>
 
-            <div className="flex gap-2">
-                <button type="button" onClick={onAgain} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-700"><RefreshCw size={15} />再答一次</button>
-                <button type="button" onClick={onNew} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-700"><ChevronLeft size={15} />换一份问卷</button>
+            <div className="grid grid-cols-3 gap-2">
+                <button type="button" onClick={onAgain} className="flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-white px-2 py-2.5 text-xs text-stone-700"><RefreshCw size={14} />再答一次</button>
+                <button type="button" disabled={!canInviteAnother} onClick={onAnotherCharacter} className="flex items-center justify-center gap-1 rounded-xl border border-[#e8d7e1] bg-[#fbf3f7] px-2 py-2.5 text-xs text-[#754b64] disabled:opacity-40"><UsersRound size={14} />换个角色</button>
+                <button type="button" onClick={onNew} className="flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-white px-2 py-2.5 text-xs text-stone-700"><ChevronLeft size={14} />新测评</button>
             </div>
         </div>
     );
