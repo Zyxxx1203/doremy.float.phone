@@ -35,6 +35,8 @@ export type LifeOutputFollowRequest = {
 
 export type ParsedLifeOutput = {
     action?: string;
+    /** 这一轮结束后的当前现场描述（供生图与观察记录）；旧模型缺省时为空串。 */
+    sceneDescription: string;
     dialogue: string;
     dialogues: string[];
     planChange?: LifeOutputPlanChange;
@@ -217,11 +219,13 @@ function buildParsed(
         invitation?: LifeOutputInvitation;
         followRequest?: LifeOutputFollowRequest;
         toolCount?: number;
+        sceneDescription?: string;
     },
 ): ParsedLifeOutput {
     const cleanDialogues = dialogues.map(value => value.trim()).filter(Boolean);
     return {
         action: action?.trim() || undefined,
+        sceneDescription: extras?.sceneDescription ?? "",
         dialogue: cleanDialogues.join("\n"),
         dialogues: cleanDialogues,
         planChange: extras?.planChange,
@@ -280,7 +284,8 @@ function parseJsonObject(raw: string): ParsedLifeOutput | null {
     if (rawAction != null && typeof rawAction !== "string") issues.push("schema");
     if (rawDialogues != null && !Array.isArray(rawDialogues)) issues.push("schema");
     if (Array.isArray(rawDialogues) && rawDialogues.some(item => typeof item !== "string")) issues.push("schema");
-    return buildParsed(action, dialogues, "json", issues, { planChange, invitation, followRequest, toolCount });
+    const sceneDescription = asString(record.scene_description ?? record.sceneDescription).slice(0, 5000);
+    return buildParsed(action, dialogues, "json", issues, { planChange, invitation, followRequest, toolCount, sceneDescription });
 }
 
 function parseXml(raw: string): ParsedLifeOutput | null {

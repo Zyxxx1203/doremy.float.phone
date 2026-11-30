@@ -834,12 +834,27 @@ Deno.serve(async (request: Request) => {
      limit 5
   ) j;
 $CRON$)`);
+          // life-scheduler 的每分钟评估：负责重算 life_schedule_runtime 并续排
+          // life-scene 主任务。缺了它 push-generate 的运行态校验会一直失败，
+          // 生活离线主动消息永远发不出（SQL 文档里有同名任务；在线开关此前漏装）。
+          await sql.unsafe(`select cron.unschedule('ai-phone-life-schedule-evaluate')`).catch(() => {});
+          await sql.unsafe(`select cron.schedule('ai-phone-life-schedule-evaluate', '* * * * *', $CRON$
+  select net.http_post(
+    url     := '${supabaseUrl}/functions/v1/life-scheduler',
+    headers := jsonb_build_object('Content-Type', 'application/json'),
+    body    := jsonb_build_object(
+      'token', (select cron_secret from public.push_server_config where id = 'main')
+    ),
+    timeout_milliseconds := 5000
+  );
+$CRON$)`);
           await sql.unsafe(`select cron.schedule('ai-phone-personal-push-cron-cleanup', '0 3 * * *', $CRON$
   delete from cron.job_run_details where end_time < now() - interval '3 days';
 $CRON$)`);
           return json({ ok: true, scheduled: true });
         }
         await sql.unsafe("select cron.unschedule('ai-phone-personal-push-jobs-scan')").catch(() => {});
+        await sql.unsafe("select cron.unschedule('ai-phone-life-schedule-evaluate')").catch(() => {});
         await sql.unsafe("select cron.unschedule('ai-phone-personal-push-cron-cleanup')").catch(() => {});
         return json({ ok: true, scheduled: false });
       } finally {

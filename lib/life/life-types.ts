@@ -38,6 +38,8 @@ export type LifeEngineSettings = {
   maxConsecutiveActionOnly?: 0 | 1 | 2;
   /** 生活输出格式异常时是否自动修复重试一次。 */
   enableLifeFormatRepair?: boolean;
+  /** 「现场更新」写进生活观察记录的节流间隔（角色回合数）。现场描述本身每轮实时更新（同一次调用）。默认 5。 */
+  sceneDescriptionInterval?: number;
   /** 角色按日程移动时偶尔临时改去别处；只改变实际位置，不改日程。默认开启。 */
   enableSpontaneousDeviation?: boolean;
   /** 每个角色每天「临时起意」的次数上限（1~5）。默认 2。 */
@@ -148,6 +150,8 @@ export const DEFAULT_LIFE_ENGINE_SETTINGS: LifeEngineSettings = {
   proactiveSceneIntervalMaxMinutes: 15,
   enableLifeMessageNotifications: true,
   proactiveSceneSilenceMinutes: 10,
+  /** 现场描述每轮更新；这个间隔只控制「现场更新」观察记录多久写一条，避免刷屏。 */
+  sceneDescriptionInterval: 5,
   autoGenerateSceneImages: false,
   sceneImageCount: 1,
   sceneImageStyle: "温暖自然的生活感，电影级构图，表情与动作自然，保持角色外观一致",
@@ -304,6 +308,8 @@ export type LifeSceneState = {
   images?: LifeSceneImage[];
   /** AI-maintained summary of what is currently true in this specific scene; separate from the location dossier and raw chat log. */
   currentDescription?: string;
+  /** 角色回合计数：用于按 sceneDescriptionInterval 节流「现场更新」观察记录；描述本身每轮更新。 */
+  sceneDescriptionTurnCount?: number;
   /** Last scene-state fingerprint successfully auto-rendered; prevents duplicate cost after reopening. */
   lastAutoImageFingerprint?: string;
 };

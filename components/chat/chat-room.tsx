@@ -22,6 +22,7 @@ import { EmojiPanel, StickerPanel } from "./emoji-panel";
 import { StickerSearchSuggest } from "./sticker-search-suggest";
 import { StateValuesPanel } from "./state-values-panel";
 import { generateChatCompletion, generateOfflineChatCompletion, flattenCompletionResult, ChatEngineError } from "@/lib/chat-engine";
+import { characterEarn, characterSpend } from "@/lib/economy/character-ledger";
 import { formatOfflineTurnXml as formatOfflineTurnXmlShared, buildOfflinePromptHistory as buildOfflinePromptHistoryShared } from "@/lib/offline-prompt-builder";
 import { getStatusRegionConfig, isCustomStatusRegionActive, STATUS_REGION_UPDATED_EVENT } from "@/lib/chat-status-region";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
@@ -2414,14 +2415,29 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             const amtStr = amt != null ? `，金额:${amt}元` : "";
             sysText = `${charN}领取了${userN}的红包${amtStr}`;
             rawResponseText = `[${charN}领取了${userN}的红包]`;
+            // 角色收钱必须入角色账本，否则用户发出去的钱凭空消失。
+            if (amt != null && Number(amt) > 0) {
+                const beneficiaryId = resolveSessionCharacterId(session) || "";
+                if (beneficiaryId) {
+                    characterEarn(beneficiaryId, Number(amt), "红包", `${userN}发来的红包（${targetMsg.mediaData?.label || "红包"}）`, targetMsg.id);
+                }
+            }
         } else if (actionType === "decline_red_packet") {
             newStatus = "declined";
             sysText = `${charN}退回了${userN}的红包`;
             rawResponseText = `[${charN}退回了${userN}的红包]`;
         } else if (actionType === "accept_transfer") {
             newStatus = "received";
+            const amt = Number(targetMsg.mediaData?.amount ?? 0);
             sysText = `${charN}领取了${userN}的转账`;
             rawResponseText = `[${charN}领取了${userN}的转账]`;
+            // 转账同理：收款入角色账本；金额来自用户发送时已扣款的那笔。
+            if (amt > 0) {
+                const beneficiaryId = resolveSessionCharacterId(session) || "";
+                if (beneficiaryId) {
+                    characterEarn(beneficiaryId, amt, "转账", `${userN}转来的转账${targetMsg.mediaData?.label ? "：" + targetMsg.mediaData.label : ""}`, targetMsg.id);
+                }
+            }
         } else if (actionType === "accept_payment_request") {
             newStatus = "paid";
             sysText = `${charN}接受了${userN}的代付请求`;
@@ -3193,6 +3209,59 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     content: `${pokeSender} 拍了拍 ${pokeTarget}`,
                     mediaType: "poke",
                     mediaData: { pokeSender, pokeTarget },
+                });
+                continue;
+            }
+            // 角色主动给你转账/发红包：当场从角色账本扣款并入你的钱包，
+            // 否则钱凭空出现。余额不足时不出卡，改成一条系统说明。
+            if ((p.mediaType === "transfer" || p.mediaType === "red_packet") && !session.isGroup && p.mediaData?.status === "pending") {
+                const amount = Number(p.mediaData?.amount ?? 0);
+                const charId = resolveSessionCharacterId(session) || "";
+                const label = String(p.mediaData?.label || (p.mediaType === "transfer" ? "转账" : "红包"));
+                if (!charId || !Number.isFinite(amount) || amount <= 0) {
+                    pushFilteredPart(p);
+                    continue;
+                }
+                let debitOk = false;
+                let charTxId = "";
+                try {
+                    const ledger = characterSpend(charId, amount, p.mediaType === "transfer" ? "转账" : "红包", `发给${userN}的${label}`, "");
+                    charTxId = ledger.transactions[ledger.transactions.length - 1]?.id || "";
+                    debitOk = true;
+                } catch {
+                    debitOk = false;
+                }
+                if (!debitOk) {
+                    pushFilteredPart({ content: `${charN}想${p.mediaType === "transfer" ? "转" : "发"}给你 ${amount} 元，但 TA 的账本余额不足，没有发出。`, mediaType: "poke", mediaData: { pokeSender: charN, pokeTarget: userN } });
+                    continue;
+                }
+                const credit = creditWalletBalance(amount, `收到${charN}的${label}`, `${charN}${p.mediaType === "transfer" ? "转账" : "发红包"}：${label}`, p.mediaType === "transfer" ? "转账" : "红包");
+                const deposited = credit.ok && Boolean(credit.transaction);
+                pushFilteredPart({
+                    ...p,
+                    mediaData: {
+                        ...p.mediaData,
+                        amount,
+                        characterLedgerTransactionId: charTxId,
+                        // 角色发出时已经入账；用领取入账字段占位，用户再点「领取」时不会重复加钱。
+                        ...(deposited && credit.transaction ? { walletDepositTransactionId: credit.transaction.id } : {}),
+                        ...(p.mediaType === "transfer" ? { status: "received" as const } : {}),
+                    },
+                }, (message) => {
+                    if (p.mediaType === "red_packet" && deposited) {
+                        // 到账是钱包流水，不是角色说的话：用系统消息居中展示，别让它变成角色气泡。
+                        window.setTimeout(() => {
+                            pushChatMessage({
+                                sessionId: session.id,
+                                role: "system",
+                                content: `你收到了${charN}发来的红包 ${amount} 元，已存入钱包。`,
+                                status: "sent",
+                                createdAt: new Date(Date.now() + 1000).toISOString(),
+                                responseBatchId: createResponseBatchId(),
+                            });
+                        }, 50);
+                    }
+                    void message;
                 });
                 continue;
             }

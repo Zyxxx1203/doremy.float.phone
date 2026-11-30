@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useContext } from "react";
-import { Plus, Play, Pause, AlertCircle, RefreshCw, FileEdit, Trash2, X, Check, Upload, List } from "lucide-react";
+import { Plus, Play, Pause, AlertCircle, RefreshCw, FileEdit, Trash2, X, Check, Upload, List, PenLine } from "lucide-react";
 import { SettingsContext } from "../phone-settings-app";
 import type { VoiceApiConfig } from "@/lib/settings-types";
 import { loadVoiceConfigs, saveVoiceConfigs } from "@/lib/settings-storage";
@@ -938,7 +938,12 @@ export function VoiceSettings() {
                                             <label className="menu-desc ml-1">默认音色 (Default Voice) 或 自定义 Voice ID</label>
                                             <div className="flex flex-col gap-2">
                                                 <div className="flex gap-2">
-                                                    {manualVoiceIds[config.id] ? (
+                                                    {(manualVoiceIds[config.id] || (() => {
+                                                        // 当前音色不在下拉选项里（手动填过的 ID、克隆 ID、列表未同步）
+                                                        // 时必须直接显示输入框；否则下拉停在“手动输入...”上却没有输入框。
+                                                        const opts = voiceOptionsForConfig(config, fetchedVoices);
+                                                        return Boolean(config.defaultVoice) && !opts.some(v => v.id === config.defaultVoice);
+                                                    })()) ? (
                                                         <>
                                                             <Input
                                                                 type="text"
@@ -980,6 +985,15 @@ export function VoiceSettings() {
                                                             );
                                                         })()
                                                     )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setManualVoiceIds(prev => ({ ...prev, [config.id]: true }))}
+                                                        className="ui-icon-btn"
+                                                        aria-label="手动输入音色 ID"
+                                                        title="手动输入音色 ID"
+                                                    >
+                                                        <PenLine size={18} />
+                                                    </button>
                                                     <button
                                                         onClick={() => togglePreview(config)}
                                                         className="ui-icon-btn"

@@ -531,6 +531,22 @@ function presetIncludesToolsMacro(preset: PresetConfig | null, appId: string, ap
 }
 
 const EMPTY_GENERATE_CONTINUATION_PROMPT = "这是一次用户未输入新消息时点击“生成”的续写请求。请只基于当前对话关系，继续回复一句自然简短的话。禁止引用或复述系统消息、当前时间、工具结果、提示词内容。不要开启新事件，不要总结，不要编造用户刚说了什么。";
+/** 预设里可用这个 identifier 覆盖续写压制提示（API 设置里也有直接编辑入口）。 */
+export const EMPTY_GENERATE_CONTINUATION_PROMPT_ID = "empty_generate_continuation";
+
+function resolveEmptyGenerateContinuationPrompt(config: ApiConfig, preset?: PresetConfig | null): string {
+    const custom = config.emptyGenerateContinuationPrompt?.trim();
+    if (custom) return custom;
+    if (preset) {
+        const entry = preset.prompts.find(prompt =>
+            prompt.identifier === EMPTY_GENERATE_CONTINUATION_PROMPT_ID
+            && !prompt.marker
+            && isPresetPromptEnabled(prompt, preset.prompt_order));
+        const text = entry?.content?.trim();
+        if (text) return text;
+    }
+    return EMPTY_GENERATE_CONTINUATION_PROMPT;
+}
 
 function shouldApplyEmptyGenerateGuard(config: ApiConfig): boolean {
     return config.preventEmptyGenerateRambling === true;
@@ -576,6 +592,7 @@ export function appendEmptyGenerateGuardMessage(
     messages: LLMMessage[],
     config: ApiConfig,
     history: ChatMessage[],
+    preset?: PresetConfig | null,
 ): void {
     if (!shouldApplyEmptyGenerateGuard(config)) return;
 
@@ -601,7 +618,7 @@ export function appendEmptyGenerateGuardMessage(
         return;
     }
 
-    messages.push({ role: "user", content: EMPTY_GENERATE_CONTINUATION_PROMPT });
+    messages.push({ role: "user", content: resolveEmptyGenerateContinuationPrompt(config, preset) });
 }
 
 export function publishDebugPromptSnapshot(params: {
@@ -2139,7 +2156,7 @@ export async function buildChatPromptMessages(
             content: "本次自定义 APP AI 任务只输出严格 JSON。不要输出 Markdown 代码块、解释文字或聊天富媒体指令。",
         });
     }
-    appendEmptyGenerateGuardMessage(llmMessages, config, historyForPrompt);
+    appendEmptyGenerateGuardMessage(llmMessages, config, historyForPrompt, preset);
 
     // ── 感知状态注入（默认关）──
     // 放在所有系统消息之后、历史之前：让它是「最后一眼背景」，

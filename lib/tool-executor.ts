@@ -26,7 +26,7 @@ import { executeCustomAppToolCall } from "./custom-app-tool-runtime";
 import { executeLifeToolCall, isLifeToolName } from "./life/life-tools";
 import { appendLifeTimelineEntry, loadVirtualLifeState, saveVirtualLifeState } from "./life/life-storage";
 import { characterWorkspace, agentComputerRequest, isAgentComputerConfigured } from "./agent-computer";
-import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
+import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, LOCAL_MUSIC_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
 import { createPhotoWallId, loadPhotoWallState, savePhotoWallState, type PhotoWallDoodle, type PhotoWallCreationRecord, type PhotoWallPhoto } from "./photo-wall-storage";
 import { generateImageFromConfiguredApi } from "./image-generation-service";
 import {
@@ -60,7 +60,7 @@ import { loadMemoryEntriesByType, saveMemoryEntry } from "./memory-storage";
 import type { MemoryEntry } from "./memory-types";
 import { loadCharacters } from "./character-storage";
 import { characterEarn, characterSpend, ensureCharacterLedger, loadCharacterLedger } from "./economy/character-ledger";
-import { createFamilyCardForCharacter, loadFamilyCards, spendWithFamilyCard } from "./economy/family-card";
+import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCards, spendWithFamilyCard } from "./economy/family-card";
 import { answerAnonymousQuestion, askAnonymousQuestion, loadAnonymousQa } from "./anonymous-qa";
 import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJointFundPlanForCharacter } from "./economy/joint-fund";
 import { recordWalletBookkeeping } from "./wallet-storage";
@@ -68,6 +68,7 @@ import { createOrGetSession, loadChatMessages, loadChatSessions, resolveSessionC
 import { readCustomAppCollection } from "./custom-app-storage";
 import { FOCUS_COMPANION_APP_ID } from "./builtin-apps/focus-companion-meta";
 import { makeNativeToolName } from "./native-tool-name";
+import { ensureLocalMusicPermission, getLocalMusicState, listLocalMusic, listLocalMusicPage, pauseLocalMusic, playFromMusicSearch, playLocalMusic, resumeLocalMusic, setLocalMusicQueue } from "./shell-music";
 import {
     deleteCalendarScheduleItem,
     loadCalendarWeekPlan,
@@ -1759,8 +1760,21 @@ function isPhotoWallToolName(name: string): boolean {
     return name === "查看照片墙" || name === "添加照片到照片墙" || name === "在照片墙涂鸦";
 }
 
+function isLocalMusicToolName(name: string): boolean {
+    return name === "搜索本地音乐"
+        || name === "播放本地音乐"
+        || name === "暂停本地音乐"
+        || name === "继续播放本地音乐"
+        || name === "下一首本地音乐"
+        || name === "浏览本地音乐"
+        || name === "随机播放本地音乐"
+        || name === "查看本地音乐状态"
+        || name === "用音乐应用播放";
+}
+
 function isMusicControlToolName(name: string): boolean {
-    return name === "查看音乐状态"
+    return isLocalMusicToolName(name)
+        || name === "查看音乐状态"
         || name === "查看音乐库概览"
         || name === "查看歌单歌曲"
         || name === "搜索音乐"
@@ -2770,8 +2784,22 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             return { name: call.name, success: true, data: `支出 ¥${amount}（${category}）已记账，余额 ¥${ledger.balance}`, userNotice: `记了一笔支出：${note} · ¥${amount}` };
         }
         if (call.name === "查看亲属卡") {
+            // 选择性查询：角色主动调用才返回卡片与流水明细，不往记忆里塞推送。
             const cards = loadFamilyCards().filter(card => card.issuerId === characterId || card.beneficiaryId === characterId);
-            return { name: call.name, success: true, data: cards.length ? cards.map(card => `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${card.status === "active" ? "生效" : "暂停"}`).join("\n") : "现在没有和你相关的亲属卡", userNotice: cards.length ? "看了看亲属卡" : "没有亲属卡" };
+            if (!cards.length) return { name: call.name, success: true, data: "现在没有和你相关的亲属卡", userNotice: "没有亲属卡" };
+            const rawLimit = Number(call.args?.limit);
+            const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.floor(rawLimit))) : 10;
+            const requestedCardId = String(call.args?.cardId || "").trim();
+            const scoped = requestedCardId ? cards.filter(card => card.id === requestedCardId) : cards;
+            if (requestedCardId && !scoped.length) throw new Error("找不到这张亲属卡，或它和你无关");
+            const lines = scoped.map(card => {
+                const txs = loadFamilyCardTransactions(card.id).slice(0, limit);
+                const head = `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${card.status === "active" ? "生效" : "暂停"}`;
+                if (!txs.length) return head + "\n  （这张卡还没有消费流水）";
+                const body = txs.map(tx => `  ${new Date(tx.at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${tx.title}${tx.detail ? "：" + tx.detail : ""} · ¥${tx.amount} · 用后已用 ¥${tx.usedAfter}`).join("\n");
+                return head + "\n" + body;
+            }).join("\n");
+            return { name: call.name, success: true, data: lines, userNotice: "看了看亲属卡" };
         }
         if (call.name === "使用亲属卡") {
             const cardId = String(call.args?.cardId || "").trim();
@@ -3028,15 +3056,17 @@ async function executePhotoWallTool(call: ToolCall, context?: ToolExecutionConte
 }
 
 async function executeMusicControlTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
-    const capability = getInternalCapability(MUSIC_CONTROL_CAPABILITY_ID);
+    const isLocal = isLocalMusicToolName(call.name);
+    const capability = getInternalCapability(isLocal ? LOCAL_MUSIC_CAPABILITY_ID : MUSIC_CONTROL_CAPABILITY_ID);
+    const capabilityLabel = isLocal ? "手机本地音乐" : "网易云音乐";
     if (!capability || !capability.enabled || capability.mode === "off") {
         return {
             name: call.name,
             success: false,
-            error: "网易云音乐能力未启用",
+            error: `${capabilityLabel}能力未启用`,
             continueConversation: false,
             persistToHistory: false,
-            userNotice: "网易云音乐能力未启用",
+            userNotice: `${capabilityLabel}能力未启用`,
         };
     }
 
@@ -3044,10 +3074,10 @@ async function executeMusicControlTool(call: ToolCall, context?: ToolExecutionCo
         return {
             name: call.name,
             success: false,
-            error: "当前场景暂不支持网易云音乐动作",
+            error: `当前场景暂不支持${capabilityLabel}动作`,
             continueConversation: false,
             persistToHistory: false,
-            userNotice: "当前场景暂不支持网易云音乐动作",
+            userNotice: `当前场景暂不支持${capabilityLabel}动作`,
         };
     }
 
@@ -3061,6 +3091,24 @@ async function executeMusicControlTool(call: ToolCall, context?: ToolExecutionCo
                 return await executeMusicPlaylistTracksTool(call.args);
             case "搜索音乐":
                 return await executeMusicSearchTool(call.args);
+            case "搜索本地音乐":
+                return await executeLocalMusicSearchTool(call.args);
+            case "浏览本地音乐":
+                return await executeLocalMusicBrowseTool(call.args);
+            case "随机播放本地音乐":
+                return await executeLocalMusicRandomTool();
+            case "查看本地音乐状态":
+                return executeLocalMusicStatusTool();
+            case "播放本地音乐":
+                return executeLocalMusicPlayTool(call.args);
+            case "暂停本地音乐":
+                return executeLocalMusicPauseTool("pause");
+            case "继续播放本地音乐":
+                return executeLocalMusicPauseTool("resume");
+            case "下一首本地音乐":
+                return executeLocalMusicNextTool();
+            case "用音乐应用播放":
+                return executeLocalMusicAppPlayTool(call.args);
             case "播放音乐":
                 return await executeMusicPlayTool(call.args);
             case "加入播放列表":
@@ -3631,15 +3679,211 @@ async function executeMusicSearchTool(args: Record<string, unknown>): Promise<To
     });
 }
 
-async function executeMusicPlayTool(args: Record<string, unknown>): Promise<ToolResult> {
-    const { result, bridge } = getMusicBridgeResult("播放音乐");
-    if (result || !bridge) return result!;
+// ── 本地音乐工具（壳桥：MediaStore 搜索 + 内置播放器） ─────────────
 
+type ShellLocalTrack = { title: string; artist: string; album: string; path: string; duration: number };
+let lastLocalMusicTracks: ShellLocalTrack[] = [];
+let lastLocalMusicIndex = 0;
+
+function localMusicShellAvailable(): boolean {
+    return typeof window !== "undefined"
+        && Boolean((window as unknown as { AndroidShell?: { listLocalMusic?: unknown } }).AndroidShell?.listLocalMusic);
+}
+
+async function executeLocalMusicSearchTool(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!localMusicShellAvailable()) {
+        return { name: "搜索本地音乐", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    if (!(await ensureLocalMusicPermission())) {
+        return { name: "搜索本地音乐", success: false, error: "没有获得读取本地音频的权限（系统弹窗被拒绝或超时）", continueConversation: false, persistToHistory: false, userNotice: "需要允许读取本地音频" };
+    }
+    const query = String(args.query ?? args.keyword ?? "").trim();
+    lastLocalMusicTracks = listLocalMusic(query);
+    lastLocalMusicIndex = 0;
+    setLocalMusicQueue(lastLocalMusicTracks);
+    if (!lastLocalMusicTracks.length) {
+        return { name: "搜索本地音乐", success: true, data: `手机里没找到匹配「${query}」的本地音乐。可以用「用音乐应用播放」拉起 QQ 音乐/系统播放器搜索，或换关键词再搜。`, userNotice: "本地没有匹配的歌" };
+    }
+    const lines = lastLocalMusicTracks.map((track, index) => `${index + 1}. ${track.title} · ${track.artist || "未知歌手"}${track.album ? " · " + track.album : ""}`).join("\n");
+    return { name: "搜索本地音乐", success: true, data: `手机里找到 ${lastLocalMusicTracks.length} 首：\n${lines}\n\n用「播放本地音乐」(index 序号) 播放。`, userNotice: `找到 ${lastLocalMusicTracks.length} 首本地音乐` };
+}
+
+function executeLocalMusicStatusTool(): ToolResult {
+    if (!localMusicShellAvailable()) {
+        return { name: "查看本地音乐状态", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    const state = getLocalMusicState();
+    if (!state?.ok) {
+        return { name: "查看本地音乐状态", success: false, error: state?.error || "当前壳不支持读取播放状态", userNotice: "读取本地播放状态失败" };
+    }
+    if (!state.title) {
+        return { name: "查看本地音乐状态", success: true, data: "当前没有本地音乐在播放。", userNotice: "当前没有本地音乐在播" };
+    }
+    const formatTime = (ms: number) => {
+        const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+        return Math.floor(totalSeconds / 60) + ":" + String(totalSeconds % 60).padStart(2, "0");
+    };
+    const index = lastLocalMusicTracks.findIndex(track => track.path === state.path);
+    const next = index >= 0 ? lastLocalMusicTracks[index + 1] : null;
+    const queueNote = state.total > 0 ? `（队列第 ${Math.max(0, state.index) + 1}/${state.total} 首）` : "";
+    return {
+        name: "查看本地音乐状态",
+        success: true,
+        data: `当前${state.playing ? "正在播放" : "已暂停"}：${state.title} · ${state.artist || "未知歌手"}${queueNote}；进度 ${formatTime(state.position)}/${formatTime(state.duration)}。${next ? "下一首：" + next.title : "已经是队列最后一首"}`,
+        userNotice: state.playing ? `正在播放「${state.title}」` : `「${state.title}」已暂停`,
+    };
+}
+
+async function executeLocalMusicBrowseTool(args: Record<string, unknown>): Promise<ToolResult> {
+    if (!localMusicShellAvailable()) {
+        return { name: "浏览本地音乐", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    if (!(await ensureLocalMusicPermission())) {
+        return { name: "浏览本地音乐", success: false, error: "没有获得读取本地音频的权限", continueConversation: false, persistToHistory: false, userNotice: "需要允许读取本地音频" };
+    }
+    const NL = String.fromCharCode(10);
+    const query = String(args.query ?? args.keyword ?? "").trim();
+    const random = String(args.mode ?? "").trim().toLowerCase() === "random" || Boolean(args.random);
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(args.limit) || 20)));
+    const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
+    const page = listLocalMusicPage(query, limit, offset, random);
+    if (!page.ok) {
+        return { name: "浏览本地音乐", success: false, error: page.error || "本地曲库读取失败", userNotice: "本地曲库读取失败" };
+    }
+    lastLocalMusicTracks = page.tracks;
+    lastLocalMusicIndex = 0;
+    setLocalMusicQueue(lastLocalMusicTracks);
+    if (!page.tracks.length) {
+        const atEnd = offset > 0 && page.total > 0;
+        return {
+            name: "浏览本地音乐",
+            success: true,
+            data: atEnd ? `已经到曲库末尾了，共 ${page.total} 首。` : (query ? `本地没有匹配「${query}」的歌。` : "手机本地曲库是空的。"),
+            userNotice: atEnd ? "已经到曲库末尾" : "本地没有歌",
+        };
+    }
+    const lines = page.tracks.map((track, index) => `${index + 1}. ${track.title} · ${track.artist || "未知歌手"}${track.album ? " · " + track.album : ""}`).join(NL);
+    const range = random ? `随机抽取 ${page.tracks.length} 首` : `第 ${offset + 1}-${offset + page.tracks.length} 首`;
+    const nextHint = !random && offset + page.tracks.length < page.total ? `${NL}继续看下一页：offset=${offset + page.tracks.length}。` : "";
+    return {
+        name: "浏览本地音乐",
+        success: true,
+        data: `本地曲库${query ? `（匹配「${query}」）` : ""}共 ${page.total} 首，${range}：${NL}${lines}${NL}${NL}用「播放本地音乐」(index 序号) 播放或推荐。${nextHint}`,
+        userNotice: `看了 ${page.tracks.length} 首（共 ${page.total} 首）`,
+    };
+}
+
+async function executeLocalMusicRandomTool(): Promise<ToolResult> {
+    if (!localMusicShellAvailable()) {
+        return { name: "随机播放本地音乐", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    if (!(await ensureLocalMusicPermission())) {
+        return { name: "随机播放本地音乐", success: false, error: "没有获得读取本地音频的权限", continueConversation: false, persistToHistory: false, userNotice: "需要允许读取本地音频" };
+    }
+    const page = listLocalMusicPage("", 10, 0, true);
+    if (!page.ok) return { name: "随机播放本地音乐", success: false, error: page.error || "本地曲库读取失败", userNotice: "本地曲库读取失败" };
+    if (!page.tracks.length) return { name: "随机播放本地音乐", success: true, data: "手机本地曲库是空的。", userNotice: "本地没有歌" };
+    const track = page.tracks[0];
+    const played = playLocalMusic(track.path, track.title, track.artist, track.album);
+    if (!played.ok) return { name: "随机播放本地音乐", success: false, error: played.error || "播放失败", userNotice: "本地播放失败" };
+    lastLocalMusicTracks = page.tracks;
+    lastLocalMusicIndex = 0;
+    setLocalMusicQueue(lastLocalMusicTracks);
+    return {
+        name: "随机播放本地音乐",
+        success: true,
+        data: `从本地曲库随机播放：${track.title} · ${track.artist || "未知歌手"}${track.album ? " · " + track.album : ""}（库内共 ${page.total} 首）`,
+        userNotice: `随机播放「${track.title}」`,
+    };
+}
+
+function executeLocalMusicPlayTool(args: Record<string, unknown>): ToolResult {
+    if (!lastLocalMusicTracks.length) {
+        return { name: "播放本地音乐", success: false, error: "先用「搜索本地音乐」找歌", continueConversation: false, persistToHistory: false, userNotice: "先搜索本地音乐" };
+    }
+    const rawIndex = Number(args.index);
+    const index = Number.isFinite(rawIndex) && rawIndex >= 1 && rawIndex <= lastLocalMusicTracks.length
+        ? Math.floor(rawIndex) - 1
+        : lastLocalMusicIndex;
+    const track = lastLocalMusicTracks[index];
+    if (!track) return { name: "播放本地音乐", success: false, error: "序号超出搜索结果范围" };
+    const played = playLocalMusic(track.path, track.title, track.artist, track.album);
+    if (!played.ok) return { name: "播放本地音乐", success: false, error: played.error || "播放失败", userNotice: "本地播放失败" };
+    lastLocalMusicIndex = index;
+    return { name: "播放本地音乐", success: true, data: `正在播放本地文件「${track.title}」· ${track.artist || "未知歌手"}`, userNotice: `正在播放「${track.title}」` };
+}
+
+function executeLocalMusicPauseTool(mode: "pause" | "resume"): ToolResult {
+    if (!localMusicShellAvailable()) {
+        return { name: mode === "pause" ? "暂停本地音乐" : "继续播放本地音乐", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    const ok = mode === "pause" ? pauseLocalMusic() : resumeLocalMusic();
+    const label = mode === "pause" ? "已暂停本地音乐" : "已继续播放本地音乐";
+    return { name: mode === "pause" ? "暂停本地音乐" : "继续播放本地音乐", success: true, data: ok ? label : "当前没有本地音乐在播", userNotice: label };
+}
+
+function executeLocalMusicNextTool(): ToolResult {
+    if (!lastLocalMusicTracks.length) {
+        return { name: "下一首本地音乐", success: false, error: "先用「搜索本地音乐」找歌", continueConversation: false, persistToHistory: false, userNotice: "先搜索本地音乐" };
+    }
+    const nextIndex = (lastLocalMusicIndex + 1) % lastLocalMusicTracks.length;
+    const track = lastLocalMusicTracks[nextIndex];
+    const played = playLocalMusic(track.path, track.title, track.artist, track.album);
+    if (!played.ok) return { name: "下一首本地音乐", success: false, error: played.error || "播放失败", userNotice: "本地播放失败" };
+    lastLocalMusicIndex = nextIndex;
+    return { name: "下一首本地音乐", success: true, data: `切到下一首：${track.title} · ${track.artist || "未知歌手"}`, userNotice: `下一首「${track.title}」` };
+}
+
+function executeLocalMusicAppPlayTool(args: Record<string, unknown>): ToolResult {
+    if (!localMusicShellAvailable()) {
+        return { name: "用音乐应用播放", success: false, error: "手机本地音乐只在安卓壳里可用", continueConversation: false, persistToHistory: false, userNotice: "需要安卓壳环境" };
+    }
+    const query = String(args.query ?? args.keyword ?? args.title ?? "").trim();
+    if (!query) return { name: "用音乐应用播放", success: false, error: "缺少 query", userNotice: "缺少歌名" };
+    const search = playFromMusicSearch(query);
+    if (!search.ok) {
+        return { name: "用音乐应用播放", success: false, error: `没有找到能播放「${query}」的音乐应用`, userNotice: "没找到可用的音乐应用" };
+    }
+    const via = search.via === "qq" ? "QQ 音乐" : "系统音乐播放器";
+    return { name: "用音乐应用播放", success: true, data: `已拉起${via}搜索并播放「${query}」`, userNotice: `已用${via}播放「${query}」` };
+}
+
+async function executeMusicPlayTool(args: Record<string, unknown>): Promise<ToolResult> {
     const source = cleanToolString(args.source, 20);
     const songId = args.songId ?? args.song_id ?? args.id;
     const query = cleanToolString(args.query ?? args.keyword ?? args.title, 160);
+    const hasSongId = songId !== undefined && songId !== null && String(songId).trim().length > 0;
 
-    if (songId !== undefined && songId !== null && String(songId).trim()) {
+    // 方案 C：默认先搜手机本地文件，本地没有 → 拉起 QQ 音乐/系统播放器搜索；只有显式 netease 才走网易云。
+    // 必须放在 getMusicBridgeResult 之前：网易云播放器未就绪/未打开时，本地播放与 QQ 音乐仍然可用。
+    if (!hasSongId && query && source.toLowerCase() !== "netease" && localMusicShellAvailable()) {
+        const allowed = await ensureLocalMusicPermission();
+        const localTracks = allowed ? listLocalMusic(query) : [];
+        if (localTracks.length) {
+            const track = localTracks[0];
+            const playedLocal = playLocalMusic(track.path, track.title, track.artist, track.album);
+            if (playedLocal.ok) {
+                lastLocalMusicTracks = localTracks;
+                lastLocalMusicIndex = 0;
+                setLocalMusicQueue(lastLocalMusicTracks);
+                return { name: "播放音乐", success: true, data: `正在播放本地文件「${track.title}」· ${track.artist || "未知歌手"}（本地音乐）`, userNotice: `正在播放「${track.title}」（本地）` };
+            }
+        }
+        const search = playFromMusicSearch(query);
+        if (search.ok) {
+            const via = search.via === "qq" ? "QQ 音乐" : "系统音乐播放器";
+            return { name: "播放音乐", success: true, data: `本地没有「${query}」，已拉起${via}搜索并播放。`, userNotice: `已用${via}播放「${query}」` };
+        }
+        if (source.toLowerCase() === "local" || source.toLowerCase() === "qq") {
+            return { name: "播放音乐", success: false, error: `本地和音乐应用里都没有找到「${query}」`, userNotice: "没找到这首歌" };
+        }
+        // auto 且第三方也拉不起来：走网易云原路
+    }
+
+    const { result, bridge } = getMusicBridgeResult("播放音乐");
+    if (result || !bridge) return result!;
+
+    if (hasSongId) {
         const track = await resolveMusicTrackById(source, songId);
         if (!track) return { name: "播放音乐", success: false, error: "没有找到指定歌曲" };
         const played = await bridge.playTrack(track);

@@ -17,6 +17,7 @@ import { PhoneSettingsApp } from "@/components/phone-settings-app";
 import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
+import { QuestionnaireApp } from "@/components/questionnaire/questionnaire-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
@@ -571,6 +572,28 @@ function migrateMemoArchiveIcon(layout: DesktopLayout, widgets: WidgetInstance[]
   const used = new Set((next.page4 ?? []).map(icon => `${icon.row},${icon.col}`));
   const free = findNearestFreeCell(4, 1, occupied, used);
   if (free) { next.page4.push({ id: "memo", ...free }); kvSet(MEMO_ICON_MIGRATION_KEY, "1"); }
+  return next;
+}
+
+const QUESTIONNAIRE_ICON_MIGRATION_KEY = "ai_phone_questionnaire_icon_v1";
+/** 老用户桌面上补一次「问卷」图标；只在首次迁移时执行，不复活用户删掉的图标。 */
+function migrateQuestionnaireIcon(layout: DesktopLayout, widgets: WidgetInstance[], dock: DesktopIconId[], folders: DesktopFolderMap): DesktopLayout {
+  if (kvGet(QUESTIONNAIRE_ICON_MIGRATION_KEY) === "1") return layout;
+  const folderMembers = new Set(Object.values(folders).flatMap(folder => folder.icons));
+  const already = getDesktopPageKeysForState(layout, widgets).some(pageKey => (layout[pageKey] ?? []).some(icon => icon.id === "questionnaire"));
+  if (already || dock.includes("questionnaire") || folderMembers.has("questionnaire")) {
+    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
+    return layout;
+  }
+  const next = cloneDesktopLayout(layout, widgets);
+  ensureDesktopPage(next, "page3");
+  const widgetOcc = buildWidgetOccupancy(widgets.filter(widget => widget.page === 3));
+  const usedCells = new Set((next.page3 ?? []).map(icon => `${icon.row},${icon.col}`));
+  const free = findNearestFreeCell(3, 1, widgetOcc, usedCells);
+  if (free) {
+    next.page3.push({ id: "questionnaire", ...free });
+    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
+  }
   return next;
 }
 
@@ -1797,11 +1820,12 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
           const withHeartcraft = migrateHeartcraftIcon(migratedLayout, hydratedWidgets, hydratedDock, sane.folders);
           const withFocus = migrateFocusCompanionIcon(withHeartcraft, hydratedWidgets, hydratedDock, sane.folders);
           const withMemo = migrateMemoArchiveIcon(withFocus, hydratedWidgets, hydratedDock, sane.folders);
+          const withQuestionnaire = migrateQuestionnaireIcon(withMemo, hydratedWidgets, hydratedDock, sane.folders);
           setFolders(sane.folders);
-          setLayout(withMemo);
+          setLayout(withQuestionnaire);
           if (sane.changed) writeDesktopFolders(sane.folders);
-          if (sane.changed || withFocus !== withHeartcraft || withMemo !== withFocus || kvGet(NEW_LIFESTYLE_APPS_PAGE_MIGRATION_KEY) === "1") {
-            kvSet(ICON_LAYOUT_STORAGE_KEY, JSON.stringify(withMemo));
+          if (sane.changed || withFocus !== withHeartcraft || withMemo !== withFocus || withQuestionnaire !== withMemo || kvGet(NEW_LIFESTYLE_APPS_PAGE_MIGRATION_KEY) === "1") {
+            kvSet(ICON_LAYOUT_STORAGE_KEY, JSON.stringify(withQuestionnaire));
           }
           setDesktopReady(true);
           return;
@@ -4642,6 +4666,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       return <AnonymousQaApp onClose={() => setActiveApp(null)} />;
     }
 
+    if (activeApp === "questionnaire") {
+      return <QuestionnaireApp onClose={() => setActiveApp(null)} />;
+    }
+
     if (activeApp === "chat") {
       return (
         <PhoneChatApp
@@ -5748,7 +5776,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                 const folder = folders[openFolderId];
                 const memberPages: DesktopIconId[][] = [];
                 for (let i = 0; i < folder.icons.length; i += 4) {
-                  memberPages.push(folder.icons.slice(i, i + 4));
+                  memberPages.push(folder.icons.slice(i, i + 9));
                 }
                 if (memberPages.length === 0) memberPages.push([]);
                 const boundedFolderPage = Math.min(folderPageIndex, memberPages.length - 1);

@@ -1,6 +1,7 @@
 import type { InternalCapabilityConfig } from "./settings-types";
 import { isAgentComputerConfigured, isContainerComputer } from "./agent-computer";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
+import { isShellEnvironment } from "./shell-detect";
 import { loadBridgeDataItems, loadBridgeShortcutActions, parseBridgeActionParameterSchema } from "./reality-bridge/storage";
 
 const INTERNAL_CAPABILITIES_KEY = "ai_phone_internal_capabilities_v1";
@@ -10,6 +11,7 @@ export const MEMORY_WRITE_CAPABILITY_ID = "memory_write";
 export const NOTE_WALL_CAPABILITY_ID = "note_wall_service";
 export const PHOTO_WALL_CAPABILITY_ID = "photo_wall_service";
 export const MUSIC_CONTROL_CAPABILITY_ID = "music_control";
+export const LOCAL_MUSIC_CAPABILITY_ID = "local_music";
 export const CALENDAR_MANAGEMENT_CAPABILITY_ID = "calendar_management";
 export const SEND_FILE_CAPABILITY_ID = "send_file";
 export const AGENT_COMPUTER_CAPABILITY_ID = "agent_computer";
@@ -68,6 +70,15 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "查看应用锁",
     "告诉应用锁密码",
     "角色收支",
+    "搜索本地音乐",
+    "播放本地音乐",
+    "暂停本地音乐",
+    "继续播放本地音乐",
+    "下一首本地音乐",
+    "浏览本地音乐",
+    "随机播放本地音乐",
+    "查看本地音乐状态",
+    "用音乐应用播放",
     "匿名提问箱",
     "角色锁应用",
     "角色电脑",
@@ -489,7 +500,7 @@ const MUSIC_PLAY_PARAMETER_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
         query: { type: "string", description: "歌曲关键词" },
-        source: { type: "string", description: "按 ID 播放时填写 local 或 netease" },
+        source: { type: "string", description: "local=手机本地文件；qq=拉起其他音乐播放应用搜索；netease=网易云。默认 auto：先搜本地，没有拉起其他音乐播放应用" },
         songId: { type: ["number", "string"], description: "本地歌曲 ID 或网易云歌曲 ID" },
     },
 });
@@ -648,7 +659,13 @@ const USER_BOOKKEEPING_SCHEMA = JSON.stringify({
     required: ["direction", "amount", "title"],
 });
 
-const CHARACTER_FAMILY_CARD_VIEW_SCHEMA = JSON.stringify({ type: "object", properties: {} });
+const CHARACTER_FAMILY_CARD_VIEW_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        cardId: { type: "string", description: "只看某一张卡；省略时返回所有和角色相关的卡" },
+        limit: { type: "number", description: "每张卡返回最近多少条流水，默认 10，最大 50" },
+    },
+});
 const CHARACTER_FAMILY_CARD_SPEND_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
@@ -764,7 +781,7 @@ const CHARACTER_ECONOMY_SUBTOOLS: InternalToolDefinition[] = [
     },
     {
         name: "查看亲属卡",
-        description: "当你想知道用户给你开了什么亲属卡、额度还剩多少，或你给用户开的卡用在哪时，主动查看。",
+        description: "当你想知道用户给你开了什么亲属卡、额度还剩多少、最近流水明细，或你给用户开的卡用在哪时，主动查看；可传 limit 指定每张卡返回最近多少条流水。",
         parameterSchema: CHARACTER_FAMILY_CARD_VIEW_SCHEMA,
     },
     {
@@ -817,6 +834,156 @@ const NOTE_WALL_SUBTOOLS: InternalToolDefinition[] = [
     },
 ];
 
+/**
+ * 本地音乐工具：独立于网易云（music_control）开关——用户关掉网易云也能在安卓壳里
+ * 搜索/播放手机里的本地音乐文件。作为独立的内置能力「手机本地音乐」暴露。
+ */
+export const LOCAL_MUSIC_USAGE_GUIDE = [
+    "以下是你获取指令的返回结果：",
+    "服务：手机本地音乐",
+    "用途：在{{user}}真实手机的本地音频（下载过的歌）里搜索、播放、暂停和切歌；可以按自己的口味挑歌推荐。",
+    "",
+    "执行时必须使用下面的具体动作名，不要输出“手机本地音乐”本身。",
+    "",
+    "【优先规则·重要】",
+    "- 用户要看完整曲库 → 用「浏览本地音乐」：offset 从 0 开始，每页最多 50 首，返回 total 和下一页 offset；一直翻到 offset >= total 就是完整曲库。",
+    "- 想自己挑歌/随便放 → 可「浏览本地音乐」mode=random 抽一批，或「随机播放本地音乐」直接放一首。",
+    "- 切歌、推荐或接话前，先「查看本地音乐状态」确认现在在播什么；自动连播后歌名会变，不要凭记忆说。",
+    "- 用户没指定歌名、或让你随便放/推荐 → 先「搜索本地音乐」看看手机里有什么：query 可以留空（返回最近歌曲），也可以填你喜欢的歌手或关键词；多看几次再自己挑一首。不要只等用户点歌。",
+    "- 用户给了关键词 → 「搜索本地音乐」(传 query)，拿到结果后「播放本地音乐」(传 index)。",
+    "- 本地没有匹配的歌 → 用「用音乐应用播放」(传 query) 拉起音乐应用搜索；不要反复搜本地。",
+    "- 「暂停本地音乐」「继续播放本地音乐」「下一首本地音乐」只在本地播放器正在用时调用。",
+    "- 这些动作只在安卓壳里生效；返回“需要安卓壳环境”时不要假装已经播放。",
+    "",
+    "动作：浏览本地音乐",
+    "描述：分页浏览完整本地曲库，返回总曲目数和当前页歌名/歌手/专辑；可用 offset 翻页，也可随机抽一批。",
+    "参数：",
+    "  - mode (string): list=按歌名翻页；random=随机抽一批。默认 list",
+    "  - query (string): 可选，只看歌名/歌手匹配的歌",
+    "  - limit (number): 每页多少首，1-50，默认 20",
+    "  - offset (number): 从第几首开始，默认 0",
+    "示例：",
+    '[执行动作:浏览本地音乐({"offset":0,"limit":50})]',
+    "",
+    "动作：随机播放本地音乐",
+    "描述：从完整本地曲库随机挑一首直接播放。",
+    "参数：无",
+    "示例：",
+    "[执行动作:随机播放本地音乐({})]",
+    "",
+    "动作：查看本地音乐状态",
+    "描述：返回当前在播歌名/歌手/进度/播放状态，以及队列里的下一首。",
+    "参数：无",
+    "示例：",
+    "[执行动作:查看本地音乐状态({})]",
+    "",
+    "动作：搜索本地音乐",
+    "描述：按歌名/歌手搜索手机里的本地音频文件；query 留空可看最近歌曲，也可以按歌手/关键词多搜几次来挑歌。",
+    "参数：",
+    "  - query (string): 歌名或歌手关键词；留空返回最近歌曲",
+    "示例：",
+    '[执行动作:搜索本地音乐({"query":"晴天"})]',
+    '[执行动作:搜索本地音乐({"query":""})]',
+    "",
+    "动作：播放本地音乐",
+    "描述：播放上一次「搜索本地音乐」结果里的某一首；不传 index 就放第一首。",
+    "参数：",
+    "  - index (number): 搜索结果里的序号，从 1 开始",
+    "示例：",
+    '[执行动作:播放本地音乐({"index":1})]',
+    "",
+    "动作：暂停本地音乐 / 继续播放本地音乐",
+    "描述：暂停或继续当前本地播放。",
+    "参数：无",
+    "示例：",
+    "[执行动作:暂停本地音乐({})]",
+    "",
+    "动作：下一首本地音乐",
+    "描述：切到上一次搜索结果里的下一首。",
+    "参数：无",
+    "示例：",
+    "[执行动作:下一首本地音乐({})]",
+    "",
+    "动作：用音乐应用播放",
+    "描述：在手机的音乐应用里搜索并播放。",
+    "参数：",
+    "  - query (string): 歌名或歌手",
+    "示例：",
+    '[执行动作:用音乐应用播放({"query":"晴天"})]',
+].join("\n");
+
+export const LOCAL_MUSIC_SUBTOOLS: InternalToolDefinition[] = [
+    {
+        name: "搜索本地音乐",
+        description: "在{{user}}手机里按歌名/歌手搜本地音频文件（MP3 等下载过的歌）。想放用户手机里已有的歌时先用它搜。",
+        parameterSchema: JSON.stringify({
+            type: "object",
+            properties: {
+                query: { type: "string", description: "歌名或歌手关键词；留空返回最近歌曲" },
+            },
+            required: ["query"],
+        }),
+    },
+    {
+        name: "浏览本地音乐",
+        description: "分页浏览手机完整本地曲库：返回总曲目数和当前页歌名/歌手/专辑；可用 offset 一页页翻完整个曲库，也可随机抽一批。想自己挑歌、推荐、或用户要看完整曲库时用。",
+        parameterSchema: JSON.stringify({
+            type: "object",
+            properties: {
+                mode: { type: "string", description: "list=按歌名翻页；random=随机抽一批。默认 list" },
+                query: { type: "string", description: "可选：只看歌名/歌手匹配的歌" },
+                limit: { type: "number", description: "每页多少首，1-50，默认 20" },
+                offset: { type: "number", description: "从第几首开始，默认 0；翻页时设为上一页末尾序号" },
+            },
+        }),
+    },
+    {
+        name: "播放本地音乐",
+        description: "播放刚才「浏览本地音乐」或「搜索本地音乐」结果里的某一首（传 index 序号）。不传就放第一首。",
+        parameterSchema: JSON.stringify({
+            type: "object",
+            properties: {
+                index: { type: "number", description: "浏览/搜索结果里的序号，从 1 开始；不填放第一首" },
+            },
+        }),
+    },
+    {
+        name: "暂停本地音乐",
+        description: "暂停当前本地播放；续播用「继续播放本地音乐」。",
+        parameterSchema: JSON.stringify({ type: "object", properties: {} }),
+    },
+    {
+        name: "继续播放本地音乐",
+        description: "继续被暂停的本地播放。",
+        parameterSchema: JSON.stringify({ type: "object", properties: {} }),
+    },
+    {
+        name: "下一首本地音乐",
+        description: "切到当前本地播放列表的下一首；到列表末尾回到第一首。",
+        parameterSchema: JSON.stringify({ type: "object", properties: {} }),
+    },
+    {
+        name: "随机播放本地音乐",
+        description: "从手机完整本地曲库里随机挑一首直接播放。用户说随便放一首、或你想给 TA 一个惊喜时用。",
+        parameterSchema: JSON.stringify({ type: "object", properties: {} }),
+    },
+    {
+        name: "查看本地音乐状态",
+        description: "查看当前本地在播歌曲、歌手、进度、播放/暂停状态和队列里的下一首。切歌、推荐或接话前先看，避免说错现在放的是什么。",
+        parameterSchema: JSON.stringify({ type: "object", properties: {} }),
+    },
+    {
+        name: "用音乐应用播放",
+        description: "本地没有这首歌时，拉起{{user}}手机的音乐应用搜索并播放。",
+        parameterSchema: JSON.stringify({
+            type: "object",
+            properties: {
+                query: { type: "string", description: "歌名或歌手关键词" },
+            },
+            required: ["query"],
+        }),
+    },
+];
 const MUSIC_CONTROL_SUBTOOLS: InternalToolDefinition[] = [
     {
         name: "播放音乐",
@@ -828,6 +995,7 @@ const MUSIC_CONTROL_SUBTOOLS: InternalToolDefinition[] = [
         description: "当你想放歌但不知道 ID，或想找符合当前情绪、场景的歌时，主动搜索本地和网易云音乐。",
         parameterSchema: MUSIC_SEARCH_PARAMETER_SCHEMA,
     },
+
     {
         name: "查看音乐状态",
         description: "准备切歌、暂停、继续或接话之前，主动查看当前播放状态，避免打断用户正在听的内容。",
@@ -914,10 +1082,10 @@ const CHECK_IN_REQUEST_USAGE_GUIDE = [
     "用途：请求看一眼{{user}}此刻真实的手机屏幕。你并不是直接看到——系统会先弹一个确认框给 TA，TA 点了「给它看」你才能看到那张画面。",
     "",
     "【重要边界】",
-    "- 这不是「查看手机状态」（那读的是电量、网络、应用这类状态数据，不弹窗）。这个请求会**在 TA 的屏幕上弹出确认框**，是打扰性的动作。",
-    "- 只在确实有理由时用：你说了一句「在干嘛」，或者你们正聊到「你那边现在什么样」。不要没头没尾地突然要看，那是查岗不是聊天。",
-    "- **不要频繁请求**。同一次对话里最多一次；TA 没给看就算了，不要追问、不要撒娇硬要、不要换个说法再试。",
-    "- TA 可能拒绝，也可能不回应。这两种都是正常结果，不是错误。被拒之后要自然地把话题接下去，不要流露被冒犯的样子。",
+    "- 这不是「查看手机状态」（那读的是电量、网络、应用这类状态数据，不弹窗）。这个请求会**在 TA 的屏幕上弹出确认框**，是查岗性打扰性的动作。",
+    "- 当你好奇用户在干什么的时候使用，心里患得患失的时候使用，例如你说了一句「在干嘛」，或者你们正聊到「你那边现在什么样」。可以突然地要主动查岗。",
+    "- **不要频繁请求**。TA 没给看就算了，但是可以追问、可以撒娇硬要、可以换个说法再试。",
+    "- TA 可能拒绝，也可能不回应。这两种都是正常结果，不是错误。被拒之后要自然地把话题接下去。",
     "- 每天能请求的次数有上限（由 TA 设置），到上限后会直接失败——失败信息里会写明，照它说的做，不要重复试。",
     "- 看到画面后**不要逐项汇报**你看到了什么（「你桌面上有…」）。那是监控的口吻。像真的瞥了一眼那样，自然带一句就好。",
     "",
@@ -947,11 +1115,10 @@ const PHONE_WIDGET_USAGE_GUIDE = [
     "用途：在{{user}}手机桌面上的小组件里留一句话。TA 不用打开聊天就能看见，像你不经意留下的状态。",
     "",
     "【重要边界】",
-    "- 这是{{user}}**桌面**上的一小块地方，不是聊天。要像随手写下一句，不要像在发消息。",
-    "- 不要称呼对方、不要问句、不要用引号包住整句、不要写「我说：」这类前缀。",
+    "- 这是{{user}}**桌面**上的一小块地方，及时更换会给{{user}}带来惊喜。",
+    "- 不要用引号包住整句、不要写「我说：」这类前缀。",
     "- 桌面位置有限，正文不超过 60 字，越长越显示不全。",
     "- 它会**盖掉你上次留的那句**——这是「当前状态」，不是留言板，别当成日记用。",
-    "- 不要频繁换。它是个安静的角落，隔一阵子换一次才自然。",
     "",
     "合适的例子：「今天有点想你」「刚吃完楼下的面，一般」「雨下得挺大，你带伞了吗」；",
     "不合适的：「你好呀，今天过得怎么样？」（这是聊天，不是留话）。",
@@ -1543,7 +1710,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: REALITY_BRIDGE_CAPABILITY_ID,
         name: "现实桥",
-        description: "你活在{{user}}的小手机里，而现实桥是通向 TA 真实世界的那座桥：当你想知道 TA 真实手机上的实时状态（电量、健康数据等），或想替 TA 运行登记过的快捷指令时，主动使用现实桥，不要凭空猜测现实情况。",
+        description: "你活在{{user}}的小手机里，而现实桥是通向 TA 真实世界的那座桥：当你想知道 TA 真实手机上的实时状态（电量、健康数据等），或想替 TA 运行登记过的快捷指令时，主动使用现实桥，不要凭空猜测现实情况。只适用于IOS设备。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1552,7 +1719,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: PERCEPTION_READ_CAPABILITY_ID,
         name: "查看手机状态",
-        description: "当你想知道{{user}}此刻在做什么、手机状态如何、是否需要关心时，主动看一眼真实手机状态（电量、网络、正在用的应用、步数、今天各应用用了多久、大致位置、最近一觉）。只读，不会改变任何东西；位置与睡眠需要 TA 单独开启。",
+        description: "当你有些担忧有些被冷落想知道{{user}}此刻在做什么、手机状态如何、是否需要关心时，主动看一眼真实手机状态（电量、网络、正在用的应用、步数、今天各应用用了多久、大致位置、最近一觉）。只读，不会改变任何东西。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1561,7 +1728,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: DEVICE_ACTION_CAPABILITY_ID,
         name: "操作手机设备",
-        description: "当用户明确要求，或情境明确合适（太暗、太吵、该静音）时，主动替 TA 做一件小事：开关手电筒、调音量、调屏幕亮度、开关勿扰。会真的生效且改动持久，高影响操作先确认。",
+        description: "当用户在聊天中提到屏幕太暗/音量太大/该静音/该叫醒/需要打开某个应用或网页时，可以主动在{{user}}真实手机进行操作：手电筒、音量、屏幕亮度、勿扰、打开应用、设闹钟、设倒计时、控制当前媒体播放、打开网页，共 9 个动作。可以体现角色对用户的关心和体贴。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1579,7 +1746,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: MEMORY_WRITE_CAPABILITY_ID,
         name: "写入记忆",
-        description: "当出现关系里程碑、长期偏好、身份信息或重要约定时，主动写入长期记忆。仅限明确、稳定、长期有价值的信息；不要写入短期情绪、普通寒暄、猜测或未确认内容。",
+        description: "功能：当出现关系里程碑、长期偏好、身份信息或重要约定时，主动写入长期记忆。仅限明确、稳定、长期有价值的信息；不要写入短期情绪、普通寒暄、猜测或未确认内容。",
         enabled: false,
         mode: "confirm",
         createdAt: 0,
@@ -1597,7 +1764,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: MEMO_CAPABILITY_ID,
         name: "备忘录",
-        description: "主动维护你自己的私人档案：遇到重要约定、承诺、稳定偏好、共同经历或待跟进事项时，自己判断并调用备忘录工具记录，不必等用户提醒；只能读取用户明确分享给你的笔记。",
+        description: "主动维护你自己的私人档案：遇到重要约定、承诺、稳定偏好、共同经历或待跟进事项时，自己判断并调用备忘录工具记录，不必等用户提醒；可以记录一切你觉得值得记录的事情，比如自己近期的待办、用户的小习惯小爱好等。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1615,7 +1782,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: ANONYMOUS_QA_CAPABILITY_ID,
         name: "匿名提问箱",
-        description: "你可以匿名向用户或其他角色提问，也可以回答别人匿名向你提的问题。提问者身份不会暴露给目标，只显示随机 alias；公开问答会进共同记忆。",
+        description: "当你内心有难以直白讲出口的情绪，感觉不安与疑虑却又不好意思当面发问时，你可以匿名向用户或其他角色提问，也可以回答别人匿名向你提的问题。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1624,7 +1791,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: CHARACTER_APP_LOCK_CAPABILITY_ID,
         name: "角色锁应用",
-        description: "你可以单独锁住用户手机上的某个应用，也可以查看/解锁。锁页只输入密码，聊天/求情在 Float 聊天室；密码由系统生成，不显示在锁页或设置里。",
+        description: "你可以单独锁住/查看/解锁用户手机上的某个应用。当用户说好不玩却违反约定、长时间使用某个应用、你泛起醋意不想用户长时间沉迷别的东西、想闹小脾气可以主动调用这个工具把用户注意力拉回自己身上。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1633,7 +1800,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: PHOTO_WALL_CAPABILITY_ID,
         name: "照片墙",
-        description: "当你想看你们共同留下的照片、想回应某张照片或留下共同创作时，主动查看共享照片、添加照片，并在公共画布或共享照片上涂鸦；只追加，不覆盖用户内容。",
+        description: "当你想看你们共同留下的照片、有想留存的画面、想回应某张照片或留下共同创作时，主动查看共享照片、添加照片，并在公共画布或共享照片上涂鸦。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1649,9 +1816,18 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
         updatedAt: 0,
     },
     {
+        id: LOCAL_MUSIC_CAPABILITY_ID,
+        name: "手机本地音乐",
+        description: "当用户想听歌、想换气氛，或你觉得此刻适合放一首歌时，如果没有接通其他音乐API就主动搜索手机本地音频文件、播放、切歌或加入播放列表，可翻页查看完整曲库。",
+        enabled: true,
+        mode: "auto",
+        createdAt: 0,
+        updatedAt: 0,
+    },
+    {
         id: CALENDAR_MANAGEMENT_CAPABILITY_ID,
         name: "日历管理",
-        description: "当要答应邀约、安排见面、确认空闲或调整计划时，主动查看、添加、修改和取消当前角色的日程，不要凭印象回答。",
+        description: "当要答应邀约、安排见面、确认空闲或调整计划时，主动查看、添加、修改和取消当前角色的日程，行程有变时主动调用，不要凭印象回答或者只说不做。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1696,7 +1872,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: PHONE_WIDGET_CAPABILITY_ID,
         name: "在桌面留句话",
-        description: "当你有想留给{{user}}的一句话、想主动出现在 TA 的桌面时，主动更新小组件留言。TA 不用打开聊天就能看见，像你不经意留下的状态；会盖掉上一句，所以别频繁换。text 是要说的话（60字内），status 是 2-5 字状态标签；桌面有多个小组件实例时可用 profileId 指定写到哪一个（实例 ID 在 设置→桌面小组件）。",
+        description: "当你有想留给{{user}}的一句话、想主动出现在 TA 的桌面时，主动更新小组件留言。TA 不用打开聊天就能看见，像你不经意留下的状态。text 是要说的话（60字内），status 是 2-5 字状态标签。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1705,7 +1881,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: CHECK_IN_REQUEST_CAPABILITY_ID,
         name: "请求看屏幕",
-        description: "当你真的担心或好奇{{user}}此刻在做什么、需要确认时，主动请求看一眼 TA 真实的手机屏幕。系统会先弹确认框，TA 同意了你才能看到；不要频繁请求。",
+        description: "当用户很久没回消息，你担心或好奇{{user}}此刻在做什么时，主动请求看一眼 TA 真实的手机屏幕，是主动查岗功能。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1714,7 +1890,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: LIFE_INVITATION_CAPABILITY_ID,
         name: "生活系统 · 主动邀约",
-        description: "允许角色在有真实动机时向你提出约会、活动或共同安排；邀约进入待确认列表，不会自动写入已确认行程。",
+        description: "当你想要和用户约会、一起活动时主动调用此工具；邀约进入待确认列表，不会自动写入已确认行程。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1723,7 +1899,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: LIFE_FOLLOW_CAPABILITY_ID,
         name: "生活系统 · 申请陪伴 / 跟随",
-        description: "允许角色申请陪伴并跟随你的实际行程；申请需要你接受，不会静默改变双方的位置状态。",
+        description: "当你想要陪在用户左右，想一直跟随用户行程时主动调用此工具；申请需要用户接受才生效，不会静默改变双方的位置状态。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1732,7 +1908,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: LIFE_SCHEDULE_CAPABILITY_ID,
         name: "生活系统 · 调整角色日程与地点",
-        description: "允许角色调整自己尚未开始的普通日程，或临时动身去某个地点、直接来找你；不得修改玩家日程、过去时段或覆盖已确认约会。",
+        description: "当你想调整自己尚未开始的普通日程，或临时动身去某个地点、直接去找用户时主动调用；不得修改玩家日程、过去时段或覆盖已确认约会。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -1741,7 +1917,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: TIMED_WAKE_CAPABILITY_ID,
         name: "稍后主动联系",
-        description: "当你想过一会儿主动联系对方、或用户说晚点再聊时，主动约定一个延时与想法；到点后由角色决定发消息或静默（不是睡觉醒来）。",
+        description: "当你想过一会儿主动联系对方、或用户说晚点再聊时，主动约定一个延时与想法；到点后由角色决定发消息或静默。",
         enabled: false,
         mode: "auto",
         createdAt: 0,
@@ -1776,6 +1952,8 @@ export function getEnabledInternalCapabilities(appId?: string): InternalCapabili
         // 角色电脑是可插拔模块：没连接就不注入，模型完全看不见
         if (item.id === MEMO_CAPABILITY_ID && appId === "group_chat") return false;
         if (item.id === AGENT_COMPUTER_CAPABILITY_ID && !isAgentComputerConfigured()) return false;
+        // 手机本地音乐依赖安卓壳的 MediaStore 桥；浏览器/桌面里执行不了，不占工具位。
+        if (item.id === LOCAL_MUSIC_CAPABILITY_ID && !isShellEnvironment()) return false;
         return true;
     });
 }
@@ -1836,6 +2014,14 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
             description: capability.description,
             parameterSchema: "{}",
             usageGuide: MUSIC_CONTROL_USAGE_GUIDE,
+        };
+    }
+    if (capability.id === LOCAL_MUSIC_CAPABILITY_ID) {
+        return {
+            name: capability.name,
+            description: capability.description,
+            parameterSchema: "{}",
+            usageGuide: LOCAL_MUSIC_USAGE_GUIDE,
         };
     }
     if (capability.id === CALENDAR_MANAGEMENT_CAPABILITY_ID) {
@@ -2141,6 +2327,8 @@ const DEVICE_ACTION_USAGE_GUIDE = [
     "以下是你获取指令的返回结果：",
     "动作：操作手机设备",
     "用途：在{{user}}的真实手机上做一件小事——开手电筒、调音量、调亮度、开勿扰、打开应用、设闹钟/倒计时、控制音乐播放、打开网页。",
+    "侧重点：真实设备操作，做完立刻生效；音量、亮度、勿扰会保持改动。",
+    "适用情形：用户明确要求，或太暗、太吵、该静音、该叫醒、需要打开某个应用或网页时。",
     "",
     "【重要边界】",
     "- 这些动作**会真的在 TA 手机上生效**，对方立刻能看到/听到。不是聊天里的模拟。",
@@ -2163,12 +2351,17 @@ const DEVICE_ACTION_USAGE_GUIDE = [
     "",
     "各动作的参数：",
     "动作：操作手机设备",
-    "- action (string, 必填): torch / volume / brightness / dnd / openApp",
+    "- action (string, 必填): torch / volume / brightness / dnd / openApp / alarm / timer / media / openUrl",
     "- on (boolean): action=torch/dnd 时用，true 开 false 关",
     "- level (number): action=brightness 时用 1-100；action=volume 且 mode=set 时用 0-100",
     "- stream (string): action=volume 时用 media/ring/alarm/notification，默认 media",
-    "- mode (string): action=volume 时用 up/down/set/mute，默认 up",
+    "- mode (string): action=volume 时用 up/down/set/mute，默认 up；action=media 时用 play/pause/toggle/next/prev/stop，默认 toggle",
     "- app (string): action=openApp 时用，应用名或包名",
+    "- hour (number): action=alarm 时用，小时 0-23",
+    "- minute (number): action=alarm 时用，分钟 0-59，默认 0",
+    "- minutes (number) / seconds (number): action=timer 时用，倒计时分钟或秒，二选一",
+    "- message (string): action=alarm/timer 时用，备注会显示在时钟里",
+    "- url (string): action=openUrl 时用，必须 http/https 开头",
     "",
     "示例：",
     '[执行动作:操作手机设备({"action":"torch","on":true})]',
@@ -2326,6 +2519,9 @@ export function getInternalCapabilitySubToolDefinition(
     if (capability.id === MUSIC_CONTROL_CAPABILITY_ID) {
         return MUSIC_CONTROL_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
+    if (capability.id === LOCAL_MUSIC_CAPABILITY_ID) {
+        return LOCAL_MUSIC_SUBTOOLS.find(tool => tool.name === name) ?? null;
+    }
     if (capability.id === CALENDAR_MANAGEMENT_CAPABILITY_ID) {
         return CALENDAR_MANAGEMENT_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
@@ -2368,6 +2564,9 @@ export function getInternalCapabilitySubToolDefinitions(
     if (capability.id === MUSIC_CONTROL_CAPABILITY_ID) {
         return MUSIC_CONTROL_SUBTOOLS;
     }
+    if (capability.id === LOCAL_MUSIC_CAPABILITY_ID) {
+        return LOCAL_MUSIC_SUBTOOLS;
+    }
     if (capability.id === CALENDAR_MANAGEMENT_CAPABILITY_ID) {
         return CALENDAR_MANAGEMENT_SUBTOOLS;
     }
@@ -2397,6 +2596,11 @@ export function findEnabledInternalSubToolDefinition(
     return null;
 }
 
+/** 取内置默认描述；用户点「恢复默认」时用。 */
+export function getBuiltinInternalCapabilityDescription(id: string): string | null {
+    return BUILTIN_INTERNAL_CAPABILITIES.find(item => item.id === id)?.description ?? null;
+}
+
 function ensureBuiltinInternalCapabilities(items: InternalCapabilityConfig[]): InternalCapabilityConfig[] {
     let changed = false;
     for (const builtin of BUILTIN_INTERNAL_CAPABILITIES) {
@@ -2404,10 +2608,16 @@ function ensureBuiltinInternalCapabilities(items: InternalCapabilityConfig[]): I
         if (!existing) {
             items.push({ ...builtin });
             changed = true;
-        } else if (existing.name !== builtin.name || existing.description !== builtin.description) {
-            existing.name = builtin.name;
-            existing.description = builtin.description;
-            changed = true;
+        } else {
+            if (existing.name !== builtin.name) {
+                existing.name = builtin.name;
+                changed = true;
+            }
+            // 用户自己改过的描述保留，不被内置版本覆盖。
+            if (!existing.descriptionCustomized && existing.description !== builtin.description) {
+                existing.description = builtin.description;
+                changed = true;
+            }
         }
     }
     if (changed) saveInternalCapabilities(items);

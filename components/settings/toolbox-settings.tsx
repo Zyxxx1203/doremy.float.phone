@@ -27,6 +27,8 @@ import {
     CALENDAR_MANAGEMENT_CAPABILITY_ID,
     AGENT_COMPUTER_CAPABILITY_ID,
     LOCAL_DATA_LIBRARY_CAPABILITY_ID,
+    LOCAL_MUSIC_CAPABILITY_ID,
+    getBuiltinInternalCapabilityDescription,
     loadInternalCapabilities,
     saveInternalCapabilities,
     MUSIC_CONTROL_CAPABILITY_ID,
@@ -208,6 +210,12 @@ export function ToolboxSettings() {
         persistInternal(internalCapabilities.map(item => item.id === id ? { ...item, ...updates, updatedAt: Date.now() } : item));
     }
 
+    function resetInternalCapabilityDescription(id: string) {
+        const builtin = getBuiltinInternalCapabilityDescription(id);
+        if (builtin === null) return;
+        updateInternalCapability(id, { description: builtin, descriptionCustomized: false });
+    }
+
     async function updateCustomAppToolEnabled(tool: CustomAppToolEntry, enabled: boolean) {
         const now = new Date().toISOString();
         const nextApps = loadInstalledCustomApps().map(app => {
@@ -261,16 +269,19 @@ export function ToolboxSettings() {
     }
 
     function defaultInternalMode(id: string): InternalCapabilityConfig["mode"] {
-        return id === NOTE_WALL_CAPABILITY_ID || id === MUSIC_CONTROL_CAPABILITY_ID || id === CALENDAR_MANAGEMENT_CAPABILITY_ID || id === LOCAL_DATA_LIBRARY_CAPABILITY_ID || id === TOOLBOX_MANAGEMENT_CAPABILITY_ID ? "auto" : "confirm";
+        return id === NOTE_WALL_CAPABILITY_ID || id === MUSIC_CONTROL_CAPABILITY_ID || id === LOCAL_MUSIC_CAPABILITY_ID || id === CALENDAR_MANAGEMENT_CAPABILITY_ID || id === LOCAL_DATA_LIBRARY_CAPABILITY_ID || id === TOOLBOX_MANAGEMENT_CAPABILITY_ID ? "auto" : "confirm";
     }
 
     function isAutoOnlyInternalCapability(id: string): boolean {
-        return id === NOTE_WALL_CAPABILITY_ID || id === MUSIC_CONTROL_CAPABILITY_ID || id === CALENDAR_MANAGEMENT_CAPABILITY_ID || id === LOCAL_DATA_LIBRARY_CAPABILITY_ID || id === TOOLBOX_MANAGEMENT_CAPABILITY_ID;
+        return id === NOTE_WALL_CAPABILITY_ID || id === MUSIC_CONTROL_CAPABILITY_ID || id === LOCAL_MUSIC_CAPABILITY_ID || id === CALENDAR_MANAGEMENT_CAPABILITY_ID || id === LOCAL_DATA_LIBRARY_CAPABILITY_ID || id === TOOLBOX_MANAGEMENT_CAPABILITY_ID;
     }
 
     function getAutoOnlyCapabilityDetail(id: string): string {
         if (id === MUSIC_CONTROL_CAPABILITY_ID) {
             return "网易云音乐开启后，角色可以通过工具读取你的本地歌单、网易云歌单、歌单歌曲和当前播放列表，并执行加入播放列表、查看当前歌曲、切换歌曲等播放操作。";
+        }
+        if (id === LOCAL_MUSIC_CAPABILITY_ID) {
+            return "手机本地音乐开启后，角色可以在你真实手机的本地音频里按歌名/歌手搜索并播放、暂停、切歌；本地没有时可拉起 QQ 音乐或系统播放器搜索。与网易云音乐开关相互独立。";
         }
         if (id === NOTE_WALL_CAPABILITY_ID) {
             return "便签墙开启后，角色可以通过工具向公共便签墙写入便签，用来留下留言、记录想法或把聊天中的内容整理成可回看的便签。";
@@ -1708,19 +1719,52 @@ export function ToolboxSettings() {
                     return (
                         <ContentDialog
                             title={capability.name}
-                            confirmLabel="我知道了"
+                            confirmLabel="完成"
                             cancelLabel=""
                             onConfirm={() => setEditInternalId(null)}
                             onCancel={() => setEditInternalId(null)}
                         >
-                            <p className="menu-desc text-left leading-relaxed">{getAutoOnlyCapabilityDetail(capability.id)}</p>
+                            <div className="flex flex-col gap-3">
+                                <p className="menu-desc text-left leading-relaxed">{getAutoOnlyCapabilityDetail(capability.id)}</p>
+                                <div className="flex flex-col gap-1">
+                                    <label className="menu-desc ml-1">工具描述</label>
+                                    <Textarea
+                                        value={capability.description}
+                                        onChange={event => updateInternalCapability(capability.id, {
+                                            description: event.target.value,
+                                            descriptionCustomized: true,
+                                        })}
+                                        rows={5}
+                                        className="text-xs"
+                                    />
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="menu-desc !mt-0">改完立即生效；内置升级不会覆盖你的版本。</span>
+                                        <button type="button" onClick={() => resetInternalCapabilityDescription(capability.id)} className="ui-link-btn shrink-0 text-xs">恢复默认描述</button>
+                                    </div>
+                                </div>
+                            </div>
                         </ContentDialog>
                     );
                 }
                 return (
                     <ContentDialog title={capability.name} confirmLabel="完成" onConfirm={() => setEditInternalId(null)} onCancel={() => setEditInternalId(null)}>
                         <div className="flex flex-col gap-3">
-                            <span className="menu-desc">{capability.description}</span>
+                            <div className="flex flex-col gap-1">
+                                <label className="menu-desc ml-1">工具描述</label>
+                                <Textarea
+                                    value={capability.description}
+                                    onChange={event => updateInternalCapability(capability.id, {
+                                        description: event.target.value,
+                                        descriptionCustomized: true,
+                                    })}
+                                    rows={5}
+                                    className="text-xs"
+                                />
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="menu-desc !mt-0">改完立即生效；内置升级不会覆盖你的版本。</span>
+                                    <button type="button" onClick={() => resetInternalCapabilityDescription(capability.id)} className="ui-link-btn shrink-0 text-xs">恢复默认描述</button>
+                                </div>
+                            </div>
                             <div className="flex flex-col gap-1">
                                 <label className="menu-desc ml-1">执行模式</label>
                                 <Select
@@ -1735,7 +1779,7 @@ export function ToolboxSettings() {
                             <div className="ui-group-card">
                                 <span className="menu-label">建议</span>
                                 <span className="menu-desc !mt-0">
-                                    {capability.id === NOTE_WALL_CAPABILITY_ID || capability.id === MUSIC_CONTROL_CAPABILITY_ID
+                                    {capability.id === NOTE_WALL_CAPABILITY_ID || capability.id === MUSIC_CONTROL_CAPABILITY_ID || capability.id === LOCAL_MUSIC_CAPABILITY_ID
                                         ? "这是服务型工具，开启后日常提示词里只会出现服务入口，具体工具会在角色获取后返回。"
                                         : "默认使用“执行前确认”。这样角色可以提出工具请求，但真正落库前仍由你决定。"}
                                 </span>

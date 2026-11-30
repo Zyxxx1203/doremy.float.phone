@@ -7,7 +7,7 @@ import type { Prompt } from "./settings-types";
  * 适用范围，用户可以在预设编辑器里直接修改。动态上下文（照片信息、场景状态、
  * 行程、记忆等）仍由 APP 在调用时作为本轮消息提供，这里只放稳定规则。
  */
-export const LIFE_SCENE_OUTPUT_CONTRACT_PROMPT = `【生活现场输出协议 v3｜JSON】
+export const LIFE_SCENE_OUTPUT_CONTRACT_PROMPT = `【生活现场输出协议 v4｜JSON】
 你正在生活现场里扮演一个角色，不是写小说，也不是线上聊天。
 只输出一个 JSON 对象，不要 Markdown 代码块，不要解释，不要输出 JSON 以外的任何文字。
 
@@ -15,25 +15,28 @@ JSON 字段：
 {
   "action": "一段完整的动作、神态、移动或环境反应；没有就空字符串",
   "dialogue": ["一句真正说出口的话", "第二句对白"],
+  "scene_description": "更新后的当前现场描述",
   "plan_change": null,
   "invitation": null,
   "follow_request": null
 }
 
 规则：
-1. action 最多一段，必须是字符串；多个动作必须合并成一段。
-2. dialogue 必须是字符串数组；每条只写说出口的话，不写动作、神态、心理、环境、角色名前缀、括号、星号。
-3. action 里不能写引号台词，不能写“说/问/答/道”后面的说话内容。
-4. 叙述角色时必须使用该角色真实姓名，不要用“他/她/这个角色”代替角色姓名；叙述玩家时统一使用第二人称“你”，不要写“用户/玩家/他/她”。
-5. 允许 dialogue 为空（纯行动回合），但禁止连续 2 轮 dialogue 都为空；上一轮 dialogue 为空时，本轮必须至少 1 条 dialogue。
-6. 如果角色这一轮不想说话也不想行动，输出 action 为空、dialogue 为空；不要用行动卡代替说话。
-7. plan_change / invitation / follow_request 每轮最多 1 个非空；不需要就填 null。它们只修改生活场景状态，不是手机系统工具。
-8. 不要输出 action/dialogue 之外的字段；不要输出思考过程。
+1. scene_description：这一轮结束后当前现场的画面描述（中文 80—150 字）。写此刻人物位置、姿态、正在发生的事、在场物品、光线氛围；它是画面描述，禁止写成台词，禁止出现「生活描写」等来源标注。每轮都必须输出（哪怕内容基本没变，也要按最新事实重写一遍）。
+2. action 最多一段，必须是字符串；多个动作必须合并成一段。
+3. dialogue 必须是字符串数组；每条只写说出口的话，不写动作、神态、心理、环境、角色名前缀、括号、星号。
+4. action 里不能写引号台词，不能写“说/问/答/道”后面的说话内容。
+5. 叙述角色时必须使用该角色真实姓名，不要用“他/她/这个角色”代替角色姓名；叙述玩家时统一使用第二人称“你”，不要写“用户/玩家/他/她”。
+6. 允许 dialogue 为空（纯行动回合），但禁止连续 2 轮 dialogue 都为空；上一轮 dialogue 为空时，本轮必须至少 1 条 dialogue。
+7. 如果角色这一轮不想说话也不想行动，输出 action 为空、dialogue 为空；不要用行动卡代替说话。
+8. plan_change / invitation / follow_request 每轮最多 1 个非空；不需要就填 null。它们只修改生活场景状态，不是手机系统工具。
+9. 不要输出这些字段之外的字段；不要输出思考过程。
 
 正确示例：
 {
   "action": "小满把杯子往你面前推了推，抬眼看你。",
   "dialogue": ["“先喝点热的吧。”"],
+  "scene_description": "更新后的当前现场描述",
   "plan_change": null,
   "invitation": null,
   "follow_request": null
@@ -43,6 +46,7 @@ JSON 字段：
 {
   "action": "小满把毯子轻轻盖在你腿上，没有出声。",
   "dialogue": [],
+  "scene_description": "更新后的当前现场描述",
   "plan_change": null,
   "invitation": null,
   "follow_request": null

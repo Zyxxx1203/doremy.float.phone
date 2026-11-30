@@ -21,6 +21,11 @@
     <!-- 导出文件写公共「下载」目录：Android 10+ 走 MediaStore 免权限，仅 8/9 需要 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- 角色工具「手机本地音乐」：Android 13+ 读其他 App 的音频要 READ_MEDIA_AUDIO，
+         12 及以下用 READ_EXTERNAL_STORAGE（运行时由网页主动申请）。 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 

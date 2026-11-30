@@ -95,9 +95,9 @@ export async function syncLifeScheduleSnapshot(force = false): Promise<boolean> 
     const fingerprint = JSON.stringify({ version: 5, playerLocationId, scenes, characterLocations, scheduleSlots, actorStates, scheduleSettings, ...foregroundLease, ...onlineChatLeaseSnapshot });
     if (!force && fingerprint === lastJson && Date.now() - lastSyncedAt < MAX_SNAPSHOT_AGE_MS) return true;
     const payload = { version: 5, updatedAt: new Date().toISOString(), playerLocationId, scenes, characterLocations, scheduleSlots, actorStates, ...scheduleSettings, ...foregroundLease, ...onlineChatLeaseSnapshot };
-    /* 连续失败已熔断：直接短路，别再打云端（省额度，等用户手动重试） */
+    /* 连续失败后退避：本轮先跳过，到点自动恢复，不会永久停止 */
     if (cloudBreakerPaused("life-snapshot")) {
-      recordLifeDiagnostic({ source: "云端快照", event: "日程位置同步", status: "error", detail: "云端连续失败已暂停自动同步，可在诊断页手动重试。", meta: { playerLocationId } });
+      recordLifeDiagnostic({ source: "云端快照", event: "日程位置同步", status: "error", detail: "云端连续失败，正在退避重试；到点会自动恢复，也可在诊断页立即重试。", meta: { playerLocationId } });
       return false;
     }
     const requestInit: RequestInit = {

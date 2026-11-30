@@ -44,6 +44,7 @@ import {
   mdiTimerOutline,
   mdiWallet,
   mdiCommentQuestionOutline,
+  mdiClipboardTextOutline,
 } from "@mdi/js";
 
 type IconGlyphProps = {
@@ -63,6 +64,7 @@ const MDI_PATHS: Record<IconId, string> = {
   focuscompanion: mdiTimerOutline,
   wallet: mdiWallet,
   anonymous_qa: mdiCommentQuestionOutline,
+  questionnaire: mdiClipboardTextOutline,
   chat: mdiMessageProcessing,
   diary: mdiBookOpenPageVariant,
   music: mdiMusic,

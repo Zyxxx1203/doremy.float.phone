@@ -672,6 +672,12 @@ function parseSegment(segment: string, parts: ParsedMessagePart[]) {
 // ── Main parser ──────────────────────────────────────────
 
 export function parseAIResponse(rawText: string, previousState: StateValue[]): ParsedAIResponse {
+    // 有些模型会自作主张把整段回复包进 <assistant_message>…</assistant_message>。
+    // 这层壳不是内容：不剥掉就会变成只有标签的空气泡（用户实报）。
+    rawText = String(rawText || "")
+        .replace(/<\/?assistant_message\b[^>]*>/gi, "")
+        .replace(/<\/?assistant-message\b[^>]*>/gi, "")
+        .trim();
     const acceptedAvatarRecommendation = /[\[【]\s*接受头像推荐\s*[\]】]/.test(rawText);
     const declinedAvatarRecommendation = /[\[【]\s*拒绝头像推荐\s*[\]】]/.test(rawText);
     const characterRemarkMatch = rawText.match(/[\[【]\s*(?:给用户备注|给你备注|用户备注)\s*[：:]\s*([^\]】\n]{1,40})\s*[\]】]/);
