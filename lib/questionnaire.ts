@@ -289,13 +289,13 @@ function extractTitle(html: string): string {
 /** 给模型的兜底上下文：可见正文 + 与题库相关的内联脚本，避免 JS 渲染站点只剩空壳。 */
 function extractQuestionnaireContext(html: string): string {
     const visible = stripVisibleText(html).slice(0, 18_000);
-    const scripts = Array.from(html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi))
+    const scripts = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))
         .map(match => match[1])
         .filter(script => /question|quiz|survey|option|choice|answer|scale|slider|likert|题目|选项|测验/i.test(script))
-        .map(script => script.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 10_000))
+        .map(script => script.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 10_000))
         .filter(Boolean)
         .slice(0, 8);
-    return [visible, ...scripts].filter(Boolean).join("\\n\\n[题库相关脚本]\\n").slice(0, 48_000);
+    return [visible, ...scripts].filter(Boolean).join("\n\n[题库相关脚本]\n").slice(0, 48_000);
 }
 
 
