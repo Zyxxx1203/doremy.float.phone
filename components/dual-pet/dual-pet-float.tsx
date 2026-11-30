@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Heart, Hand, Angry, ThumbsDown, Smile, Frown, X, RotateCcw } from "lucide-react";
-import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy";
@@ -38,7 +38,7 @@ export function DualPetFloat() {
   const [dragging, setDragging] = useState(false);
   const [pull, setPull] = useState(0);
 
-  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);\n  useEffect(() => {\n    const disable = () => setSettings(saveDualPetSettings({ ...loadDualPetSettings(), enabled: false }));\n    window.addEventListener("dual-pet-request-disable", disable);\n    return () => window.removeEventListener("dual-pet-request-disable", disable);\n  }, []);
   useEffect(() => {
     if (!settings.enabled || !settings.allowAutonomousInteractions || pet.phase !== "idle") return;
     const ranges = { low: 90000, normal: 55000, high: 30000 };
