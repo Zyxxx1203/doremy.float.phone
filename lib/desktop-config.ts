@@ -81,7 +81,7 @@ export const PAGE_2_DEFAULT: IconId[] = [
 ];
 
 // 第三页放系统/工具类应用；生活、档案、照片墙、一起看单独放到第四页，避免与已有图标/组件抢位置。
-export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "realitybridge", "mixology", "heartcraft", "focuscompanion", "wallet", "anonymous_qa", "questionnaire"];
+export const PAGE_3_DEFAULT: IconId[] = ["worldbuilder", "qa", "resource_hub", "realitybridge", "mixology", "heartcraft", "focuscompanion", "wallet", "anonymous_qa"];
 export const PAGE_4_DEFAULT: IconId[] = ["life", "archive", "memo", "photowall", "watchtogether", "callstats"];
 
 export const DOCK_DEFAULT: IconId[] = ["settings", "theme", "resources", "characters"];
