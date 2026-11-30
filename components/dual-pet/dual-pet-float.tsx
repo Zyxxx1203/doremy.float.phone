@@ -132,13 +132,13 @@ export function DualPetFloat() {
 
   return (
     <div className="dual-pet-root" style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
-      <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>
+      {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => { const next = { ...pet, showApology: false }; persist(next); }}>再等等</button></div>}
       <button className={`dual-pet-person user ${pet.userMood} ${pet.phase}`} onClick={() => setMenu(menu === "user" ? null : "user")} aria-label="我的小人">
-        <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">我</span>
+        <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
       <button className={`dual-pet-person role ${pet.roleMood} ${pet.phase}`} onClick={() => setMenu(menu === "role" ? null : "role")} aria-label="角色小人">
-        <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">TA</span>
+        <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => runAction(id)}><Icon size={16}/><span>{label}</span></button>)}</div>}
       {menu === "user" && <div className="dual-pet-wheel user-wheel">{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={15}/><span>{moodText[mood]}</span></button>)}</div>}
