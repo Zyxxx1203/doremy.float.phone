@@ -177,7 +177,7 @@ internal val SURVEY_AGENT_JS = """
   }
   async function maybeStart() {
     for (var i = 0; i < 3; i += 1) {
-      if (radioGroups().length || optionEls().length) return;
+      if (radioGroups().length || optionEls().length || sliderGroups().length) return;
       var start = buttonBy(/开始测试|开始答题|重新测试|再测一次|重新测|重测|重新开始|开始|进入|继续|下一步/);
       if (!start) return;
       clickEl(start);
@@ -280,8 +280,22 @@ internal val SURVEY_AGENT_JS = """
         for (var m = 0; m < items.length; m += 1) { if (!items[m].used) { nextItem = items[m]; break; } }
         if (nextItem) {
           nextItem.used = true;
-          var option = pickOption(optionEls(), nextItem.o);
-          if (option) clickEl(option);
+          var sliders = sliderGroups();
+          if (sliders.length) {
+            sliders.forEach(function (slider) {
+              var pickedIndex = slider.options.findIndex(function (label) { return norm(label) === norm(nextItem.o); });
+              if (pickedIndex < 0) pickedIndex = 0;
+              var value = Math.min(slider.max, slider.min + pickedIndex * slider.step);
+              try {
+                slider.input.value = String(value);
+                slider.input.dispatchEvent(new Event('input', { bubbles: true }));
+                slider.input.dispatchEvent(new Event('change', { bubbles: true }));
+              } catch (error) { }
+            });
+          } else {
+            var option = pickOption(optionEls(), nextItem.o);
+            if (option) clickEl(option);
+          }
         }
       }
       await sleep(700);
