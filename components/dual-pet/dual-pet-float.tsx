@@ -83,9 +83,15 @@ export function DualPetFloat() {
     setMenu(null);
     const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
     if (action === "bonk" || action === "scold") {
-      const next = { ...pet, phase: "argument" as Phase, action, userMood: "angry" as Mood, roleMood: "sad" as Mood, affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() };
+      const next = { ...pet, phase: "approach" as Phase, action, userMood: "angry" as Mood, roleMood: "sad" as Mood, affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() };
       persist(next);
-      later(() => setPet(current => { if (current.phase !== "argument") return current; const done = { ...current, phase: "idle" as Phase, action: null, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1800);
+      later(() => setPet(current => {
+        if (current.phase !== "approach" || (current.action !== "bonk" && current.action !== "scold")) return current;
+        const argued = { ...current, phase: "argument" as Phase };
+        kvSet(STATE_KEY, JSON.stringify(argued));
+        return argued;
+      }), 600);
+      later(() => setPet(current => { if (current.phase !== "argument") return current; const done = { ...current, phase: "idle" as Phase, action: null, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 2300);
       return;
     }
     const next = { ...pet, phase: "approach" as Phase, action, affection: clamp(pet.affection + delta), roleMood: action === "kiss" ? "shy" as Mood : "happy" as Mood, lastInteractionAt: Date.now(), showApology: false };
@@ -99,7 +105,12 @@ export function DualPetFloat() {
     if (mood === "happy" || mood === "sad" || mood === "angry") later(() => {
       setPet(current => {
         if (current.phase !== "idle" && current.phase !== "holding") return current;
-        if (mood === "angry") return current;
+        if (mood === "angry") {
+          const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, roleMood: "sad" as Mood, lastInteractionAt: Date.now() };
+          kvSet(STATE_KEY, JSON.stringify(next));
+          window.setTimeout(() => setPet(now => { if (now.phase !== "apology") return now; const done = { ...now, phase: "idle" as Phase, action: null, showApology: true }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1800);
+          return next;
+        }
         const action: Action = mood === "happy" ? "kiss" : "hug";
         const next = { ...current, phase: "interaction" as Phase, action, roleMood: "happy" as Mood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
         kvSet(STATE_KEY, JSON.stringify(next));
