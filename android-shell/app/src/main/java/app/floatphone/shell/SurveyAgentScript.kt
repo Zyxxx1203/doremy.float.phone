@@ -316,7 +316,7 @@ internal val SURVEY_AGENT_JS = """
       if (submit && !remaining) { clickEl(submit); submitted = true; break; }
       // 自动跳题的问卷：点完选项页面已变，但没有“下一题”按钮。
       var afterText = textOf(document.body);
-      if (remaining && afterText !== beforeText && (radioGroups().length || optionEls().length)) {
+      if (remaining && afterText !== beforeText && (radioGroups().length || optionEls().length || sliderGroups().length)) {
         pages += 1;
         await sleep(500);
         continue;
