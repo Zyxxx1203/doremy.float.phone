@@ -585,6 +585,20 @@ function migrateQuestionnaireIcon(layout: DesktopLayout, widgets: WidgetInstance
   for (const pageKey of getDesktopPageKeysForState(next, widgets)) {
     next[pageKey] = (next[pageKey] ?? []).filter(icon => icon.id !== "questionnaire");
   }
+  const cleanDock = dock.filter(icon => icon !== "questionnaire");
+  if (cleanDock.length !== dock.length) {
+    dock.splice(0, dock.length, ...cleanDock);
+    writeDockLayout(dock);
+  }
+  let foldersChanged = false;
+  for (const folder of Object.values(folders)) {
+    const cleanIcons = folder.icons.filter(icon => icon !== "questionnaire");
+    if (cleanIcons.length !== folder.icons.length) {
+      folder.icons = cleanIcons;
+      foldersChanged = true;
+    }
+  }
+  if (foldersChanged) writeDesktopFolders(folders);
   kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
   return next;
 }
