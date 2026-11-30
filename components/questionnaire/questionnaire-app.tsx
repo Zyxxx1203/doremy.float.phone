@@ -445,7 +445,14 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
 
     return (
         <PageShell title="测评馆" onBack={onClose}>
-            <div className="mb-4 overflow-hidden rounded-[26px] bg-gradient-to-br from-[#402b4b] via-[#80536d] to-[#c88991] p-5 text-white shadow-lg shadow-[#7e536b]/20">\n                <div className="flex items-start justify-between gap-3">\n                    <div><p className="text-[10px] font-semibold tracking-[0.28em] text-white/65">THE QUIZ CLUB</p><h2 className="mt-2 text-2xl font-semibold tracking-wide">测评时间</h2><p className="mt-1 text-xs leading-5 text-white/75">让 TA 选一次，看看角色藏着怎样的另一面。</p></div>\n                    <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/20 bg-white/10"><Sparkles size={27} /></div>\n                </div>\n                <div className="mt-4 flex items-center gap-2 text-[10px] text-white/70"><span className="rounded-full bg-white/15 px-2.5 py-1">趣味人格</span><span className="rounded-full bg-white/15 px-2.5 py-1">角色挑战</span><span className="rounded-full bg-white/15 px-2.5 py-1">专属结果</span></div>\n            </div>\n            <div className="flex gap-2 rounded-2xl bg-stone-100/80 p-1">
+            <div className="mb-4 overflow-hidden rounded-[26px] bg-gradient-to-br from-[#402b4b] via-[#80536d] to-[#c88991] p-5 text-white shadow-lg shadow-[#7e536b]/20">
+                <div className="flex items-start justify-between gap-3">
+                    <div><p className="text-[10px] font-semibold tracking-[0.28em] text-white/65">THE QUIZ CLUB</p><h2 className="mt-2 text-2xl font-semibold tracking-wide">测评时间</h2><p className="mt-1 text-xs leading-5 text-white/75">让 TA 选一次，看看角色藏着怎样的另一面。</p></div>
+                    <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/20 bg-white/10"><Sparkles size={27} /></div>
+                </div>
+                <div className="mt-4 flex items-center gap-2 text-[10px] text-white/70"><span className="rounded-full bg-white/15 px-2.5 py-1">趣味人格</span><span className="rounded-full bg-white/15 px-2.5 py-1">角色挑战</span><span className="rounded-full bg-white/15 px-2.5 py-1">专属结果</span></div>
+            </div>
+            <div className="flex gap-2 rounded-2xl bg-stone-100/80 p-1">
                 <button type="button" onClick={() => setTab("run")} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "run" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>角色问卷</button>
                 <button type="button" onClick={() => { setTab("history"); setHistory(loadQuestionnaireRecords()); }} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "history" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>历史记录</button>
             </div>
