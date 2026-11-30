@@ -35,7 +35,8 @@ function readState(): PetState {
       phase,
       action: phase === "holding" ? "hand" : null,
       showApology: Boolean(saved.showApology) || saved.phase === "argument" || saved.phase === "apology",
-      affection: saved.lastAffectionDate === todayKey() ? clamp(Number(saved.affection ?? 50)) : 50,\n      lastAffectionDate: todayKey(),
+      affection: saved.lastAffectionDate === todayKey() ? clamp(Number(saved.affection ?? 50)) : 50,
+      lastAffectionDate: todayKey(),
     };
   } catch { return INITIAL; }
 }
