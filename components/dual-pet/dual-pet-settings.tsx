@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
-import { findChatSessionById, getActiveChatSessionId } from "@/lib/chat-storage";
+import { findChatSessionById, getActiveChatSessionId, resolveSessionCharacterId } from "@/lib/chat-storage";
 import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import { loadImageGenerationSettings } from "@/lib/settings-storage";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
@@ -36,7 +36,7 @@ export function DualPetSettingsPanel() {
       const session = sessionId ? findChatSessionById(sessionId) : null;
       const result = await generateImageFromConfiguredApi({
         appId: "dual-pet",
-        characterId: target === "role" ? session?.characterId || undefined : undefined,
+        characterId: target === "role" && session ? resolveSessionCharacterId(session) || undefined : undefined,
         referenceImageDataUrl,
         useReferenceImage: true,
         storeInMediaCache: true,
