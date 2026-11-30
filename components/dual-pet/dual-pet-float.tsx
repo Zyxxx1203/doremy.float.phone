@@ -41,7 +41,7 @@ function readState(): PetState {
 function moodFromLabel(label: unknown): Mood | null {
   const value = String(label ?? "").toLowerCase();
   if (/开心|喜悦|高兴|快乐|兴奋|happy|joy|excited/.test(value)) return "happy";
-  if (/难过|悲伤|伤心|低落|sad|sorrow/.test(value)) return "sad";
+  if (/难过|悲伤|伤心|低落|担心|焦虑|sad|sorrow|worried|anxious/.test(value)) return "sad";
   if (/生气|愤怒|恼火|angry|anger/.test(value)) return "angry";
   if (/害羞|羞涩|脸红|shy|embarrass/.test(value)) return "shy";
   if (/困倦|疲惫|困|tired|sleepy/.test(value)) return "tired";
