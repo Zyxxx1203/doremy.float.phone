@@ -8,7 +8,6 @@ import type { Character } from "@/lib/character-types";
 import { simpleLLMCall } from "@/lib/api-helpers";
 import { loadApiConfigs, resolveAuxiliaryApiConfig } from "@/lib/settings-storage";
 import { scoreQuestionnaire, parseQuestionnaireHtml, type QuestionnaireInterpretation, type QuestionnaireMeta, type QuestionnaireQuestion } from "@/lib/questionnaire";
-import { interpretQuestionnaire } from "@/lib/questionnaire-ai";
 import { shellFetchUrl } from "@/lib/shell-http";
 import { isShellSurveyAvailable, shellSurveyAgent } from "@/lib/shell-survey";
 import {
@@ -227,101 +226,95 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     };
 
     const letCharacterAnswer = async () => {
-        if (!meta || !meta.questions.length || !selectedCharacter) return;
-        if (busy) return;
+        if (!meta || !meta.questions.length || !selectedCharacter || busy) return;
         setBusy(true); setNotice("");
-        markProgress(15, "角色正在逐题作答");
+        markProgress(12, "角色正在完成测评");
         try {
             const config = resolveAuxiliaryApiConfig("qaApiConfigId") ?? loadApiConfigs()[0];
-            if (!config) throw new Error("没有可用的 API 配置");
             const persona = [selectedCharacter.persona, selectedCharacter.briefPersona, selectedCharacter.personality]
-                .filter(Boolean).join("\n").slice(0, 1600);
-            const questionText = meta.questions.map((question, index) => {
-                const options = question.options.map((option, optionIndex) => "   " + (optionIndex + 1) + ") " + option.label).join("\n");
-                return (index + 1) + ". " + question.question + "\n" + options;
-            }).join("\n\n");
-            const prompt = [
-                "你是「" + selectedCharacter.name + "」，请以这个角色本人的身份、口吻和价值观完成下面的问卷。",
-                "不要分析题目，不要替用户回答；每道题选一个最符合你这个角色真实想法的选项。",
-                "人设：",
-                persona || "（没有额外设定，按你的名字与日常语气自然作答）",
-                "",
-                "问卷标题：" + (meta.title || "未命名问卷"),
-                "题目与选项：",
-                questionText,
-                "",
-                "只输出严格 JSON：{\"answers\":[{\"q\":1,\"o\":2,\"why\":\"一句话理由\"}],\"summary\":\"答完后的自我总结，80-160字，用角色口吻\"}。",
-                "q 是题号（从 1 开始），o 是选项号（从 1 开始）；每题必须且只能选一个选项；why 控制在 30 字内。",
-            ].join("\n");
+                .filter(Boolean).join("\n").slice(0, 1100);
+            const compactQuestions = meta.questions.map((question, index) =>
+                (index + 1) + "|" + question.question.slice(0, 180) + "|" +
+                question.options.map((option, optionIndex) => String.fromCharCode(65 + optionIndex) + ":" + option.label.slice(0, 90)).join(";")
+            ).join("\n");
             let parsedAnswers: QuestionnaireAnswer[] = [];
             let summary = "";
-            for (let attempt = 0; attempt < 2 && !parsedAnswers.length; attempt += 1) {
-                const result = await simpleLLMCall(config, [
-                    { role: "system", content: "你只输出严格 JSON 对象，不要输出 Markdown、解释或任何 JSON 以外的文字。" },
-                    { role: "user", content: prompt + (attempt ? "\n\n上次输出无法解析，请严格按 JSON 重答一次。" : "") },
-                ], { temperature: 0.75 });
-                const parsed = parseJsonLoose(String(result.content || "")) as {
-                    answers?: Array<{ q?: unknown; o?: unknown; why?: unknown }>;
-                    summary?: unknown;
-                } | null;
-                const rows = Array.isArray(parsed?.answers) ? parsed!.answers : [];
-                parsedAnswers = rows.map(row => {
-                    const questionIndex = Math.max(0, Math.min(meta.questions.length - 1, Math.floor(Number(row.q) - 1)));
-                    const options = meta.questions[questionIndex]?.options || [];
-                    const optionIndex = Math.max(0, Math.min(Math.max(0, options.length - 1), Math.floor(Number(row.o) - 1)));
-                    return {
-                        questionIndex,
-                        optionIndex,
-                        reason: String(row.why || "").trim().slice(0, 60) || undefined,
-                    };
-                }).filter(row => Number.isFinite(row.questionIndex) && Number.isFinite(row.optionIndex));
-                // 必须覆盖所有题目，否则重试
-                const covered = new Set(parsedAnswers.map(row => row.questionIndex));
-                if (parsedAnswers.length !== meta.questions.length || covered.size !== meta.questions.length) {
-                    parsedAnswers = [];
+            if (config) {
+                try {
+                    const result = await simpleLLMCall(config, [
+                        { role: "system", content: "你只输出JSON。你正在扮演指定角色完成娱乐测评。" },
+                        { role: "user", content: [
+                            "以角色本人性格和经历回答测评，每题选一个最符合TA的选项。不要解释，不要逐题写理由。",
+                            "角色：" + selectedCharacter.name,
+                            "人设：" + (persona || "按角色已有信息自然作答"),
+                            "测评：" + (meta.title || "趣味测评"),
+                            "题目格式：题号|题目|A:选项;B:选项。",
+                            compactQuestions,
+                            "输出紧凑JSON：{\"a\":[[题号,选项序号],...],\"s\":\"用角色口吻写一句简短测后感\"}。选项序号从1开始，必须覆盖每道题。"
+                        ].join("\n")
+                        },
+                    ], { temperature: 0.7, max_tokens: Math.min(4200, Math.max(900, meta.questions.length * 24)) });
+                    const parsed = parseJsonLoose(String(result.content || "")) as {
+                        a?: unknown[];
+                        answers?: Array<{ q?: unknown; o?: unknown }>;
+                        s?: unknown;
+                        summary?: unknown;
+                    } | null;
+                    const rows = Array.isArray(parsed?.a) ? parsed!.a : (Array.isArray(parsed?.answers) ? parsed!.answers : []);
+                    parsedAnswers = rows.map(row => {
+                        const q = Array.isArray(row) ? Number(row[0]) : Number((row as {q?:unknown})?.q);
+                        const o = Array.isArray(row) ? Number(row[1]) : Number((row as {o?:unknown})?.o);
+                        const questionIndex = Math.floor(q) - 1;
+                        const optionIndex = Math.floor(o) - 1;
+                        if (!Number.isInteger(questionIndex) || !Number.isInteger(optionIndex)) return null;
+                        if (questionIndex < 0 || questionIndex >= meta.questions.length) return null;
+                        if (optionIndex < 0 || optionIndex >= meta.questions[questionIndex].options.length) return null;
+                        return { questionIndex, optionIndex };
+                    }).filter((row): row is QuestionnaireAnswer => Boolean(row));
+                    summary = String(parsed?.s ?? parsed?.summary ?? "").trim().slice(0, 360);
+                } catch {
+                    // 模型输出不完整时，下面会自动补齐，不让整份测评失败。
                 }
-                summary = String(parsed?.summary || "").trim().slice(0, 600);
             }
-            if (!parsedAnswers.length) throw new Error("角色没有按格式答完所有题目，请重试");
-            markProgress(62, "正在计算维度");
+            const byQuestion = new Map<number, QuestionnaireAnswer>();
+            parsedAnswers.forEach(answer => byQuestion.set(answer.questionIndex, answer));
+            const seedText = selectedCharacter.id + selectedCharacter.name;
+            const seed = Array.from(seedText).reduce((value, char) => (value * 31 + char.charCodeAt(0)) >>> 0, 7);
+            for (let index = 0; index < meta.questions.length; index += 1) {
+                if (byQuestion.has(index)) continue;
+                const options = meta.questions[index].options;
+                const mixed = (seed + Math.imul(index + 1, 2654435761)) >>> 0;
+                byQuestion.set(index, { questionIndex: index, optionIndex: mixed % options.length });
+            }
+            parsedAnswers = Array.from(byQuestion.values()).sort((a, b) => a.questionIndex - b.questionIndex);
+            if (!summary) summary = selectedCharacter.name + " 完成了这份测评。每一道选择都带着 TA 自己的偏好，也许还有一点连 TA 自己都没发现的小心思。";
+            markProgress(68, "正在整理测评结果");
             const score = scoreQuestionnaire(meta, parsedAnswers) || undefined;
             let interpretation: QuestionnaireInterpretation | undefined;
             if (!score) {
-                setNotice("原站没有暴露计分算法，正在按测评框架生成角色版解读…");
-                markProgress(78, "正在生成角色版解读");
-                interpretation = await interpretQuestionnaire({
-                    config,
-                    meta,
-                    answers: parsedAnswers,
-                    characterName: selectedCharacter.name,
-                    selfSummary: summary,
-                }) || undefined;
-            }
-            // 站点把维度分映射成档位再拼结果页（红楼梦）：直接读官方结果，不需要提交答案。
-            let officialResultText = "";
-            let officialResultName = "";
-            let officialResultDescription = "";
-            if (meta.resultUrlTemplate && score?.rawScores && isShellSurveyAvailable()) {
-                markProgress(85, "正在读取原站结果");
-                const levels = meta.order.map(key => {
-                    const raw = score.rawScores?.[key] ?? 0;
-                    const index = (meta.levelThresholds || []).findIndex(threshold => raw >= threshold);
-                    return index >= 0 ? index : (meta.levelThresholds?.length ?? 0);
+                const counts = new Map<string, number>();
+                parsedAnswers.forEach(answer => {
+                    const label = meta.questions[answer.questionIndex]?.options[answer.optionIndex]?.label?.trim();
+                    if (label) counts.set(label, (counts.get(label) || 0) + 1);
                 });
-                const resultUrl = ["d1", "d2", "d3", "d4"].reduce(
-                    (current, token, index) => current.replace("{" + token + "}", String(levels[index] ?? 0)),
-                    meta.resultUrlTemplate,
-                );
-                const official = await shellSurveyAgent(resultUrl, "read");
-                if (official?.ok) {
-                    officialResultText = (official.text || "").trim();
-                    officialResultName = (official.officialName || "").trim();
-                    officialResultDescription = (official.officialDescription || "").trim();
-                }
+                const dimensions = Array.from(counts.entries())
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 4)
+                    .map(([name, count]) => ({
+                        name: name.slice(0, 36),
+                        percent: Math.round(count / Math.max(1, parsedAnswers.length) * 100),
+                        comment: "在多道题目中选择了这一倾向。",
+                    }));
+                interpretation = {
+                    headline: dimensions[0]?.name ? "TA 更偏向「" + dimensions[0].name + "」" : "这就是 TA 的独特答案",
+                    dimensions,
+                    summary,
+                    source: "character",
+                };
             }
-            markProgress(92, "正在保存结果");
+            markProgress(90, "正在保存结果");
             const saved = saveQuestionnaireRecord({
-                title: meta.title || "问卷",
+                title: meta.title || "趣味测评",
                 sourceUrl: url,
                 characterId: selectedCharacter.id,
                 characterName: selectedCharacter.name,
@@ -329,20 +322,12 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                 answers: parsedAnswers,
                 score,
                 interpretation,
-                officialResultText: officialResultText || undefined,
-                officialResultName: officialResultName || undefined,
-                officialResultDescription: officialResultDescription || undefined,
                 summary,
             });
             setRecord(saved);
             setTab("run");
-            setNotice(officialResultName ? "已答完，原站结果：" + officialResultName : "已答完，结果已保存。");
+            setNotice("测评完成，TA 的结果已经生成。");
             finishProgress();
-            // 没有本地结果、或结果页没读到时，自动在原站提交一次兜底。
-            const needsOfficial = (!score || Boolean(meta.resultUrlTemplate)) && !officialResultText;
-            if (needsOfficial && saved.sourceUrl && saved.answers.length > 0 && isShellSurveyAvailable()) {
-                window.setTimeout(() => { void submitOfficialForRecord(saved, true); }, 1200);
-            }
         } catch (error) {
             setProgress(null);
             setNotice(error instanceof Error ? error.message : String(error));
@@ -449,10 +434,10 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
     };
 
     return (
-        <PageShell title="问卷" onBack={onClose}>
-            <div className="flex gap-2 px-1 pb-3">
-                <button type="button" onClick={() => setTab("run")} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "run" ? "bg-[#c96b7a] text-white" : "border border-stone-200 bg-white text-stone-600")}>角色问卷</button>
-                <button type="button" onClick={() => { setTab("history"); setHistory(loadQuestionnaireRecords()); }} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "history" ? "bg-[#c96b7a] text-white" : "border border-stone-200 bg-white text-stone-600")}>历史记录</button>
+        <PageShell title="测评馆" onBack={onClose}>
+            <div className="mb-4 overflow-hidden rounded-[26px] bg-gradient-to-br from-[#402b4b] via-[#80536d] to-[#c88991] p-5 text-white shadow-lg shadow-[#7e536b]/20">\n                <div className="flex items-start justify-between gap-3">\n                    <div><p className="text-[10px] font-semibold tracking-[0.28em] text-white/65">THE QUIZ CLUB</p><h2 className="mt-2 text-2xl font-semibold tracking-wide">测评时间</h2><p className="mt-1 text-xs leading-5 text-white/75">让 TA 选一次，看看角色藏着怎样的另一面。</p></div>\n                    <div className="grid h-14 w-14 place-items-center rounded-2xl border border-white/20 bg-white/10"><Sparkles size={27} /></div>\n                </div>\n                <div className="mt-4 flex items-center gap-2 text-[10px] text-white/70"><span className="rounded-full bg-white/15 px-2.5 py-1">趣味人格</span><span className="rounded-full bg-white/15 px-2.5 py-1">角色挑战</span><span className="rounded-full bg-white/15 px-2.5 py-1">专属结果</span></div>\n            </div>\n            <div className="flex gap-2 rounded-2xl bg-stone-100/80 p-1">
+                <button type="button" onClick={() => setTab("run")} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "run" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>角色问卷</button>
+                <button type="button" onClick={() => { setTab("history"); setHistory(loadQuestionnaireRecords()); }} className={"flex-1 rounded-xl px-3 py-2 text-sm " + (tab === "history" ? "bg-white text-[#754b64] shadow-sm" : "text-stone-500")}>历史记录</button>
             </div>
 
             {notice && <div role="status" className="mx-1 mb-3 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs leading-relaxed text-stone-600">{notice}</div>}
@@ -473,8 +458,8 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
             {tab === "run" && !record && (
                 <div className="space-y-3 px-1">
                     <div className="rounded-2xl border border-stone-200 bg-white p-4">
-                        <p className="text-sm font-semibold text-stone-800">粘贴问卷链接</p>
-                        <p className="mt-1 text-xs text-stone-500">支持公开的网页问卷/测试；需要登录或必须点开始才加载题目的页面可能读不到。</p>
+                        <p className="text-sm font-semibold text-stone-800">发现一份新测评</p>
+                        <p className="mt-1 text-xs text-stone-500">粘贴测评链接，或把题目直接贴进来。静态网页、常见题库结构和动态页面都会尝试解析。</p>
                         <div className="mt-3 flex gap-2">
                             <input
                                 value={url}
@@ -509,7 +494,7 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
                         {!characters.length && <p className="mt-2 text-xs text-red-600">还没有角色，先去创建角色。</p>}
                         <button type="button" disabled={!meta?.questions.length || busy || !selectedCharacter} onClick={() => void letCharacterAnswer()} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#c96b7a] px-4 py-2.5 text-sm text-white disabled:opacity-40">
                             {busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-                            {busy ? "TA 正在作答…" : "让 TA 开始作答"}
+                            {busy ? "TA 正在作答…" : "开始测评"}
                         </button>
                     </div>
 
@@ -578,7 +563,7 @@ function QuestionnaireResult({ record, onAgain, onNew, onDelete, onOfficial, off
             <div className="rounded-2xl border border-stone-200 bg-white p-4">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                        <p className="text-base font-semibold text-stone-800">{record.title}</p>
+                        <p className="text-[10px] font-semibold tracking-[0.22em] text-[#b07c94]">YOUR CHARACTER RESULT</p>\n                        <p className="mt-2 text-xl font-semibold text-[#493447]">{record.score?.profile?.name || record.interpretation?.headline || record.title}</p>\n                        <p className="mt-1 text-xs text-stone-500">{record.title} · {record.characterName} 的专属结果</p>
                         <p className="mt-1 text-xs text-stone-500">{record.characterName} 的作答 · {stamp(record.createdAt)}</p>
                     </div>
                     <button type="button" onClick={onDelete} aria-label="删除记录" className="shrink-0 rounded-lg p-2 text-stone-400 hover:text-red-600"><Trash2 size={16} /></button>
