@@ -8,7 +8,7 @@ import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } f
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy" | "tired" | "hurt";
-type Action = "kiss" | "hug" | "pat" | "bonk" | "scold" | "makeup" | "hand";
+type Action = "kiss" | "hug" | "pat" | "bonk" | "scold" | "makeup" | "hand" | "separate";
 type Phase = "idle" | "approach" | "interaction" | "holding" | "resisting" | "argument" | "apology";
 type PetState = { userMood: Mood; roleMood: Mood; affection: number; phase: Phase; action: Action | null; showApology: boolean; lastInteractionAt: number; lastMoodAt: number };
 const STATE_KEY = "ai_phone_dual_pet_state_v2";
@@ -64,7 +64,7 @@ export function DualPetFloat() {
     pendingInteraction.current = null;
     const session = findChatSessionById(pending.sessionId);
     if (!session || session.isGroup) return;
-    const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手" };
+    const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手", separate: "强行分开" };
     pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
   }, []);
   const recordInteraction = useCallback((action: Action) => {
@@ -191,7 +191,8 @@ export function DualPetFloat() {
   const onPetPointerUp = () => {
     if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
     if (pull >= 82) {
-      persist({ ...pet, phase: "idle", action: null, showApology: false, lastInteractionAt: Date.now() });
+      recordInteraction("separate");
+      persist({ ...pet, phase: "idle", action: null, roleMood: "sad", showApology: false, lastInteractionAt: Date.now() });
       setMenu(null);
     } else if (pet.phase === "resisting") {
       persist({ ...pet, phase: "holding", action: "hand" });
