@@ -17,6 +17,8 @@ import { PhoneSettingsApp } from "@/components/phone-settings-app";
 import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
+import { QuestionnaireApp } from "@/components/questionnaire/questionnaire-app";
+import { ensurePrivateQuestionnaireAppInstalled, PRIVATE_QUESTIONNAIRE_APP_ID } from "@/lib/private-questionnaire-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
@@ -1872,6 +1874,22 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
     };
     window.addEventListener(CUSTOM_APPS_UPDATED_EVENT, refreshCustomApps);
     return () => window.removeEventListener(CUSTOM_APPS_UPDATED_EVENT, refreshCustomApps);
+  }, []);
+
+  // 问卷作为本机私有 CustomAPP 安装：不进入应用市场，也不再使用内置桌面图标。
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateKvDb().then(async () => {
+      try {
+        await ensurePrivateQuestionnaireAppInstalled();
+        if (!cancelled) {
+          window.dispatchEvent(new CustomEvent(CUSTOM_APP_PLACE_DESKTOP_EVENT, { detail: { appId: PRIVATE_QUESTIONNAIRE_APP_ID } }));
+        }
+      } catch (error) {
+        console.warn("[PrivateQuestionnaire] install failed", error);
+      }
+    });
+    return () => { cancelled = true; };
   }, []);
 
   // 其他模块（如工坊 agent 装应用）请求把已安装应用的图标摆上桌面
@@ -4619,6 +4637,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   }, []);
 
   function renderAppBody() {
+    const activeCustomAppId = activeApp ? customAppIdFromIconId(activeApp) : null;
+    if (activeCustomAppId === PRIVATE_QUESTIONNAIRE_APP_ID) {
+      return <QuestionnaireApp onClose={() => setActiveApp(null)} />;
+    }
     if (!activeApp || !activeIcon) {
       return null;
     }
