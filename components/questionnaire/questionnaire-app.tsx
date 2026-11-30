@@ -212,12 +212,15 @@ export function QuestionnaireApp({ onClose }: { onClose: () => void }) {
         const config = resolveAuxiliaryApiConfig("qaApiConfigId") ?? loadApiConfigs()[0];
         if (!config) return [];
         const prompt = [
-            "下面是一个网页的可见文本。请提取其中的问卷题目和全部选项。",
+            "你是网页问卷结构提取器。网页内容可能来自人格测试、心理趣味测验、在线调查或量表。",
+            "请从给出的网页内容中提取所有真实题目，并为每题提取完整选项。题目可能以普通文字、单选/复选控件、滑块、Likert量表、分页问答或嵌入式脚本数据呈现。",
+            "滑块题请根据页面给出的刻度/端点标签生成可选择选项；如果只有数值刻度，就按最小值到最大值生成整数选项。不要把导航按钮、广告、结果介绍当作题目。",
+            "不要编造页面没有提供的题目或选项；题目和选项按网页原始顺序排列，保留完整题干。相同题目只保留一次。",
             "只输出严格 JSON：{\"title\":\"问卷标题\",\"questions\":[{\"q\":\"题目\",\"options\":[\"选项1\",\"选项2\"]}]}。",
-            "不要解释、不要 Markdown。如果文本里没有题目，输出 {\"questions\":[]}。",
+            "如果确实没有可识别的题目，输出 {\"questions\":[]}。不要解释、不要 Markdown。",
             "网页标题：" + (title || "未命名"),
             "网页文本：",
-            text.slice(0, 12_000),
+            text.slice(0, 48_000),
         ].join("\n\n");
         for (let attempt = 0; attempt < 2; attempt += 1) {
             try {
