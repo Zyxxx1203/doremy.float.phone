@@ -244,7 +244,7 @@ internal val SURVEY_AGENT_JS = """
       }
       // 有些测试点完选项就自动跳到下一题，没有“下一题”按钮。
       var afterText = textOf(document.body);
-      if (afterText !== beforeText && (radioGroups().length || optionEls().length)) {
+      if (afterText !== beforeText && (radioGroups().length || optionEls().length || sliderGroups().length)) {
         pages += 1;
         await sleep(500);
         continue;
