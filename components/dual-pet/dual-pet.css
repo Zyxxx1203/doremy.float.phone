@@ -24,3 +24,8 @@
 .dual-pet-sparkle{position:absolute;left:50%;top:22px;color:#d89bb6;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.dual-pet-person{transition:none}}
 \n/* 互动动作动画与状态标签同步。 */\n.dual-pet-person.kiss.user,.dual-pet-person.hug.user,.dual-pet-person.pat.user{animation:dual-pet-affection .55s ease-in-out infinite alternate}\n.dual-pet-person.kiss.role{animation:dual-pet-blush .7s ease-in-out infinite alternate}\n.dual-pet-person.bonk.user,.dual-pet-person.scold.user{animation:dual-pet-angry .18s ease-in-out 3}\n.dual-pet-person.bonk.role,.dual-pet-person.scold.role{animation:dual-pet-shake .25s ease-in-out 3}\n.dual-pet-person.makeup.role{animation:dual-pet-kneel .6s ease-in-out infinite alternate;transform-origin:bottom center}\n@keyframes dual-pet-affection{from{translate:0 0;scale:1}to{translate:0 -8px;scale:1.06}}\n@keyframes dual-pet-blush{from{scale:1}to{scale:1.08;rotate:4deg}}\n@keyframes dual-pet-angry{0%,100%{rotate:0}30%{rotate:-12deg}70%{rotate:12deg}}\n@keyframes dual-pet-shake{0%,100%{translate:0 0}50%{translate:5px 0}}\n@keyframes dual-pet-kneel{from{translate:0 0;scale:1}to{translate:0 8px;scale:1 .88}}\n
+/* 争执后保持分开；角色在自己的位置滑跪求和。 */
+.dual-pet-person.apology.user{left:12px;transform:rotate(-8deg)}
+.dual-pet-person.apology.role{right:12px;animation:dual-pet-kneel .6s ease-in-out infinite alternate;transform-origin:bottom center}
+.dual-pet-person.argument.user{left:12px}
+.dual-pet-person.argument.role{right:12px}
