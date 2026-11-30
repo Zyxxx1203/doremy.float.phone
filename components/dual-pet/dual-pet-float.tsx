@@ -79,10 +79,10 @@ export function DualPetFloat() {
       return;
     }
     flushInteraction();
-    pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 1800) };
+    pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 4200) };
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
-  useEffect(() => () => { timers.current.forEach(window.clearTimeout); flushInteraction(); }, [flushInteraction]);
+  useEffect(() => () => { timers.current.forEach(window.clearTimeout); if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current); flushInteraction(); }, [flushInteraction]);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
     const timer = window.setTimeout(() => setPet(current => {
@@ -119,19 +119,27 @@ export function DualPetFloat() {
   useEffect(() => {
     if (!settings.enabled || !settings.allowAutonomousInteractions || collapsed || pet.phase !== "idle" || pet.showApology) return;
     const ranges = { low: 150000, normal: 90000, high: 50000 };
-    const id = window.setTimeout(() => {
-      if (Math.random() > 0.42) return;
-      const action: Action = pet.userMood === "sad" || pet.userMood === "hurt" ? "hug" : Math.random() < 0.25 ? "kiss" : "hug";
-      recordInteraction(action);
-      setPet(current => {
-        if (current.phase !== "idle" || current.showApology || Date.now() - current.lastInteractionAt < 45000) return current;
-        const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
-        kvSet(STATE_KEY, JSON.stringify(next));
-        window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
-        return next;
-      });
-    }, ranges[settings.interactionFrequency]);
-    return () => window.clearTimeout(id);
+    let timer = 0;
+    let cancelled = false;
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (Math.random() <= 0.42) {
+          const action: Action = pet.userMood === "sad" || pet.userMood === "hurt" ? "hug" : Math.random() < 0.25 ? "kiss" : "hug";
+          recordInteraction(action);
+          setPet(current => {
+            if (current.phase !== "idle" || current.showApology || Date.now() - current.lastInteractionAt < 45000) return current;
+            const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
+            return next;
+          });
+        }
+        schedule();
+      }, ranges[settings.interactionFrequency]);
+    };
+    schedule();
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [settings.enabled, settings.allowAutonomousInteractions, settings.interactionFrequency, pet.phase, pet.userMood, pet.showApology, pet.lastInteractionAt, recordInteraction, collapsed]);
   const runAction = (action: Action) => {
     if (!["idle", "holding"].includes(pet.phase)) return;
