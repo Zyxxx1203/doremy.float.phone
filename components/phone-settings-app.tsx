@@ -31,6 +31,7 @@ import { PerformanceDiagnostics } from "./settings/performance-diagnostics";
 import { DeviceCompatibilitySettings } from "./settings/device-compatibility-settings";
 import { WidgetSettings } from "./widget/widget-settings";
 import { BackgroundEnhancementSettings } from "./settings/background-enhancement-settings";
+import { DualPetSettingsPanel } from "./dual-pet/dual-pet-settings";
 import { fetchIsAdmin } from "@/lib/moderation-client";
 import { PageShell } from "./ui/page-shell";
 import { CardGrid, FeaturedCard, type CardItem, type FeaturedCardItem } from "./ui/card-grid";
@@ -75,6 +76,7 @@ type SubPage =
     | "widget"
     | "diagnostics"
     | "background"
+    | "dualPet"
     | "compatibility"
     | "about";
 
@@ -359,6 +361,8 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
                 return <ScreenshotSettings onNotice={onNotice} />;
             case "widget":
                 return <WidgetSettings onNotice={onNotice} />;
+            case "dualPet":
+                return <DualPetSettingsPanel />;
             case "background":
                 return <BackgroundEnhancementSettings onNotice={onNotice} />;
             case "diagnostics":
@@ -532,7 +536,7 @@ export function PhoneSettingsApp({ onClose, onNotice }: SettingsPageProps) {
                             </div>
                             <div className="mt-[10px]">
                                 <CardGrid
-                                    items={SETTINGS_MENU.filter(item => ["weixin", "toolbox", "callOverlay", "perception", "deviceAction", "systemCalendar", "screenshot", "widget"].includes(item.id)).map(makeCardItem)}
+                                    items={SETTINGS_MENU.filter(item => ["weixin", "toolbox", "callOverlay", "perception", "deviceAction", "systemCalendar", "screenshot", "widget", "dualPet"].includes(item.id)).map(makeCardItem)}
                                 />
                             </div>
                             <div className="mt-[10px]">
