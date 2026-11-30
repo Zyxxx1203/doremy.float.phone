@@ -26,8 +26,8 @@ function readState(): PetState {
   try {
     const raw = kvGet(STATE_KEY);
     if (!raw) return INITIAL;
-    const saved = JSON.parse(raw) as Partial<PetState> & { lastAffectionDate?: string };
-    const phase: Phase = ["holding", "resisting", "argument", "apology"].includes(String(saved.phase)) ? saved.phase as Phase : "idle";
+    const saved = JSON.parse(raw) as Partial<PetState>;
+    const phase: Phase = saved.phase === "resisting" ? "holding" : ["holding", "argument", "apology"].includes(String(saved.phase)) ? saved.phase as Phase : "idle";
     return { ...INITIAL, ...saved, phase, action: phase === "holding" ? "hand" : saved.action ?? null, affection: clamp(Number(saved.affection ?? 50)) };
   } catch { return INITIAL; }
 }
@@ -75,7 +75,7 @@ export function DualPetFloat() {
     if (current && current.sessionId === sessionId && current.action === action) {
       window.clearTimeout(current.timer);
       current.count += 1;
-      current.timer = window.setTimeout(flushInteraction, 1800);
+      current.timer = window.setTimeout(flushInteraction, 4200);
       return;
     }
     flushInteraction();
@@ -164,6 +164,7 @@ export function DualPetFloat() {
     if (pet.phase !== "holding") {
       longPressed.current = false;
       longPressTimer.current = window.setTimeout(() => { longPressed.current = true; setMenu(who); }, 520);
+      event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
     dragStart.current = { x: event.clientX, y: event.clientY };
