@@ -6,7 +6,6 @@ export type DualPetSettings = {
   enabled: boolean;
   scale: number;
   opacity: number;
-  showMoodBubble: boolean;
   showAffection: boolean;
   interactionPosition: "auto" | "top" | "bottom";
   userLabel: string;
@@ -20,7 +19,6 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   enabled: false,
   scale: 1,
   opacity: 1,
-  showMoodBubble: true,
   showAffection: true,
   interactionPosition: "auto",
   userLabel: "我",
