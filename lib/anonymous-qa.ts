@@ -131,7 +131,7 @@ export async function generateRandomAnonymousQuestions(count = 5): Promise<{ cre
         existing ? "已有问题（避免重复）：\n" + existing : "",
         "只输出严格 JSON：{\"questions\":[...]}，数组长度必须正好 " + safeCount + "，不要输出解释。",
     ].filter(Boolean).join("\n\n");
-    let questions: string[] = [];
+    const questions: string[] = [];
     for (let attempt = 0; attempt < 2 && questions.length < safeCount; attempt += 1) {
         try {
             const result = await simpleLLMCall(config, [
