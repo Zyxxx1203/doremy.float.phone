@@ -5,6 +5,7 @@ import { Heart, Hand, Angry, ThumbsDown, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, pushChatMessage, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
+import { loadMediaObjectUrl } from "@/lib/media-cache-storage";
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy" | "tired" | "hurt";
@@ -44,6 +45,8 @@ function moodFromLabel(label: unknown): Mood | null {
 }
 export function DualPetFloat() {
   const [settings, setSettings] = useState<DualPetSettings>(loadDualPetSettings);
+  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
+  const [roleAvatarUrl, setRoleAvatarUrl] = useState<string | null>(null);
   const [pet, setPet] = useState<PetState>(readState);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -82,6 +85,16 @@ export function DualPetFloat() {
     pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 4200) };
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => {
+    let cancelled = false;
+    let userUrl: string | null = null;
+    let roleUrl: string | null = null;
+    void Promise.all([settings.userAvatarRef ? loadMediaObjectUrl(settings.userAvatarRef) : null, settings.roleAvatarRef ? loadMediaObjectUrl(settings.roleAvatarRef) : null]).then(([user, role]) => {
+      if (cancelled) { if (user) URL.revokeObjectURL(user); if (role) URL.revokeObjectURL(role); return; }
+      userUrl = user; roleUrl = role; setUserAvatarUrl(user); setRoleAvatarUrl(role);
+    });
+    return () => { cancelled = true; if (userUrl) URL.revokeObjectURL(userUrl); if (roleUrl) URL.revokeObjectURL(roleUrl); };
+  }, [settings.userAvatarRef, settings.roleAvatarRef]);
   useEffect(() => () => { timers.current.forEach(window.clearTimeout); if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current); flushInteraction(); }, [flushInteraction]);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
@@ -225,10 +238,10 @@ export function DualPetFloat() {
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "user" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
-        <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
+        {userAvatarUrl ? <img className="dual-pet-avatar" src={userAvatarUrl} alt="" /> : <span className="dual-pet-face">{moodFace[pet.userMood]}</span>}<span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
       <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "role" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
-        <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
+        {roleAvatarUrl ? <img className="dual-pet-avatar" src={roleAvatarUrl} alt="" /> : <span className="dual-pet-face">{moodFace[pet.roleMood]}</span>}<span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={16}/><span>{label}</span></button>)}</div>}
       {menu === "user" && <div className="dual-pet-wheel user-wheel">{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={15}/><span>{moodText[mood]}</span></button>)}</div>}
