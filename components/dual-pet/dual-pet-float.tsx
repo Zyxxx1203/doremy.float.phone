@@ -13,6 +13,7 @@ type Action = "kiss" | "hug" | "pat" | "bonk" | "scold" | "makeup" | "hand" | "s
 type Phase = "idle" | "approach" | "interaction" | "holding" | "resisting" | "argument" | "apology";
 type PetState = { userMood: Mood; roleMood: Mood; affection: number; phase: Phase; action: Action | null; showApology: boolean; lastInteractionAt: number; lastMoodAt: number };
 const STATE_KEY = "ai_phone_dual_pet_state_v2";
+const LAST_SESSION_KEY = "ai_phone_dual_pet_last_private_session_v1";
 const INITIAL: PetState = { userMood: "neutral", roleMood: "neutral", affection: 50, phase: "idle", action: null, showApology: false, lastInteractionAt: 0, lastMoodAt: 0 };
 const ACTIONS: { id: Action; label: string; icon: typeof Heart; delta: number }[] = [
   { id: "kiss", label: "亲亲", icon: Heart, delta: 3 }, { id: "hug", label: "抱抱", icon: Heart, delta: 3 },
@@ -71,7 +72,7 @@ export function DualPetFloat() {
     pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
   }, []);
   const recordInteraction = useCallback((action: Action) => {
-    const sessionId = getActiveChatSessionId();
+    const sessionId = getActiveChatSessionId() || kvGet(LAST_SESSION_KEY);
     const session = sessionId ? findChatSessionById(sessionId) : null;
     if (!session || session.isGroup) return;
     const current = pendingInteraction.current;
@@ -116,7 +117,11 @@ export function DualPetFloat() {
     };
     const onChatMessage = (event: Event) => {
       const message = (event as CustomEvent<{ message?: ChatMessage }>).detail?.message;
-      if (!message || message.role !== "assistant" || message.sessionId !== getActiveChatSessionId()) return;
+      if (!message) return;
+      const activeSessionId = getActiveChatSessionId();
+      if (activeSessionId) kvSet(LAST_SESSION_KEY, activeSessionId);
+      const targetSessionId = activeSessionId || kvGet(LAST_SESSION_KEY);
+      if (message.sessionId !== targetSessionId || message.role !== "assistant") return;
       const raw = String(message.rawResponseText || message.content || "");
       const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\\s*:\\s*["']([^"']{1,24})["']/i)
         || raw.match(/\\[(?:emotion|mood|情绪|心情|表情)\\s*[:：]\\s*([^\\]\\n]{1,24})\\]/i);
