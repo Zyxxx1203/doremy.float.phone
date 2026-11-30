@@ -289,13 +289,13 @@ function extractTitle(html: string): string {
 
 function extractStructuredQuestions(source: string): QuestionnaireQuestion[] {
     const roots: unknown[] = [];
-    const scripts = Array.from(source.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)).map(match => match[1]);
+    const scripts = Array.from(source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)).map(match => match[1]);
     const candidates = [...scripts, source];
     for (const candidate of candidates) {
         const trimmed = candidate.trim();
         if (!trimmed) continue;
         try { roots.push(JSON.parse(trimmed)); } catch { /* most scripts are executable JS, not pure JSON */ }
-        const stateRe = /(?:__NEXT_DATA__|__INITIAL_STATE__|__NUXT__|__APOLLO_STATE__|__PRELOADED_STATE__)\\s*=\\s*([\\[{])/g;
+        const stateRe = /(?:__NEXT_DATA__|__INITIAL_STATE__|__NUXT__|__APOLLO_STATE__|__PRELOADED_STATE__)\s*=\s*([\[{])/g;
         let stateMatch: RegExpExecArray | null;
         while ((stateMatch = stateRe.exec(candidate))) {
             const start = stateMatch.index + stateMatch[0].length - 1;
@@ -319,7 +319,7 @@ function extractStructuredQuestions(source: string): QuestionnaireQuestion[] {
             return label == null ? null : { key: String(item.key ?? item.id ?? item.value ?? index + 1), label: String(label).trim() };
         }).filter((item): item is { key: string; label: string } => Boolean(item?.label));
         if (options.length < 2) return;
-        const signature = question.toLowerCase().replace(/\\s+/g, "") + "|" + options.map(item => item.label).join("|");
+        const signature = question.toLowerCase().replace(/\s+/g, "") + "|" + options.map(item => item.label).join("|");
         if (seen.has(signature)) return;
         seen.add(signature);
         found.push({ question: question.slice(0, 600), options });
@@ -350,12 +350,12 @@ function extractStructuredQuestions(source: string): QuestionnaireQuestion[] {
 
 function extractFieldsetQuestions(source: string): QuestionnaireQuestion[] {
     const found: QuestionnaireQuestion[] = [];
-    const fieldsets = source.match(/<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/gi) || [];
+    const fieldsets = source.match(/<fieldset\b[^>]*>[\s\S]*?<\/fieldset>/gi) || [];
     for (const fieldset of fieldsets) {
-        const legend = fieldset.match(/<legend\\b[^>]*>([\\s\\S]*?)<\\/legend>/i);
+        const legend = fieldset.match(/<legend\b[^>]*>([\s\S]*?)<\/legend>/i);
         if (!legend) continue;
         const question = stripVisibleText(legend[1]);
-        const labels = Array.from(fieldset.matchAll(/<label\\b[^>]*>([\\s\\S]*?)<\\/label>/gi))
+        const labels = Array.from(fieldset.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/gi))
             .map(match => stripVisibleText(match[1]))
             .filter(Boolean);
         const unique = Array.from(new Set(labels));
