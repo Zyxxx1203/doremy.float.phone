@@ -218,7 +218,7 @@ export function DualPetFloat() {
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "user" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
         <span className="dual-pet-face">{moodFace[pet.userMood]}</span><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""}`} style={{ translate: dragging === "role" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
+      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "role" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <span className="dual-pet-face">{moodFace[pet.roleMood]}</span><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <div className="dual-pet-wheel role-wheel">{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={16}/><span>{label}</span></button>)}</div>}
