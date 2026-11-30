@@ -46,3 +46,8 @@
 .dual-pet-root.interaction-top .dual-pet-collapse{top:0}
 
 .dual-pet-person.role.holding:after,.dual-pet-person.role.resisting:after{left:-22px;right:auto}
+
+.dual-pet-person.has-avatar:before{display:none}
+.dual-pet-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1;pointer-events:none}
+.dual-pet-person:has(.dual-pet-avatar){background:transparent;border:0;box-shadow:none}
+.dual-pet-person:has(.dual-pet-avatar) .dual-pet-caption{position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fffD;border-radius:10px;padding:2px 5px}
