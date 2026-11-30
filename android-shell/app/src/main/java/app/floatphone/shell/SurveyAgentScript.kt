@@ -143,7 +143,8 @@ internal val SURVEY_AGENT_JS = """
     return Array.prototype.slice.call(document.querySelectorAll('input[type=range]')).filter(visible).map(function (input) {
       var min = Number(input.min || 0);
       var max = Number(input.max || 100);
-      var step = Math.max(1, Number(input.step || 1));
+      var stepValue = Number(input.step || 1);
+      var step = Number.isFinite(stepValue) && stepValue > 0 ? stepValue : 1;
       var container = input.parentElement;
       for (var i = 0; i < 5 && container && textOf(container).length < 3; i += 1) container = container.parentElement;
       var labels = container ? Array.prototype.slice.call(container.querySelectorAll('label,[class*=label],[class*=scale]')).map(textOf).filter(Boolean) : [];
