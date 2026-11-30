@@ -12,7 +12,8 @@ type Action = "kiss" | "hug" | "pat" | "bonk" | "scold" | "makeup" | "hand";
 type Phase = "idle" | "approach" | "interaction" | "holding" | "argument" | "apology";
 type PetState = { userMood: Mood; roleMood: Mood; affection: number; lastAffectionDate: string; phase: Phase; action: Action | null; showApology: boolean; lastInteractionAt: number; lastMoodAt: number };
 const STATE_KEY = "ai_phone_dual_pet_state_v2";
-const todayKey = () => { const now = new Date(); return `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`; };\nconst INITIAL: PetState = { userMood: "neutral", roleMood: "neutral", affection: 50, lastAffectionDate: todayKey(), phase: "idle", action: null, showApology: false, lastInteractionAt: 0, lastMoodAt: 0 };
+const todayKey = () => { const now = new Date(); return `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`; };
+const INITIAL: PetState = { userMood: "neutral", roleMood: "neutral", affection: 50, lastAffectionDate: todayKey(), phase: "idle", action: null, showApology: false, lastInteractionAt: 0, lastMoodAt: 0 };
 const ACTIONS: { id: Action; label: string; icon: typeof Heart; delta: number }[] = [
   { id: "kiss", label: "亲亲", icon: Heart, delta: 3 }, { id: "hug", label: "抱抱", icon: Heart, delta: 3 },
   { id: "pat", label: "摸头", icon: Hand, delta: 2 }, { id: "bonk", label: "爆锤", icon: Angry, delta: -5 },
