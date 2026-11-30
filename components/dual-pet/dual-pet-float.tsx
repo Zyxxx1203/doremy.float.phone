@@ -22,8 +22,20 @@ const moodText: Record<Mood, string> = { neutral: "平静", happy: "开心", sad
 const moodFace: Record<Mood, string> = { neutral: "•ᴗ•", happy: "٩(ˊᗜˋ*)و", sad: "｡•́︿•̀｡", angry: "ಠ益ಠ", shy: "⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", tired: "－_－", hurt: "；へ；" };
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 function readState(): PetState {
-  try { const raw = kvGet(STATE_KEY); return raw ? { ...INITIAL, ...JSON.parse(raw), affection: clamp(Number(JSON.parse(raw).affection ?? 50)) } : INITIAL; }
-  catch { return INITIAL; }
+  try {
+    const raw = kvGet(STATE_KEY);
+    if (!raw) return INITIAL;
+    const saved = JSON.parse(raw) as Partial<PetState>;
+    const phase = saved.phase === "holding" ? "holding" : "idle";
+    return {
+      ...INITIAL,
+      ...saved,
+      phase,
+      action: phase === "holding" ? "hand" : null,
+      showApology: Boolean(saved.showApology) || saved.phase === "argument" || saved.phase === "apology",
+      affection: clamp(Number(saved.affection ?? 50)),
+    };
+  } catch { return INITIAL; }
 }
 function moodFromLabel(label: unknown): Mood | null {
   const value = String(label ?? "").toLowerCase();
@@ -49,6 +61,19 @@ export function DualPetFloat() {
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
   useEffect(() => () => timers.current.forEach(window.clearTimeout), []);
+  useEffect(() => {
+    if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
+    const remaining = Math.max(0, 5 * 60_000 - (Date.now() - pet.lastMoodAt));
+    const timer = window.setTimeout(() => {
+      setPet(current => {
+        if (current.lastMoodAt !== pet.lastMoodAt || current.roleMood === "neutral") return current;
+        const next = { ...current, roleMood: "neutral" as Mood };
+        kvSet(STATE_KEY, JSON.stringify(next));
+        return next;
+      });
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [pet.lastMoodAt, pet.roleMood]);
   useEffect(() => {
     const onMood = (event: Event) => {
       const detail = (event as CustomEvent<{ emotion?: unknown; label?: unknown; tags?: unknown }>).detail;
