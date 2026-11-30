@@ -66,7 +66,8 @@ export function DualPetFloat() {
   }, []);
   const recordInteraction = useCallback((action: Action) => {
     const sessionId = getActiveChatSessionId();
-    if (!sessionId || !findChatSessionById(sessionId)?.isGroup === false) return;
+    const session = sessionId ? findChatSessionById(sessionId) : null;
+    if (!session || session.isGroup) return;
     const current = pendingInteraction.current;
     if (current && current.sessionId === sessionId && current.action === action) {
       window.clearTimeout(current.timer);
@@ -103,19 +104,20 @@ export function DualPetFloat() {
   useEffect(() => {
     if (!settings.enabled || !settings.allowAutonomousInteractions || pet.phase !== "idle" || pet.showApology) return;
     const ranges = { low: 150000, normal: 90000, high: 50000 };
-    const id = window.setTimeout(() => setPet(current => {
-      if (current.phase !== "idle" || current.showApology || Date.now() - current.lastInteractionAt < 45000) return current;
-      const roll = Math.random();
-      if (roll > 0.42) return current;
-      const action: Action = current.userMood === "sad" || current.userMood === "hurt" ? "hug" : roll < 0.14 ? "kiss" : "hug";
+    const id = window.setTimeout(() => {
+      if (Math.random() > 0.42) return;
+      const action: Action = pet.userMood === "sad" || pet.userMood === "hurt" ? "hug" : Math.random() < 0.25 ? "kiss" : "hug";
       recordInteraction(action);
-      const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
-      kvSet(STATE_KEY, JSON.stringify(next));
-      window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
-      return next;
-    }), ranges[settings.interactionFrequency]);
+      setPet(current => {
+        if (current.phase !== "idle" || current.showApology || Date.now() - current.lastInteractionAt < 45000) return current;
+        const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
+        kvSet(STATE_KEY, JSON.stringify(next));
+        window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
+        return next;
+      });
+    }, ranges[settings.interactionFrequency]);
     return () => window.clearTimeout(id);
-  }, [settings.enabled, settings.allowAutonomousInteractions, settings.interactionFrequency, pet.phase, pet.userMood, pet.showApology, pet.lastInteractionAt]);
+  }, [settings.enabled, settings.allowAutonomousInteractions, settings.interactionFrequency, pet.phase, pet.userMood, pet.showApology, pet.lastInteractionAt, recordInteraction]);
   const runAction = (action: Action) => {
     if (!["idle", "holding"].includes(pet.phase)) return;
     setMenu(null);
