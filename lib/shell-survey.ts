@@ -91,7 +91,7 @@ export function shellSurveyAgent(
         };
         win.__onSurveyAgentResult = handler;
         win.__onSurveyAgentProgress = progressHandler;
-        timer = window.setTimeout(() => finish({ ok: false, error: "问卷页面处理超时（90 秒）" }), 360_000);
+        timer = window.setTimeout(() => finish({ ok: false, error: "问卷页面处理超时（6 分钟）" }), 360_000);
         try {
             const started = api.surveyAgentStart(url, mode, JSON.stringify(plan));
             if (!started) {
