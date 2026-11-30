@@ -23,7 +23,7 @@ export function DualPetSettingsPanel() {
         <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">角色主动互动</div><div className="card-featured-desc">角色偶尔主动靠近、拥抱或安慰。</div></div><Toggle checked={settings.allowAutonomousInteractions} onChange={allowAutonomousInteractions => update({ allowAutonomousInteractions })}/></div>
         <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">主动互动频率</div><div className="card-featured-desc">控制本地随机互动的间隔。</div></div><select value={settings.interactionFrequency} onChange={e => update({ interactionFrequency: e.target.value as DualPetSettings["interactionFrequency"] })} className="input"><option value="low">少一些</option><option value="normal">正常</option><option value="high">多一些</option></select></div>
       </section>
-      <p style={{ color: "var(--c-text-muted)", fontSize: 12, lineHeight: 1.6 }}>桌宠只在本机显示，默认关闭。互动动画由本地程序驱动，不会为了播放动画反复请求 AI。</p>
+      <p style={{ color: "var(--c-text-muted)", fontSize: 12, lineHeight: 1.6 }}>桌宠只在本机显示，默认关闭。点击头部或身体会触发不同反应，长按小人打开菜单；亲密互动后会持续牵手，向外拖动小人才能分开。角色主动互动由本地调度，不会为了播放动画反复请求 AI。</p>
     </div>
   );
 }
