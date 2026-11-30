@@ -423,6 +423,7 @@ export function parseQuestionnaireHtml(html: string): QuestionnaireMeta {
         }
     }
     if (!questions.length) questions = extractStructuredQuestions(source);
+    if (!questions.length) questions = extractJsQuestionLists(source);
     if (!questions.length) questions = extractFieldsetQuestions(source);
     const dimsBlock = extractBlock(source, "DIMS");
     const dimensions = dimsBlock ? extractDimensions(dimsBlock) : [];
