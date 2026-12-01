@@ -12,7 +12,6 @@ const COLORS = ["hairColor","skinColor","eyeColor","topColor","bottomColor","sho
 function AppearanceEditor({ target, settings, update }: { target: Target; settings: DualPetSettings; update: (patch: Partial<DualPetSettings>) => void }) {
   const appearance = settings[target === "user" ? "userAppearance" : "roleAppearance"];
   const patch = (value: Partial<PetAppearance>) => update(target === "user" ? { userAppearance: { ...appearance, ...value } } : { roleAppearance: { ...appearance, ...value } });
-  const [customColor,setCustomColor] = useState("");
   return <div style={{display:"grid",gap:14}}>
     <div style={{display:"flex",justifyContent:"center",padding:12,background:"var(--c-bg-soft,rgba(128,128,128,.08))",borderRadius:16}}>
       <PetAvatar appearance={appearance} className="w-28 h-28" />
