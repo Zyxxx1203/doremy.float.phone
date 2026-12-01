@@ -12,8 +12,6 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const longHair = ["long","wavy-long","wolf","hime","braids"].includes(a.hair);
   const twinHair = a.hair === "twin";
   const ponyHair = a.hair === "high-ponytail" || a.hair === "low-ponytail";
-  const curlHair = ["curly","wavy-long"].includes(a.hair);
-  const shortFringe = ["crew","american-spike","side-part","textured-crop"].includes(a.hair);
   const hairBack = (() => {
     switch (a.hair) {
       case "long": case "hime": return <path d="M13 48 Q5 13 32 7 Q58 -3 79 14 Q97 29 86 58 L87 91 Q78 98 69 83 L70 47 L30 47 L29 84 Q18 98 12 83Z" fill={a.hairColor}/>;
