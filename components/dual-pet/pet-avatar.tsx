@@ -26,7 +26,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
     : armGesture === "scold" && side === "user" ? "M61 75 Q69 72 73 66 L81 63"
     : armGesture === "argument" && side === "user" ? "M61 75 Q54 76 55 82 L61 85"
     : armGesture === "apology" && side === "role" ? "M61 75 Q68 80 66 88 L61 90"
-    : armGesture === "holding" || armGesture === "resisting" ? "M61 75 Q69 77 70 82 L75 83"
+    : armGesture === "holding" || armGesture === "resisting" ? "M61 75 Q75 79 88 82 L97 83"
     : armGesture === "pat" && side === "role" ? "M61 75 Q67 77 66 82 L63 84"
     : "M61 75 Q68 78 65 85";
   const longHair = ["long","wavy-long","wolf","hime","braids"].includes(a.hair);
@@ -89,7 +89,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
             <g className={`pet-avatar-inward-arm ${armGesture} ${action}`}>
             <path d={inwardArmPath} fill="none" stroke="#8a5d52" strokeOpacity=".18" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
             <path d={inwardArmPath} fill="none" stroke={a.skinColor} strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round"/>
-            <circle cx={armGesture === "bonk" ? 78 : armGesture === "scold" ? 81 : armGesture === "pat" ? 64 : armGesture === "hug" ? 53 : armGesture === "kiss" ? 62 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "scold" ? 63 : armGesture === "pat" ? 54 : armGesture === "hug" ? 79 : armGesture === "kiss" ? 59 : 85} r="2.8" fill={a.skinColor}/>
+            <circle cx={armGesture === "bonk" ? 78 : armGesture === "scold" ? 81 : armGesture === "pat" ? 64 : armGesture === "hug" ? 96 : armGesture === "kiss" ? 62 : armGesture === "holding" || armGesture === "resisting" ? 97 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "scold" ? 63 : armGesture === "pat" ? 54 : armGesture === "hug" ? 78 : armGesture === "kiss" ? 59 : armGesture === "holding" || armGesture === "resisting" ? 83 : 85} r="2.8" fill={a.skinColor}/>
             </g>
           </g>
         </g>
@@ -126,6 +126,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
         {a.accessory==="earrings" && <><circle cx="15" cy="57" r="2.5" fill="#f4c86a"/><circle cx="85" cy="57" r="2.5" fill="#f4c86a"/></>}
         {a.accessory==="ribbon" && <><path d="M71 20 Q58 10 61 24 Q66 29 71 23 Q76 29 82 24 Q85 10 71 20Z" fill="#e7a7b7"/></>}</g>
       </g>
+      {side === "role" && (phase === "interaction" || phase === "argument") && action === "bonk" && <g data-sprite-layer="bonk-head-guard" className="pet-avatar-bonk-guard" fill="none" stroke={a.skinColor} strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round"><path d="M39 75 Q31 60 29 43 Q28 30 39 24"/><path d="M61 75 Q69 60 71 43 Q72 30 61 24"/><path d="M35 27 Q39 20 45 21 M65 27 Q61 20 55 21" /><circle cx="39" cy="24" r="3" fill={a.skinColor} stroke="none"/><circle cx="61" cy="24" r="3" fill={a.skinColor} stroke="none"/></g>}
       {phase==="interaction"&&action==="kiss"&&<text x="80" y="17" fontSize="15" fill="#ed7d9a">♥</text>}
       {phase==="apology"&&<text x="82" y="18" fontSize="12" fill="#8d83b8">✦</text>}
     </g>
