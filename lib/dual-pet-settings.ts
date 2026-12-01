@@ -1,6 +1,7 @@
 "use client";
 
 import { kvGet, kvSet } from "@/lib/kv-db";
+import { DEFAULT_PET_APPEARANCE, type PetAppearance } from "@/lib/dual-pet-avatar";
 
 export type DualPetSettings = {
   enabled: boolean;
@@ -24,7 +25,7 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   showAffection: true,
   interactionPosition: "auto",
   userLabel: "我",
-  roleLabel: "TA",
+  roleLabel: "TA",\n  userAppearance: { ...DEFAULT_PET_APPEARANCE },\n  roleAppearance: { ...DEFAULT_PET_APPEARANCE, hair: "long", hairColor: "#2f3548", top: "shirt", topColor: "#8da88b" },
   allowAutonomousInteractions: true,
   interactionFrequency: "normal",
 };
@@ -40,7 +41,7 @@ export function loadDualPetSettings(): DualPetSettings {
       ...value,
       enabled: value.enabled === true,
       userLabel: typeof value.userLabel === "string" ? value.userLabel.slice(0, 8) : DEFAULT_DUAL_PET_SETTINGS.userLabel,
-      roleLabel: typeof value.roleLabel === "string" ? value.roleLabel.slice(0, 8) : DEFAULT_DUAL_PET_SETTINGS.roleLabel,
+      roleLabel: typeof value.roleLabel === "string" ? value.roleLabel.slice(0, 8) : DEFAULT_DUAL_PET_SETTINGS.roleLabel,\n      userAppearance: { ...DEFAULT_PET_APPEARANCE, ...(value.userAppearance || {}) },\n      roleAppearance: { ...DEFAULT_DUAL_PET_SETTINGS.roleAppearance, ...(value.roleAppearance || {}) },
       showAffection: value.showAffection !== false,
       interactionPosition: ["auto", "top", "bottom"].includes(String(value.interactionPosition)) ? value.interactionPosition as DualPetSettings["interactionPosition"] : "auto",
       scale: Math.max(0.75, Math.min(1.35, Number(value.scale) || 1)),
