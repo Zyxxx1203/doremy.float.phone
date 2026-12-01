@@ -14,6 +14,7 @@ type Phase = "idle" | "approach" | "interaction" | "holding" | "resisting" | "ar
 type PetState = { userMood: Mood; roleMood: Mood; affection: number; phase: Phase; action: Action | null; showApology: boolean; lastInteractionAt: number; lastMoodAt: number };
 const STATE_KEY = "ai_phone_dual_pet_state_v2";
 const LAST_SESSION_KEY = "ai_phone_dual_pet_last_private_session_v1";
+const PENDING_INTERACTION_KEY = "ai_phone_dual_pet_pending_interaction_v1";
 const INITIAL: PetState = { userMood: "neutral", roleMood: "neutral", affection: 50, phase: "idle", action: null, showApology: false, lastInteractionAt: 0, lastMoodAt: 0 };
 const ACTIONS: { id: Action; label: string; icon: typeof Heart; delta: number }[] = [
   { id: "kiss", label: "亲亲", icon: Heart, delta: 3 }, { id: "hug", label: "抱抱", icon: Heart, delta: 3 },
@@ -62,7 +63,15 @@ export function DualPetFloat() {
   const longPressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   const timers = useRef<number[]>([]);
-  const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
+  const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(() => {
+    try {
+      const raw = kvGet(PENDING_INTERACTION_KEY);
+      if (!raw) return null;
+      const saved = JSON.parse(raw) as { sessionId?: string; action?: Action; count?: number };
+      if (!saved.sessionId || !saved.action || !findChatSessionById(saved.sessionId) || findChatSessionById(saved.sessionId)?.isGroup) return null;
+      return { sessionId: saved.sessionId, action: saved.action, count: Math.max(1, Number(saved.count) || 1), timer: 0 };
+    } catch { return null; }
+  }());
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
   const flushInteraction = useCallback(() => {
@@ -70,6 +79,7 @@ export function DualPetFloat() {
     if (!pending) return;
     window.clearTimeout(pending.timer);
     pendingInteraction.current = null;
+    kvSet(PENDING_INTERACTION_KEY, "");
     const session = findChatSessionById(pending.sessionId);
     if (!session || session.isGroup) return;
     const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手", separate: "强行分开" };
@@ -79,20 +89,27 @@ export function DualPetFloat() {
     const activeId = getActiveChatSessionId();
     const activeSession = activeId ? findChatSessionById(activeId) : null;
     if (activeSession && !activeSession.isGroup && activeId) kvSet(LAST_SESSION_KEY, activeId);
-    const sessionId = activeSession && !activeSession.isGroup ? activeId : kvGet(LAST_SESSION_KEY);
+    if (activeId && (!activeSession || activeSession.isGroup)) return;
+    const sessionId = activeId || kvGet(LAST_SESSION_KEY);
     const session = sessionId ? findChatSessionById(sessionId) : null;
     if (!sessionId || !session || session.isGroup) return;
     const current = pendingInteraction.current;
     if (current && current.sessionId === sessionId && current.action === action) {
       window.clearTimeout(current.timer);
       current.count += 1;
+      kvSet(PENDING_INTERACTION_KEY, JSON.stringify({ sessionId, action, count: current.count }));
       current.timer = window.setTimeout(flushInteraction, 4200);
       return;
     }
     flushInteraction();
     pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 4200) };
+    kvSet(PENDING_INTERACTION_KEY, JSON.stringify({ sessionId, action, count: 1 }));
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => {
+    const pending = pendingInteraction.current;
+    if (pending && !pending.timer) pending.timer = window.setTimeout(flushInteraction, 4200);
+  }, [flushInteraction]);
   useEffect(() => {
     type NativePetBridge = {
       setDualPetEnabled?: (enabled: boolean) => boolean;
@@ -285,7 +302,10 @@ export function DualPetFloat() {
       if (detail.id) {
         if (nativeEventIds.current.has(detail.id)) return;
         nativeEventIds.current.add(detail.id);
-        if (nativeEventIds.current.size > 120) nativeEventIds.current.clear();
+        if (nativeEventIds.current.size > 240) {
+          const oldest = nativeEventIds.current.values().next().value;
+          if (oldest) nativeEventIds.current.delete(oldest);
+        }
       }
       if (detail.who === "native" && detail.choice === "separate") {
         recordInteraction("separate");
