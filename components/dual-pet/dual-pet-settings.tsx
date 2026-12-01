@@ -63,7 +63,7 @@ export function DualPetSettingsPanel() {
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <section className="app-card card-featured settings-toggle-card">
-        <div className="card-featured-body"><div className="card-featured-label">启用双人桌宠</div><div className="card-featured-desc">关闭后两个小人和所有主动互动都会停止，不占用屏幕。</div></div>
+        <div className="card-featured-body"><div className="card-featured-label">启用双人桌宠</div><div className="card-featured-desc">Android 版会启动独立原生前台服务，桌宠不随 Float 或 WebView 切后台而隐藏；首次开启需授予“显示在其他应用上层”权限。</div></div>
         <Toggle checked={settings.enabled} onChange={enabled => update({ enabled })} className="settings-toggle-control" />
       </section>
       <section className="app-card" style={{ padding: 16, display: "grid", gap: 14 }}>
