@@ -49,6 +49,8 @@ export function DualPetFloat() {
   const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
   const [roleAvatarUrl, setRoleAvatarUrl] = useState<string | null>(null);
+  const [roleAvatarData, setRoleAvatarData] = useState<string>("");
+  const nativeEventIds = useRef(new Set<string>());
   const [pet, setPet] = useState<PetState>(readState);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -115,8 +117,15 @@ export function DualPetFloat() {
       scale: settings.scale, opacity: settings.opacity,
       userMood: pet.userMood, roleMood: pet.roleMood, affection: pet.affection,
       phase: pet.phase, interactionPosition: settings.interactionPosition,
+      roleCharacterId: (() => {
+        const activeId = getActiveChatSessionId();
+        const session = activeId ? findChatSessionById(activeId) : null;
+        const value = session as unknown as { characterId?: string; character?: { id?: string } } | null;
+        return String(value?.characterId ?? value?.character?.id ?? "");
+      })(),
+      roleAvatarData,
     }));
-  }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive]);
+  }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive, roleAvatarData]);
   useEffect(() => {
     let cancelled = false;
     let userUrl: string | null = null;
@@ -124,6 +133,21 @@ export function DualPetFloat() {
     void Promise.all([settings.userAvatarRef ? loadMediaObjectUrl(settings.userAvatarRef) : null, settings.roleAvatarRef ? loadMediaObjectUrl(settings.roleAvatarRef) : null]).then(([user, role]) => {
       if (cancelled) { if (user) URL.revokeObjectURL(user); if (role) URL.revokeObjectURL(role); return; }
       userUrl = user; roleUrl = role; setUserAvatarUrl(user); setRoleAvatarUrl(role);
+      if (role) {
+        const image = new Image();
+        image.onload = () => {
+          if (cancelled) return;
+          const canvas = document.createElement("canvas");
+          canvas.width = 160; canvas.height = 160;
+          const context = canvas.getContext("2d");
+          if (!context) return;
+          const ratio = Math.min(160 / image.width, 160 / image.height);
+          const width = image.width * ratio; const height = image.height * ratio;
+          context.drawImage(image, (160 - width) / 2, (160 - height) / 2, width, height);
+          try { setRoleAvatarData(canvas.toDataURL("image/webp", 0.68)); } catch { setRoleAvatarData(""); }
+        };
+        image.src = role;
+      } else setRoleAvatarData("");
     });
     return () => { cancelled = true; if (userUrl) URL.revokeObjectURL(userUrl); if (roleUrl) URL.revokeObjectURL(roleUrl); };
   }, [settings.userAvatarRef, settings.roleAvatarRef]);
@@ -218,6 +242,15 @@ export function DualPetFloat() {
     if (!bridge?.getDualPetConfigJson) return;
     const sync = () => {
       try {
+        const pending = bridge.consumeDualPetEvents?.();
+        if (pending) {
+          const events = JSON.parse(pending) as Array<{ id?: string; who?: string; choice?: string }>;
+          for (const item of events) {
+            if (!item?.choice || (item.id && nativeEventIds.current.has(item.id))) continue;
+            if (item.id) nativeEventIds.current.add(item.id);
+            window.dispatchEvent(new CustomEvent("floatphone-dual-pet-native-choice", { detail: item }));
+          }
+        }
         const raw = bridge.getDualPetConfigJson?.();
         if (!raw) return;
         const saved = JSON.parse(raw) as Partial<PetState>;
@@ -231,8 +264,23 @@ export function DualPetFloat() {
       } catch { /* Native state sync is best-effort; never interrupt chat UI. */ }
     };
     const onNativeChoice = (event: Event) => {
-      const detail = (event as CustomEvent<{ who?: string; choice?: string }>).detail;
+      const detail = (event as CustomEvent<{ id?: string; who?: string; choice?: string }>).detail;
       if (!detail?.choice) return;
+      if (detail.id) {
+        if (nativeEventIds.current.has(detail.id)) return;
+        nativeEventIds.current.add(detail.id);
+        if (nativeEventIds.current.size > 120) nativeEventIds.current.clear();
+      }
+      if (detail.who === "native" && detail.choice === "separate") {
+        recordInteraction("separate");
+        setPet(current => {
+          const next = { ...current, phase: "idle" as Phase, action: null, roleMood: "sad" as Mood, showApology: false };
+          kvSet(STATE_KEY, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      if (detail.who === "native" && detail.choice === "tap") return;
       if (detail.who === "user") {
         if (detail.choice === "accept") {
           recordInteraction("makeup");
