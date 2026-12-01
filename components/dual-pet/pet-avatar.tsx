@@ -2,9 +2,9 @@
 
 import { useId } from "react";
 import type { PetAppearance } from "@/lib/dual-pet-avatar";
-type Props = { appearance: PetAppearance; mood?: string; phase?: string; action?: string; className?: string };
+type Props = { appearance: PetAppearance; mood?: string; phase?: string; action?: string; side?: "role" | "user"; className?: string };
 
-export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", action = "", className = "" }: Props) {
+export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", action = "", side = "role", className = "" }: Props) {
   const instanceId = useId().replace(/:/g, "");
   const gradientId = `pet-cheek-light-${instanceId}`;
   const shadowId = `pet-soft-shadow-${instanceId}`;
@@ -14,6 +14,20 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const sad = mood === "sad" || mood === "hurt";
   const happy = mood === "happy";
   const eyeY = 43;
+  const inwardArmTransform = side === "user" ? "translate(100 0) scale(-1 1)" : undefined;
+  const armGesture = phase === "interaction" ? action
+    : phase === "argument" || phase === "apology" ? phase
+    : phase === "holding" || phase === "resisting" ? phase : "idle";
+  const inwardArmPath = armGesture === "hug" ? "M61 75 Q69 77 68 83 Q65 88 59 84 L53 79"
+    : armGesture === "kiss" ? "M61 75 Q70 73 68 65 Q66 60 62 59"
+    : armGesture === "pat" && side === "user" ? "M61 75 Q69 70 69 61 Q68 55 64 54"
+    : armGesture === "bonk" && side === "user" ? "M61 75 Q72 70 74 57 L78 49"
+    : armGesture === "scold" && side === "user" ? "M61 75 Q69 72 73 66 L81 63"
+    : armGesture === "argument" && side === "user" ? "M61 75 Q54 76 55 82 L61 85"
+    : armGesture === "apology" && side === "role" ? "M61 75 Q68 80 66 88 L61 90"
+    : armGesture === "holding" || armGesture === "resisting" ? "M61 75 Q69 77 70 82 L75 83"
+    : armGesture === "pat" && side === "role" ? "M61 75 Q67 77 66 82 L63 84"
+    : "M61 75 Q68 78 65 85";
   const longHair = ["long","wavy-long","wolf","hime","braids"].includes(a.hair);
   const twinHair = a.hair === "twin";
   const ponyHair = a.hair === "high-ponytail" || a.hair === "low-ponytail";
@@ -67,7 +81,15 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
         <g data-sprite-layer="shoes" fill={a.shoeColor} stroke="#493b38" strokeOpacity=".12" strokeWidth=".6">
           {a.shoes === "boots" ? <><path d="M38 90 L47 90 L48 96 L36 96Z"/><path d="M53 90 L62 90 L64 96 L52 96Z"/></> : a.shoes === "maryjane" ? <><path d="M38 92 Q43 89 48 93 L49 96 L36 96Z"/><path d="M52 93 Q57 89 62 92 L64 96 L51 96Z"/><path d="M39 92 L47 93 M53 93 L61 92" fill="none" stroke="#493b38" strokeWidth="1"/></> : <><path d="M38 93 Q43 90 48 93 L49 96 L36 96Z"/><path d="M52 93 Q57 90 62 93 L64 96 L51 96Z"/></>}
         </g>
-        <path d="M39 75 Q32 78 35 85 M61 75 Q68 78 65 85" fill="none" stroke={a.skinColor} strokeWidth="4" strokeLinecap="round"/>
+        <g data-sprite-layer="arms" className={`pet-avatar-arms ${armGesture} ${side}`}>
+          <path d="M39 75 Q32 78 35 85" fill="none" stroke="#8a5d52" strokeOpacity=".16" strokeWidth="5.5" strokeLinecap="round"/>
+          <path d="M39 75 Q32 78 35 85" fill="none" stroke={a.skinColor} strokeWidth="4" strokeLinecap="round"/>
+          <g transform={inwardArmTransform}>
+            <path d={inwardArmPath} fill="none" stroke="#8a5d52" strokeOpacity=".18" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
+            <path d={inwardArmPath} fill="none" stroke={a.skinColor} strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round"/>
+            <circle cx={armGesture === "bonk" ? 78 : armGesture === "scold" ? 81 : armGesture === "pat" ? 64 : armGesture === "hug" ? 53 : armGesture === "kiss" ? 62 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "scold" ? 63 : armGesture === "pat" ? 54 : armGesture === "hug" ? 79 : armGesture === "kiss" ? 59 : 85} r="2.8" fill={a.skinColor}/>
+          </g>
+        </g>
       </g>
       <g data-sprite-layer="head-rig" className="pet-avatar-head" style={{transformOrigin:"50px 43px",transform:`rotate(${headTilt}deg)`}}>
         <g data-sprite-layer="hair-back">{hairBack}</g>
