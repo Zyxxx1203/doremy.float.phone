@@ -150,7 +150,7 @@ class DualPetOverlayService : Service() {
         scale = config.optDouble("scale", 1.0).toFloat().coerceIn(.75f, 1.35f)
         opacity = config.optDouble("opacity", 1.0).toFloat().coerceIn(.35f, 1f)
         val phase = config.optString("phase", "idle")
-        val interacting = phase in setOf("approach", "interaction", "holding", "resisting", "argument", "apology")
+        val interacting = phase in setOf("approach", "interaction", "holding", "resisting")
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels; val height = metrics.heightPixels
         val petWidth = dp(76f * scale); val petHeight = dp(92f * scale)
@@ -247,11 +247,11 @@ class DualPetOverlayService : Service() {
                             maxX - lp.x <= edgeZone -> maxX
                             else -> lp.x
                         }
-                        lp.x = snappedX
-                        lp.y = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
-                        animateWindowTo(target, lp, snappedX, lp.y)
+                        val releaseX = lp.x
+                        val releaseY = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
                         val key = if (who == "user") "user_x" else "role_x"
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, lp.x).putInt("idle_y", lp.y).apply()
+                        animateWindowTo(target, lp, snappedX, releaseY)
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, snappedX).putInt("idle_y", releaseY).apply()
                         detectContact()
                     }
                 } else if (!longPressed) {
@@ -333,14 +333,19 @@ class DualPetOverlayService : Service() {
         menuView?.let { runCatching { wm.removeView(it) } }; menuView = null
         val lpPet = if (who == "role") roleParams ?: return else userParams ?: return
         val root = FrameLayout(this)
-        val actions = if (who == "role") listOf(
-            Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"), Triple("🫳", "摸头", "pat"),
-            Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
-        ) else listOf(
-            Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
-            Triple("ಠ益ಠ", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
-            Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
-        )
+        val isApology = who == "user" && readConfig().optString("phase") == "apology"
+        val actions = when {
+            who == "role" -> listOf(
+                Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"), Triple("🫳", "摸头", "pat"),
+                Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
+            )
+            isApology -> listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
+            else -> listOf(
+                Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
+                Triple("ಠ益ಠ", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
+                Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
+            )
+        }
         val width = dp(250f); val height = dp(154f)
         val inwardRight = who == "role"
         val screen = resources.displayMetrics
@@ -377,8 +382,16 @@ class DualPetOverlayService : Service() {
     private fun applyChoice(who: String, choice: String) {
         val config = readConfig()
         if (who == "user") {
-            config.put("userMood", choice)
-            if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
+            when (choice) {
+                "accept" -> config.put("phase", "holding").put("action", "hand").put("roleMood", "happy")
+                    .put("userMood", "shy").put("showApology", false)
+                    .put("affection", (config.optInt("affection", 50) + 3).coerceAtMost(100))
+                "wait" -> config.put("phase", "idle").put("action", JSONObject.NULL).put("showApology", false)
+                else -> {
+                    config.put("userMood", choice)
+                    if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
+                }
+            }
         } else {
             config.put("action", choice)
             when (choice) {
