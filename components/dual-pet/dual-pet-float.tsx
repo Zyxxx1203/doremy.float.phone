@@ -412,6 +412,11 @@ export function DualPetFloat() {
     }
     dragStart.current = null; setDragging(null); setPull(0);
   };
+  const onPetPointerCancel = () => {
+    if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
+    if (pet.phase === "resisting") persist({ ...pet, phase: "holding", action: "hand" });
+    dragStart.current = null; setDragging(null); setPull(0);
+  };
   if (!settings.enabled || nativeOverlayActive) return null;
   const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerWidth < 700);
   const tapPet = (who: "user" | "role", event: React.MouseEvent<HTMLButtonElement>) => {
@@ -431,7 +436,7 @@ export function DualPetFloat() {
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPetPointerDown(who, event),
     onPointerMove: onPetPointerMove,
     onPointerUp: onPetPointerUp,
-    onPointerCancel: onPetPointerUp,
+    onPointerCancel: onPetPointerCancel,
   });
   return (
     <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
