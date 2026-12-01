@@ -78,6 +78,8 @@
 
 /* Full-character motion choreography for the browser-rendered pet. */
 .dual-pet-person{transform-origin:50% 82%;will-change:transform,filter}
+.dual-pet-person.user.approach{--pet-approach-x:-8px;--pet-kiss-x:-5px;--pet-hug-x:-3px;--pet-sway:-2deg}
+.dual-pet-person.role.approach{--pet-approach-x:8px;--pet-kiss-x:5px;--pet-hug-x:3px;--pet-sway:2deg}
 .dual-pet-avatar{transform-origin:50% 82%;will-change:transform,filter;backface-visibility:hidden}
 .dual-pet-person.idle .dual-pet-avatar{animation:dual-pet-idle-breathe 3.1s ease-in-out infinite}
 .dual-pet-person.approach .dual-pet-avatar{animation:dual-pet-approach 460ms cubic-bezier(.18,.78,.25,1) both}
