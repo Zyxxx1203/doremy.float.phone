@@ -132,3 +132,34 @@
 @keyframes pet-svg-strain{from{transform:rotate(-5deg) translateX(-2px)}to{transform:rotate(5deg) translateX(2px)}}
 @keyframes pet-svg-kneel{from{transform:translateY(0) scaleY(1)}to{transform:translateY(9px) scaleY(.83)}}
 @keyframes pet-svg-recoil{from{transform:translateX(0) rotate(0)}to{transform:translateX(3px) rotate(5deg)}}
+
+
+/* Square, head-first chibi proportions: face and head motion are independent from the tiny body. */
+.dual-pet-person{width:82px;height:82px;bottom:8px;overflow:visible;border:0;background:transparent;box-shadow:none}
+.dual-pet-root.interaction-top .dual-pet-person{top:30px;bottom:auto}
+.dual-pet-person.approach.role,.dual-pet-person.interaction.role,.dual-pet-person.holding.role,.dual-pet-person.resisting.role{left:calc(50% - 84px);right:auto}
+.dual-pet-person.approach.user,.dual-pet-person.interaction.user,.dual-pet-person.holding.user,.dual-pet-person.resisting.user{right:calc(50% - 84px);left:auto}
+.dual-pet-illustration{left:50%;bottom:0;width:82px;height:82px;transform:translateX(-50%);overflow:visible;filter:drop-shadow(0 2px 2px #35263b20)}
+.dual-pet-person .dual-pet-caption{bottom:-12px;font-size:10px;padding:1px 6px}
+.dual-pet-person.idle .pet-avatar-body{animation:none}
+.dual-pet-person .pet-avatar-body-small{transform-origin:50px 84px;animation:pet-tiny-body-breathe 3s ease-in-out infinite}
+.dual-pet-person.idle .pet-avatar-head{animation:pet-big-head-breathe 3s ease-in-out infinite}
+.dual-pet-person.approach .pet-avatar-head{animation:pet-big-head-approach .46s cubic-bezier(.2,.8,.2,1) both}
+.dual-pet-person.interaction.kiss .pet-avatar-head{animation:pet-big-head-kiss .58s ease-in-out infinite alternate}
+.dual-pet-person.interaction.hug .pet-avatar-head{animation:pet-big-head-hug .58s ease-in-out infinite alternate}
+.dual-pet-person.holding .pet-avatar-head{animation:pet-big-head-sway 2s ease-in-out infinite}
+.dual-pet-person.resisting .pet-avatar-head{animation:pet-big-head-strain .38s ease-in-out infinite alternate}
+.dual-pet-person.apology.role .pet-avatar-head{animation:pet-big-head-apology .7s ease-in-out infinite alternate}
+.dual-pet-person.argument.user .pet-avatar-head{animation:pet-big-head-angry .24s ease-in-out infinite}
+.dual-pet-person.argument.role .pet-avatar-head{animation:pet-big-head-sad .9s ease-in-out infinite alternate}
+@keyframes pet-tiny-body-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
+@keyframes pet-big-head-breathe{0%,100%{transform:rotate(-.5deg) translateY(0)}50%{transform:rotate(.7deg) translateY(-1.5px)}}
+@keyframes pet-big-head-approach{0%{transform:translateX(0) rotate(0)}70%{transform:translateX(var(--pet-approach-x,5px)) rotate(-4deg)}100%{transform:translateX(0) rotate(0)}}
+@keyframes pet-big-head-kiss{from{transform:translateX(var(--pet-kiss-x,4px)) rotate(-5deg)}to{transform:translateX(var(--pet-kiss-x,4px)) rotate(2deg) scale(1.035)}}
+@keyframes pet-big-head-hug{from{transform:rotate(-2deg) scale(1)}to{transform:rotate(2deg) scale(1.045,.98)}}
+@keyframes pet-big-head-sway{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(1deg) translateY(-1px)}}
+@keyframes pet-big-head-strain{from{transform:rotate(-5deg) translateX(-2px)}to{transform:rotate(5deg) translateX(2px)}}
+@keyframes pet-big-head-apology{from{transform:rotate(7deg) translateY(1px)}to{transform:rotate(11deg) translateY(2px)}}
+@keyframes pet-big-head-angry{0%,100%{transform:rotate(0)}35%{transform:rotate(-3deg)}70%{transform:rotate(3deg)}}
+@keyframes pet-big-head-sad{from{transform:rotate(-3deg)}to{transform:rotate(-6deg) translateY(1px)}}
+@media(prefers-reduced-motion:reduce){.dual-pet-person .pet-avatar-head,.dual-pet-person .pet-avatar-body-small{animation:none!important}}
