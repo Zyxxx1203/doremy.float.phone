@@ -225,7 +225,8 @@ export function DualPetFloat() {
     const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
     recordInteraction(action);
     if (action === "bonk" || action === "scold") {
-      persist({ ...pet, phase: "argument", action, userMood: "angry", roleMood: "sad", affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() });
+      persist({ ...pet, phase: "approach", action, userMood: "angry", roleMood: "sad", affection: clamp(pet.affection + delta), showApology: false, lastInteractionAt: Date.now() });
+      later(() => setPet(current => { if (current.phase !== "approach") return current; const next = { ...current, phase: "argument" as Phase }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 500);
       later(() => setPet(current => { if (current.phase !== "argument") return current; const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 2300);
       return;
     }
@@ -311,18 +312,41 @@ export function DualPetFloat() {
         recordInteraction(action);
         setPet(current => {
           const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
-          const next = action === "bonk" || action === "scold"
-            ? { ...current, phase: "argument" as Phase, action, userMood: "angry" as Mood, roleMood: "sad" as Mood, affection: clamp(current.affection + delta), showApology: false }
-            : { ...current, phase: "holding" as Phase, action: "hand" as Action, roleMood: action === "kiss" ? "shy" as Mood : "happy" as Mood, affection: clamp(current.affection + delta) };
+          const isNativeContact = detail.who === "native";
+          const isConflict = action === "bonk" || action === "scold";
+          const next = isNativeContact
+            ? { ...current, phase: "holding" as Phase, action: "hand" as Action }
+            : { ...current, phase: "approach" as Phase, action, ...(isConflict ? { userMood: "angry" as Mood, roleMood: "sad" as Mood, showApology: false } : { roleMood: action === "kiss" ? "shy" as Mood : "happy" as Mood }), affection: clamp(current.affection + delta) };
           kvSet(STATE_KEY, JSON.stringify(next));
           return next;
         });
-        if (action === "bonk" || action === "scold") later(() => setPet(current => {
-          if (current.phase !== "argument") return current;
-          const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true };
-          kvSet(STATE_KEY, JSON.stringify(next));
-          return next;
-        }), 2300);
+        if (detail.who !== "native" && (action === "bonk" || action === "scold")) {
+          later(() => setPet(current => {
+            if (current.phase !== "approach") return current;
+            const next = { ...current, phase: "argument" as Phase };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          }), 500);
+          later(() => setPet(current => {
+            if (current.phase !== "argument") return current;
+            const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          }), 2300);
+        } else if (detail.who !== "native") {
+          later(() => setPet(current => {
+            if (current.phase !== "approach") return current;
+            const next = { ...current, phase: "interaction" as Phase };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          }), 450);
+          later(() => setPet(current => {
+            if (current.phase !== "interaction") return current;
+            const next = { ...current, phase: "holding" as Phase, action: "hand" as Action };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          }), 1500);
+        }
       }
     };
     window.addEventListener("floatphone-dual-pet-native-choice", onNativeChoice);
