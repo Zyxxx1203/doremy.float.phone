@@ -266,11 +266,17 @@ class DualPetOverlayService : Service() {
             Triple("ಠ益ಠ", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
             Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
         )
-        val options = if (who == "role") actions else moods
-        val positions = if (who == "role") {
-            listOf(4 to 70, 48 to 25, 96 to 6, 144 to 25, 188 to 70)
-        } else {
-            listOf(0 to 66, 38 to 23, 80 to 5, 122 to 5, 164 to 23, 202 to 66)
+        val isApology = who == "user" && readConfig().optString("phase") == "apology"
+        val apologyOptions = listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
+        val options = when {
+            isApology -> apologyOptions
+            who == "role" -> actions
+            else -> moods
+        }
+        val positions = when {
+            isApology -> listOf(48 to 40, 150 to 40)
+            who == "role" -> listOf(4 to 70, 48 to 25, 96 to 6, 144 to 25, 188 to 70)
+            else -> listOf(0 to 66, 38 to 23, 80 to 5, 122 to 5, 164 to 23, 202 to 66)
         }
         options.forEachIndexed { index, item ->
             val button = TextView(this).apply {
@@ -313,8 +319,19 @@ class DualPetOverlayService : Service() {
     private fun applyChoice(who: String, choice: String) {
         val config = readConfig()
         if (who == "user") {
-            config.put("userMood", choice)
-            if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
+            when (choice) {
+                "accept" -> {
+                    config.put("phase", "holding").put("action", "hand")
+                        .put("roleMood", "happy").put("userMood", "shy")
+                        .put("showApology", false)
+                        .put("affection", (config.optInt("affection", 50) + 3).coerceAtMost(100))
+                }
+                "wait" -> config.put("phase", "idle").put("action", JSONObject.NULL).put("showApology", false)
+                else -> {
+                    config.put("userMood", choice)
+                    if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
+                }
+            }
         } else {
             config.put("action", choice)
             when (choice) {
@@ -331,6 +348,16 @@ class DualPetOverlayService : Service() {
         }
         saveConfig(config)
         rebuildPets()
+        if (who == "role" && (choice == "bonk" || choice == "scold")) {
+            main.postDelayed({
+                val pending = readConfig()
+                if (pending.optString("phase") == "argument") {
+                    pending.put("phase", "apology").put("action", "makeup").put("showApology", true)
+                    saveConfig(pending)
+                    rebuildPets()
+                }
+            }, 2300L)
+        }
         val detail = JSONObject().put("who", who).put("choice", choice).toString()
         ShellBus.evalJs("window.dispatchEvent(new CustomEvent('floatphone-dual-pet-native-choice',{detail:JSON.parse(${JSONObject.quote(detail)})}))")
     }
