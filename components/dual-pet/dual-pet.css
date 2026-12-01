@@ -174,10 +174,10 @@
 .dual-pet-person.interaction.hug.user .dual-pet-illustration{animation:pet-user-hug-contact 680ms ease-in-out infinite alternate}
 .dual-pet-person.interaction.pat.role .dual-pet-illustration{animation:pet-role-pat-receive 520ms ease-in-out infinite alternate}
 .dual-pet-person.interaction.pat.user .dual-pet-illustration{animation:pet-user-pat 520ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.bonk.role .dual-pet-illustration{animation:pet-role-bonk-recoil 390ms cubic-bezier(.2,.8,.3,1) 2}
-.dual-pet-person.interaction.bonk.user .dual-pet-illustration{animation:pet-user-bonk-swing 390ms ease-in-out 2}
-.dual-pet-person.interaction.scold.role .dual-pet-illustration{animation:pet-role-scold-flinch 360ms ease-in-out 3}
-.dual-pet-person.interaction.scold.user .dual-pet-illustration{animation:pet-user-scold-gesture 360ms ease-in-out 3}
+.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:pet-role-bonk-recoil 390ms cubic-bezier(.2,.8,.3,1) 2}
+.dual-pet-person.interaction.bonk.user .dual-pet-illustration,.dual-pet-person.argument.bonk.user .dual-pet-illustration{animation:pet-user-bonk-swing 390ms ease-in-out 2}
+.dual-pet-person.interaction.scold.role .dual-pet-illustration,.dual-pet-person.argument.scold.role .dual-pet-illustration{animation:pet-role-scold-flinch 360ms ease-in-out 3}
+.dual-pet-person.interaction.scold.user .dual-pet-illustration,.dual-pet-person.argument.scold.user .dual-pet-illustration{animation:pet-user-scold-gesture 360ms ease-in-out 3}
 .dual-pet-person.argument.role .dual-pet-illustration{animation:pet-role-sulk 1.1s ease-in-out infinite alternate}
 .dual-pet-person.argument.user .dual-pet-illustration{animation:pet-user-stomp 520ms ease-in-out infinite}
 .dual-pet-person.apology.role .dual-pet-illustration{animation:pet-role-deep-kneel 760ms cubic-bezier(.25,.75,.25,1) infinite alternate}
