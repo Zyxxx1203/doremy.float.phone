@@ -205,16 +205,27 @@ class DualPetOverlayService : Service() {
             var startX = 0
             var startY = 0
             var moved = false
+            var longPressed = false
+            var longPressTask: Runnable? = null
             override fun onTouch(target: View, event: MotionEvent): Boolean {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX; downY = event.rawY
-                        startX = layout.x; startY = layout.y; moved = false
+                        startX = layout.x; startY = layout.y; moved = false; longPressed = false
+                        longPressTask = Runnable {
+                            if (!moved) {
+                                longPressed = true
+                                showMenu(who, layout.x + dp(33f), layout.y + dp(39f))
+                            }
+                        }.also { main.postDelayed(it, 520L) }
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = event.rawX - downX; val dy = event.rawY - downY
-                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5f)) moved = true
+                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5f)) {
+                            moved = true
+                            longPressTask?.let(main::removeCallbacks)
+                        }
                         if (moved) {
                             layout.x = (startX + dx).roundToInt().coerceAtLeast(0)
                             layout.y = (startY + dy).roundToInt().coerceAtLeast(0)
@@ -222,7 +233,8 @@ class DualPetOverlayService : Service() {
                         }
                         return true
                     }
-                    MotionEvent.ACTION_UP -> {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        longPressTask?.let(main::removeCallbacks)
                         if (moved) {
                             val config = readConfig()
                             val wasHolding = config.optString("phase") == "holding"
@@ -238,8 +250,10 @@ class DualPetOverlayService : Service() {
                                 val key = if (who == "user") "user_x" else "role_x"
                                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, layout.x).putInt("idle_y", layout.y).apply()
                             }
-                        } else {
-                            showMenu(who, layout.x + dp(33f), layout.y + dp(39f))
+                        } else if (!longPressed && event.action == MotionEvent.ACTION_UP) {
+                            val intent = Intent(this@DualPetOverlayService, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            runCatching { startActivity(intent) }
                         }
                         return true
                     }
