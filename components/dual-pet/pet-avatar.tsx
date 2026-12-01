@@ -19,7 +19,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
     : phase === "argument" && (action === "bonk" || action === "scold") ? action
     : phase === "argument" || phase === "apology" ? phase
     : phase === "holding" || phase === "resisting" ? phase : "idle";
-  const inwardArmPath = armGesture === "hug" ? "M61 75 Q69 77 68 83 Q65 88 59 84 L53 79"
+  const inwardArmPath = armGesture === "hug" ? "M61 75 Q75 78 87 78 L96 78"
     : armGesture === "kiss" ? "M61 75 Q70 73 68 65 Q66 60 62 59"
     : armGesture === "pat" && side === "user" ? "M61 75 Q69 70 69 61 Q68 55 64 54"
     : armGesture === "bonk" && side === "user" ? "M61 75 Q72 70 74 57 L78 49"
