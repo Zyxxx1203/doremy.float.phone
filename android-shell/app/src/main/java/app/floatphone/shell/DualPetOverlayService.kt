@@ -367,12 +367,13 @@ class DualPetOverlayService : Service() {
                 Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
             )
         }
-        val width = dp(250f); val height = dp(154f)
+        val width = dp(160f); val height = dp(154f)
         val inwardRight = who == "role"
         val screen = resources.displayMetrics
         val petCenterX = lpPet.x + lpPet.width / 2
-        val x = (petCenterX - width / 2).coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
-        val y = (lpPet.y + lpPet.height / 2 - height / 2).coerceIn(0, screen.heightPixels - height)
+        val x = if (inwardRight) petCenterX.coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
+            else (petCenterX - width).coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
+        val y = (lpPet.y + lpPet.height / 2 - height / 2).coerceIn(0, (screen.heightPixels - height).coerceAtLeast(0))
         actions.forEachIndexed { index, item ->
             val button = TextView(this).apply {
                 text = "${item.first}\n${item.second}"; gravity = Gravity.CENTER; textSize = 9f
@@ -384,10 +385,15 @@ class DualPetOverlayService : Service() {
                 setOnClickListener { applyChoice(who, item.third); menuView?.let { runCatching { wm.removeView(it) } }; menuView = null }
             }
             val count = actions.size
-            val angle = if (count == 1) 0.0 else Math.PI * index / (count - 1)
+            val angle = when {
+                count == 1 -> Math.PI / 2
+                count == 2 -> .45 + index * .9
+                else -> Math.PI * index / (count - 1)
+            }
             val direction = if (inwardRight) 1f else -1f
-            val cx = width / 2f + direction * dp(74f) * kotlin.math.cos(angle).toFloat()
-            val cy = height / 2f + dp(56f) * kotlin.math.sin(angle).toFloat()
+            val anchorX = if (inwardRight) 0f else width.toFloat()
+            val cx = anchorX + direction * dp(78f) * kotlin.math.cos(angle).toFloat()
+            val cy = height / 2f + dp(55f) * kotlin.math.sin(angle).toFloat()
             val params = FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.TOP or Gravity.START)
             params.leftMargin = (cx - dp(24f)).roundToInt().coerceIn(0, width - dp(48f))
             params.topMargin = (cy - dp(24f)).roundToInt().coerceIn(0, height - dp(48f))
