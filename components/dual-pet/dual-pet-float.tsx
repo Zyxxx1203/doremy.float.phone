@@ -23,7 +23,6 @@ const ACTIONS: { id: Action; label: string; icon: typeof Heart; delta: number }[
 ];
 const MOODS: Mood[] = ["happy", "sad", "angry", "shy", "tired", "neutral"];
 const moodText: Record<Mood, string> = { neutral: "平静", happy: "开心", sad: "难过", angry: "生气", shy: "害羞", tired: "疲惫", hurt: "委屈" };
-const moodFace: Record<Mood, string> = { neutral: "•ᴗ•", happy: "٩(ˊᗜˋ*)و", sad: "｡•́︿•̀｡", angry: "ಠ益ಠ", shy: "⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", tired: "－_－", hurt: "；へ；" };
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
 function readState(): PetState {
   try {
@@ -48,10 +47,6 @@ function moodFromLabel(label: unknown): Mood | null {
 export function DualPetFloat() {
   const [settings, setSettings] = useState<DualPetSettings>(loadDualPetSettings);
   const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
-  const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
-  const [roleAvatarUrl, setRoleAvatarUrl] = useState<string | null>(null);
-  const [userAvatarData, setUserAvatarData] = useState<string>("");
-  const [roleAvatarData, setRoleAvatarData] = useState<string>("");
   const nativeEventIds = useRef(new Set<string>());
   const [pet, setPet] = useState<PetState>(readState);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
@@ -158,34 +153,6 @@ export function DualPetFloat() {
       userAppearance: settings.userAppearance, roleAppearance: settings.roleAppearance,
     }));
   }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive]);
-  useEffect(() => {
-    let cancelled = false;
-    let userUrl: string | null = null;
-    let roleUrl: string | null = null;
-    void Promise.all([settings.userAvatarRef ? loadMediaObjectUrl(settings.userAvatarRef) : null, settings.roleAvatarRef ? loadMediaObjectUrl(settings.roleAvatarRef) : null]).then(([user, role]) => {
-      if (cancelled) { if (user) URL.revokeObjectURL(user); if (role) URL.revokeObjectURL(role); return; }
-      userUrl = user; roleUrl = role; setUserAvatarUrl(user); setRoleAvatarUrl(role);
-      const compressAvatar = (url: string | null, setter: (value: string) => void) => {
-        if (!url) { setter(""); return; }
-        const image = new Image();
-        image.onload = () => {
-          if (cancelled) return;
-          const canvas = document.createElement("canvas");
-          canvas.width = 160; canvas.height = 160;
-          const context = canvas.getContext("2d");
-          if (!context) return;
-          const ratio = Math.min(160 / image.width, 160 / image.height);
-          const width = image.width * ratio; const height = image.height * ratio;
-          context.drawImage(image, (160 - width) / 2, (160 - height) / 2, width, height);
-          try { setter(canvas.toDataURL("image/webp", 0.68)); } catch { setter(""); }
-        };
-        image.src = url;
-      };
-      compressAvatar(user, setUserAvatarData);
-      compressAvatar(role, setRoleAvatarData);
-    });
-    return () => { cancelled = true; if (userUrl) URL.revokeObjectURL(userUrl); if (roleUrl) URL.revokeObjectURL(roleUrl); };
-  }, [settings.userAvatarRef, settings.roleAvatarRef]);
   useEffect(() => () => { timers.current.forEach(window.clearTimeout); if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current); flushInteraction(); }, [flushInteraction]);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
