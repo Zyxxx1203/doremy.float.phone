@@ -228,6 +228,16 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- 用户主动开启的桌宠：specialUse 前台服务 + 系统级悬浮窗，独立于 WebView 生命周期。 -->
+        <service
+            android:name=".DualPetOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled persistent dual-pet overlay for Float Phone background continuity" />
+        </service>
+
         <!-- 每 15 分钟自检一次：厂商清后台后把推送长连接拉回来。 -->
         <receiver
             android:name=".PushWatchdogReceiver"
