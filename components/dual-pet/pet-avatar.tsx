@@ -16,7 +16,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const eyeY = 43;
   const inwardArmTransform = side === "user" ? "translate(100 0) scale(-1 1)" : undefined;
   const armGesture = phase === "interaction" ? action
-    : phase === "argument" && (action === "bonk" || action === "scold") ? action
+    : (phase === "approach" || phase === "argument") && (action === "bonk" || action === "scold") ? action
     : phase === "argument" || phase === "apology" ? phase
     : phase === "holding" || phase === "resisting" ? phase : "idle";
   const inwardArmPath = armGesture === "hug" ? "M61 75 Q75 78 87 78 L96 78"
@@ -126,7 +126,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
         {a.accessory==="earrings" && <><circle cx="15" cy="57" r="2.5" fill="#f4c86a"/><circle cx="85" cy="57" r="2.5" fill="#f4c86a"/></>}
         {a.accessory==="ribbon" && <><path d="M71 20 Q58 10 61 24 Q66 29 71 23 Q76 29 82 24 Q85 10 71 20Z" fill="#e7a7b7"/></>}</g>
       </g>
-      {side === "role" && (phase === "interaction" || phase === "argument") && action === "bonk" && <g data-sprite-layer="bonk-head-guard" className="pet-avatar-bonk-guard" fill="none" stroke={a.skinColor} strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round"><path d="M39 75 Q31 60 29 43 Q28 30 39 24"/><path d="M61 75 Q69 60 71 43 Q72 30 61 24"/><path d="M35 27 Q39 20 45 21 M65 27 Q61 20 55 21" /><circle cx="39" cy="24" r="3" fill={a.skinColor} stroke="none"/><circle cx="61" cy="24" r="3" fill={a.skinColor} stroke="none"/></g>}
+      {side === "role" && (phase === "approach" || phase === "interaction" || phase === "argument") && action === "bonk" && <g data-sprite-layer="bonk-head-guard" className="pet-avatar-bonk-guard" fill="none" stroke={a.skinColor} strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round"><path d="M39 75 Q31 60 29 43 Q28 30 39 24"/><path d="M61 75 Q69 60 71 43 Q72 30 61 24"/><path d="M35 27 Q39 20 45 21 M65 27 Q61 20 55 21" /><circle cx="39" cy="24" r="3" fill={a.skinColor} stroke="none"/><circle cx="61" cy="24" r="3" fill={a.skinColor} stroke="none"/></g>}
       {phase==="interaction"&&action==="kiss"&&<text x="80" y="17" fontSize="15" fill="#ed7d9a">♥</text>}
       {phase==="apology"&&<text x="82" y="18" fontSize="12" fill="#8d83b8">✦</text>}
     </g>
