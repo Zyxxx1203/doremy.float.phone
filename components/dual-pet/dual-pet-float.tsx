@@ -233,12 +233,27 @@ export function DualPetFloat() {
       const detail = (event as CustomEvent<{ who?: string; choice?: string }>).detail;
       if (!detail?.choice) return;
       if (detail.who === "user") {
-        const mood = detail.choice as Mood;
-        setPet(current => {
-          const next = { ...current, userMood: mood, ...(mood === "angry" ? { phase: "apology" as Phase, roleMood: "sad" as Mood, showApology: true } : {}) };
-          kvSet(STATE_KEY, JSON.stringify(next));
-          return next;
-        });
+        if (detail.choice === "accept") {
+          recordInteraction("makeup");
+          setPet(current => {
+            const next = { ...current, phase: "holding" as Phase, action: "hand" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, showApology: false, affection: clamp(current.affection + 3) };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          });
+        } else if (detail.choice === "wait") {
+          setPet(current => {
+            const next = { ...current, phase: "idle" as Phase, action: null, showApology: false };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          });
+        } else {
+          const mood = detail.choice as Mood;
+          setPet(current => {
+            const next = { ...current, userMood: mood, ...(mood === "angry" ? { phase: "apology" as Phase, roleMood: "sad" as Mood, showApology: true } : {}) };
+            kvSet(STATE_KEY, JSON.stringify(next));
+            return next;
+          });
+        }
       } else {
         const action = detail.choice as Action;
         recordInteraction(action);
@@ -250,6 +265,12 @@ export function DualPetFloat() {
           kvSet(STATE_KEY, JSON.stringify(next));
           return next;
         });
+        if (action === "bonk" || action === "scold") later(() => setPet(current => {
+          if (current.phase !== "argument") return current;
+          const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true };
+          kvSet(STATE_KEY, JSON.stringify(next));
+          return next;
+        }), 2300);
       }
     };
     window.addEventListener("floatphone-dual-pet-native-choice", onNativeChoice);
