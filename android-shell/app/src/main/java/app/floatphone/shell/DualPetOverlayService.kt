@@ -345,7 +345,7 @@ class DualPetOverlayService : Service() {
             val config = readConfig()
             if (config.optString("phase") !in setOf("holding", "interaction")) {
                 config.put("phase", "holding").put("action", "hand")
-                saveConfig(config); emitEvent("native", "hug"); animatePetsTogether()
+                saveConfig(config); emitEvent("native", "hand"); animatePetsTogether()
             }
         }
     }
