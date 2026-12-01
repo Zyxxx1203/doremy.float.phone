@@ -163,3 +163,49 @@
 @keyframes pet-big-head-angry{0%,100%{transform:rotate(0)}35%{transform:rotate(-3deg)}70%{transform:rotate(3deg)}}
 @keyframes pet-big-head-sad{from{transform:rotate(-3deg)}to{transform:rotate(-6deg) translateY(1px)}}
 @media(prefers-reduced-motion:reduce){.dual-pet-person .pet-avatar-head,.dual-pet-person .pet-avatar-body-small{animation:none!important}}
+
+
+/* Paired 2.5-head chibi interaction choreography.
+   Keep the two avatars close enough to make contact; animate the character art,
+   not the drag/positioning container, so pointer physics remain independent. */
+.dual-pet-person.interaction.kiss.role .dual-pet-illustration{animation:pet-role-kiss-contact 720ms cubic-bezier(.2,.7,.25,1) infinite alternate}
+.dual-pet-person.interaction.kiss.user .dual-pet-illustration{animation:pet-user-kiss-contact 720ms cubic-bezier(.2,.7,.25,1) infinite alternate}
+.dual-pet-person.interaction.hug.role .dual-pet-illustration{animation:pet-role-hug-contact 680ms ease-in-out infinite alternate}
+.dual-pet-person.interaction.hug.user .dual-pet-illustration{animation:pet-user-hug-contact 680ms ease-in-out infinite alternate}
+.dual-pet-person.interaction.pat.role .dual-pet-illustration{animation:pet-role-pat-receive 520ms ease-in-out infinite alternate}
+.dual-pet-person.interaction.pat.user .dual-pet-illustration{animation:pet-user-pat 520ms ease-in-out infinite alternate}
+.dual-pet-person.interaction.bonk.role .dual-pet-illustration{animation:pet-role-bonk-recoil 390ms cubic-bezier(.2,.8,.3,1) 2}
+.dual-pet-person.interaction.bonk.user .dual-pet-illustration{animation:pet-user-bonk-swing 390ms ease-in-out 2}
+.dual-pet-person.interaction.scold.role .dual-pet-illustration{animation:pet-role-scold-flinch 360ms ease-in-out 3}
+.dual-pet-person.interaction.scold.user .dual-pet-illustration{animation:pet-user-scold-gesture 360ms ease-in-out 3}
+.dual-pet-person.argument.role .dual-pet-illustration{animation:pet-role-sulk 1.1s ease-in-out infinite alternate}
+.dual-pet-person.argument.user .dual-pet-illustration{animation:pet-user-stomp 520ms ease-in-out infinite}
+.dual-pet-person.apology.role .dual-pet-illustration{animation:pet-role-deep-kneel 760ms cubic-bezier(.25,.75,.25,1) infinite alternate}
+.dual-pet-person.apology.user .dual-pet-illustration{animation:pet-user-arms-cross 1.2s ease-in-out infinite alternate}
+.dual-pet-person.holding.role .dual-pet-illustration{animation:pet-role-hold-sway 2.4s ease-in-out infinite}
+.dual-pet-person.holding.user .dual-pet-illustration{animation:pet-user-hold-sway 2.4s ease-in-out infinite}
+.dual-pet-person.resisting.role .dual-pet-illustration{animation:pet-role-resist-pull 420ms ease-in-out infinite alternate}
+.dual-pet-person.resisting.user .dual-pet-illustration{animation:pet-user-resist-pull 420ms ease-in-out infinite alternate}
+.dual-pet-person.interaction.kiss:after,.dual-pet-person.interaction.hug:after{content:"♡";position:absolute;z-index:4;top:-13px;right:-5px;color:#ed83ad;font-size:17px;line-height:1;animation:pet-contact-heart 900ms ease-out infinite;pointer-events:none}
+.dual-pet-person.interaction.hug:after{content:"♥";font-size:13px;top:0}
+.dual-pet-person.interaction.kiss.role:after,.dual-pet-person.interaction.hug.role:after{right:-3px}
+.dual-pet-person.interaction.kiss.user:after,.dual-pet-person.interaction.hug.user:after{left:-3px;right:auto;animation-delay:240ms}
+@keyframes pet-role-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(7px) rotate(-5deg) scale(1.04)}100%{transform:translateX(10px) rotate(-8deg) scale(1.04)}}
+@keyframes pet-user-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(-7px) rotate(5deg) scale(1.04)}100%{transform:translateX(-10px) rotate(8deg) scale(1.04)}}
+@keyframes pet-role-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(8px) scale(1.08,.96)}}
+@keyframes pet-user-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(-8px) scale(1.08,.96)}}
+@keyframes pet-role-pat-receive{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(7deg) translateY(2px)}}
+@keyframes pet-user-pat{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(-5deg) translateY(-3px)}}
+@keyframes pet-role-bonk-recoil{0%{transform:translateX(0) rotate(0)}22%{transform:translateX(7px) rotate(9deg)}48%{transform:translateX(-3px) rotate(-5deg)}72%{transform:translateX(3px) rotate(3deg)}100%{transform:translateX(0) rotate(0)}}
+@keyframes pet-user-bonk-swing{0%{transform:rotate(0)}35%{transform:rotate(-13deg) translateY(-3px)}65%{transform:rotate(10deg)}100%{transform:rotate(0)}}
+@keyframes pet-role-scold-flinch{0%,100%{transform:translateX(0) rotate(0)}35%{transform:translateX(4px) rotate(5deg)}70%{transform:translateX(-2px) rotate(-3deg)}}
+@keyframes pet-user-scold-gesture{0%,100%{transform:rotate(0)}40%{transform:rotate(-7deg) translateY(-2px)}70%{transform:rotate(4deg)}}
+@keyframes pet-role-sulk{from{transform:translateY(0) rotate(4deg)}to{transform:translateY(3px) rotate(8deg) scale(.98)}}
+@keyframes pet-user-stomp{0%,100%{transform:translateY(0) rotate(-2deg)}45%{transform:translateY(-3px) rotate(-5deg)}65%{transform:translateY(1px) rotate(2deg)}}
+@keyframes pet-role-deep-kneel{from{transform:translateY(0) scale(1,1) rotate(3deg)}to{transform:translateY(8px) scale(1.04,.82) rotate(7deg)}}
+@keyframes pet-user-arms-cross{from{transform:rotate(-2deg)}to{transform:rotate(3deg) translateY(-1px)}}
+@keyframes pet-role-hold-sway{0%,100%{transform:rotate(2deg) translateY(0)}50%{transform:rotate(-2deg) translateY(-2px)}}
+@keyframes pet-user-hold-sway{0%,100%{transform:rotate(-2deg) translateY(-1px)}50%{transform:rotate(2deg) translateY(0)}}
+@keyframes pet-role-resist-pull{from{transform:rotate(7deg) translateX(0)}to{transform:rotate(12deg) translateX(3px)}}
+@keyframes pet-user-resist-pull{from{transform:rotate(-7deg) translateX(0)}to{transform:rotate(-12deg) translateX(-3px)}}
+@keyframes pet-contact-heart{0%{opacity:0;transform:translateY(7px) scale(.6)}35%{opacity:1}100%{opacity:0;transform:translateY(-13px) scale(1.2)}}
