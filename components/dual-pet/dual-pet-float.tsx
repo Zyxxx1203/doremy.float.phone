@@ -78,12 +78,17 @@ export function DualPetFloat() {
     const pending = pendingInteraction.current;
     if (!pending) return;
     window.clearTimeout(pending.timer);
-    pendingInteraction.current = null;
-    kvSet(PENDING_INTERACTION_KEY, "");
     const session = findChatSessionById(pending.sessionId);
-    if (!session || session.isGroup) return;
+    if (!session || session.isGroup) {
+      pendingInteraction.current = null;
+      kvSet(PENDING_INTERACTION_KEY, "");
+      return;
+    }
     const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手", separate: "强行分开" };
     pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
+    // Clear only after the chat message has been committed to chat storage.
+    pendingInteraction.current = null;
+    kvSet(PENDING_INTERACTION_KEY, "");
   }, []);
   const recordInteraction = useCallback((action: Action) => {
     const activeId = getActiveChatSessionId();
