@@ -579,7 +579,7 @@ private class PetAvatarView(
         // Small body occupies only the lower quarter of the square avatar.
         paint.reset(); paint.isAntiAlias = true; paint.color = outfit
         canvas.drawRoundRect(RectF(w * .39f, h * .69f, w * .61f, h * .91f), w * .10f, w * .10f, paint)
-        if (appearance.optString("top") == "hoodie") {
+        if (appearance.optString("top") in setOf("hoodie","jacket","sports","cardigan")) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.4f * density; paint.color = 0x99FFFFFF.toInt()
             canvas.drawArc(RectF(w * .42f, h * .67f, w * .58f, h * .78f), 180f, 180f, false, paint)
         }
@@ -607,18 +607,33 @@ private class PetAvatarView(
         }
         canvas.rotate(tilt, cx, h * .42f)
         paint.reset(); paint.isAntiAlias = true; paint.color = hair
-        when (hairStyle) {
-            "long" -> {
-                canvas.drawRoundRect(RectF(w * .14f, h * .27f, w * .30f, h * .83f), w * .08f, w * .08f, paint)
-                canvas.drawRoundRect(RectF(w * .70f, h * .27f, w * .86f, h * .83f), w * .08f, w * .08f, paint)
+        when {
+            hairStyle in setOf("long","wavy-long","wolf","hime","braids") -> {
+                canvas.drawRoundRect(RectF(w * .12f, h * .25f, w * .29f, h * .84f), w * .08f, w * .08f, paint)
+                canvas.drawRoundRect(RectF(w * .71f, h * .25f, w * .88f, h * .84f), w * .08f, w * .08f, paint)
+                if (hairStyle == "wavy-long" || hairStyle == "wolf") {
+                    canvas.drawCircle(w * .16f, h * .78f, w * .07f, paint)
+                    canvas.drawCircle(w * .84f, h * .78f, w * .07f, paint)
+                }
             }
-            "twin" -> {
+            hairStyle == "twin" -> {
                 canvas.drawCircle(w * .13f, h * .35f, w * .105f, paint)
                 canvas.drawCircle(w * .87f, h * .35f, w * .105f, paint)
             }
-            "bun" -> canvas.drawCircle(w * .72f, h * .10f, w * .13f, paint)
-            "curly" -> {
-                for (i in 0..6) canvas.drawCircle(w * (.23f + i * .09f), h * .20f + if (i % 2 == 0) -w * .035f else 0f, w * .10f, paint)
+            hairStyle == "high-ponytail" -> {
+                canvas.drawOval(RectF(w * .65f, h * .02f, w * .94f, h * .32f), paint)
+                canvas.drawCircle(w * .78f, h * .22f, w * .10f, paint)
+            }
+            hairStyle == "low-ponytail" -> canvas.drawOval(RectF(w * .72f, h * .35f, w * .96f, h * .67f), paint)
+            hairStyle == "bun" -> canvas.drawCircle(w * .72f, h * .10f, w * .13f, paint)
+            hairStyle == "curly" -> {
+                for (i in 0..8) canvas.drawCircle(w * (.17f + i * .082f), h * .20f + if (i % 2 == 0) -w * .035f else 0f, w * .10f, paint)
+            }
+            hairStyle == "braids" -> {
+                for (i in 0..3) {
+                    canvas.drawCircle(w * .18f, h * (.52f + i * .09f), w * .055f, paint)
+                    canvas.drawCircle(w * .82f, h * (.52f + i * .09f), w * .055f, paint)
+                }
             }
         }
         // Oversized rounded face.
@@ -634,7 +649,7 @@ private class PetAvatarView(
             close()
         }
         canvas.drawPath(fringe, paint)
-        if (hairStyle == "bob") {
+        if (hairStyle in setOf("bob","short-bob","hime")) {
             canvas.drawRoundRect(RectF(w * .14f, h * .32f, w * .25f, h * .63f), w * .06f, w * .06f, paint)
             canvas.drawRoundRect(RectF(w * .75f, h * .32f, w * .86f, h * .63f), w * .06f, w * .06f, paint)
         }
@@ -662,8 +677,9 @@ private class PetAvatarView(
                 paint.color = Color.WHITE
                 canvas.drawOval(RectF(x - w * .065f, h * .385f, x + w * .065f, h * .51f), paint)
                 paint.color = eyes
-                val irisW = if (eyeStyle == "cat") w * .035f else w * .045f
-                canvas.drawOval(RectF(x - irisW, h * .405f, x + irisW, h * .50f), paint)
+                val irisW = if (eyeStyle == "cat" || eyeStyle == "phoenix") w * .035f else w * .045f
+                val irisTop = if (eyeStyle == "sleepy") h * .425f else h * .405f
+                canvas.drawOval(RectF(x - irisW, irisTop, x + irisW, h * .50f), paint)
                 paint.color = 0xFF211D25.toInt()
                 canvas.drawOval(RectF(x - w * .018f, h * .415f, x + w * .018f, h * .49f), paint)
                 paint.color = Color.WHITE
