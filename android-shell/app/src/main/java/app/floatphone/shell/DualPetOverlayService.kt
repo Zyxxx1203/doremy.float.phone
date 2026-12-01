@@ -1,5 +1,6 @@
 package app.floatphone.shell
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,6 +26,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -247,7 +249,7 @@ class DualPetOverlayService : Service() {
                         }
                         lp.x = snappedX
                         lp.y = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
-                        target.animate().x(lp.x.toFloat()).y(lp.y.toFloat()).setDuration(190L).start()
+                        animateWindowTo(target, lp, snappedX, lp.y)
                         val key = if (who == "user") "user_x" else "role_x"
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, lp.x).putInt("idle_y", lp.y).apply()
                         detectContact()
@@ -270,6 +272,51 @@ class DualPetOverlayService : Service() {
         }
     }
 
+    private fun animateWindowTo(view: View, params: WindowManager.LayoutParams, targetX: Int, targetY: Int) {
+        val fromX = params.x; val fromY = params.y
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 210L
+            interpolator = android.view.animation.OvershootInterpolator(0.72f)
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                params.x = (fromX + (targetX - fromX) * t).roundToInt()
+                params.y = (fromY + (targetY - fromY) * t).roundToInt()
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+            start()
+        }
+    }
+
+    private fun animatePetsTogether() {
+        val user = userParams; val role = roleParams
+        val userWindow = userView; val roleWindow = roleView
+        if (user == null || role == null || userWindow == null || roleWindow == null) { rebuildPets(); return }
+        val screen = resources.displayMetrics
+        val targetRoleX = (screen.widthPixels / 2 - role.width + dp(2f)).coerceAtLeast(0)
+        val targetUserX = (screen.widthPixels / 2 - dp(2f)).coerceAtMost(screen.widthPixels - user.width)
+        val config = readConfig()
+        val targetY = if (config.optString("interactionPosition", "auto") == "bottom")
+            (screen.heightPixels - user.height - dp(20f)).coerceAtLeast(0) else dp(22f)
+        val startRoleX = role.x; val startUserX = user.x
+        val startRoleY = role.y; val startUserY = user.y
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 460L
+            interpolator = DecelerateInterpolator(1.35f)
+            addUpdateListener { animator ->
+                val t = animator.animatedValue as Float
+                role.x = (startRoleX + (targetRoleX - startRoleX) * t).roundToInt()
+                user.x = (startUserX + (targetUserX - startUserX) * t).roundToInt()
+                role.y = (startRoleY + (targetY - startRoleY) * t).roundToInt()
+                user.y = (startUserY + (targetY - startUserY) * t).roundToInt()
+                runCatching { wm.updateViewLayout(roleWindow, role) }
+                runCatching { wm.updateViewLayout(userWindow, user) }
+                val squash = 1f + kotlin.math.sin(t * Math.PI).toFloat() * .08f
+                roleWindow.scaleX = squash; userWindow.scaleX = squash
+            }
+            start()
+        }
+    }
+
     private fun detectContact() {
         val u = userParams ?: return; val r = roleParams ?: return
         val gap = abs((u.x + u.width / 2) - (r.x + r.width / 2))
@@ -277,7 +324,7 @@ class DualPetOverlayService : Service() {
             val config = readConfig()
             if (config.optString("phase") !in setOf("holding", "interaction")) {
                 config.put("phase", "holding").put("action", "hand")
-                saveConfig(config); emitEvent("native", "hug"); rebuildPets()
+                saveConfig(config); emitEvent("native", "hug"); animatePetsTogether()
             }
         }
     }
@@ -346,7 +393,9 @@ class DualPetOverlayService : Service() {
                 config.put("affection", (config.optInt("affection", 50) - if (choice == "bonk") 5 else 3).coerceAtLeast(0))
             }
         }
-        saveConfig(config); rebuildPets(); emitEvent(who, choice)
+        saveConfig(config)
+        if (who == "role" && choice in setOf("kiss", "hug", "pat", "bonk", "scold")) animatePetsTogether() else rebuildPets()
+        emitEvent(who, choice)
         if (who == "role" && choice in setOf("kiss", "hug", "pat")) {
             main.postDelayed({
                 val next = readConfig()
