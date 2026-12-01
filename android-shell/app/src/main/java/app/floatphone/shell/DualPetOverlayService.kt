@@ -180,24 +180,26 @@ class DualPetOverlayService : Service() {
         val width = metrics.widthPixels; val height = metrics.heightPixels
         val petWidth = dp(76f * scale); val petHeight = dp(92f * scale)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val userX: Int; val roleX: Int; val y: Int
+        val userX: Int; val roleX: Int; val userY: Int; val roleY: Int
         if (interacting) {
             val center = width / 2
             roleX = (center - petWidth + dp(2f)).coerceAtLeast(0)
             userX = (center - dp(2f)).coerceAtMost(width - petWidth)
-            y = if (config.optString("interactionPosition", "auto") == "bottom") (height - petHeight - dp(20f)).coerceAtLeast(0) else dp(22f)
+            userY = if (config.optString("interactionPosition", "auto") == "bottom") (height - petHeight - dp(20f)).coerceAtLeast(0) else dp(22f)
+            roleY = userY
         } else {
             // Default order: role on the left, user on the right. Persisted manual
             // positions take precedence, so a central placement is never pulled away.
             roleX = prefs.getInt("role_x", dp(10f)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
             userX = prefs.getInt("user_x", (width - petWidth - dp(10f)).coerceAtLeast(0)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
-            y = prefs.getInt("idle_y", (height - petHeight - dp(22f)).coerceAtLeast(0)).coerceIn(0, (height - petHeight).coerceAtLeast(0))
+            roleY = prefs.getInt("role_y", prefs.getInt("idle_y", (height - petHeight - dp(22f)).coerceAtLeast(0))).coerceIn(0, (height - petHeight).coerceAtLeast(0))
+            userY = prefs.getInt("user_y", roleY).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
-        val roleLp = createParams(petWidth, petHeight, roleX, y); roleParams = roleLp
+        val roleLp = createParams(petWidth, petHeight, roleX, roleY); roleParams = roleLp
         roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", "")).also { view ->
             runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
-        val userLp = createParams(petWidth, petHeight, userX, y); userParams = userLp
+        val userLp = createParams(petWidth, petHeight, userX, userY); userParams = userLp
         userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
@@ -260,8 +262,8 @@ class DualPetOverlayService : Service() {
                             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
                             val role = roleView; val user = userView
                             val roleLp = roleParams; val userLp = userParams
-                            if (role != null && roleLp != null) animateWindowTo(role, roleLp, prefs.getInt("role_x", dp(10f)), prefs.getInt("idle_y", roleLp.y))
-                            if (user != null && userLp != null) animateWindowTo(user, userLp, prefs.getInt("user_x", resources.displayMetrics.widthPixels - user.width - dp(10f)), prefs.getInt("idle_y", userLp.y))
+                            if (role != null && roleLp != null) animateWindowTo(role, roleLp, prefs.getInt("role_x", dp(10f)), prefs.getInt("role_y", roleLp.y))
+                            if (user != null && userLp != null) animateWindowTo(user, userLp, prefs.getInt("user_x", resources.displayMetrics.widthPixels - user.width - dp(10f)), prefs.getInt("user_y", userLp.y))
                             val config = readConfig().put("phase", "idle").put("action", JSONObject.NULL).put("roleMood", "sad")
                             saveConfig(config); emitEvent("native", "separate")
                             main.postDelayed({ rebuildPets() }, 260L)
@@ -284,8 +286,9 @@ class DualPetOverlayService : Service() {
                         }
                         val releaseY = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
                         val key = if (who == "user") "user_x" else "role_x"
+                        val yKey = if (who == "user") "user_y" else "role_y"
                         animateWindowTo(target, lp, snappedX, releaseY)
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, snappedX).putInt("idle_y", releaseY).apply()
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, snappedX).putInt(yKey, releaseY).apply()
                         detectContact()
                     }
                 } else if (!longPressed) {
