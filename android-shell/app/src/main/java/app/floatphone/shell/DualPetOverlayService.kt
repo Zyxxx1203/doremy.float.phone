@@ -55,8 +55,19 @@ class DualPetOverlayService : Service() {
             if (enabled) start(context) else stop(context)
         }
         fun updateConfig(context: Context, json: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CONFIG, json.take(1_500_000)).apply()
-            runCatching { context.startService(Intent(context, DualPetOverlayService::class.java).setAction("update")) }
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val current = runCatching { JSONObject(prefs.getString(KEY_CONFIG, "{}") ?: "{}") }.getOrDefault(JSONObject())
+            val incoming = runCatching { JSONObject(json.take(1_500_000)) }.getOrNull() ?: return
+            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData")
+            var changed = false
+            visualKeys.forEach { key ->
+                if (current.opt(key)?.toString() != incoming.opt(key)?.toString()) changed = true
+                if (incoming.has(key)) current.put(key, incoming.opt(key))
+            }
+            prefs.edit().putString(KEY_CONFIG, current.toString()).apply()
+            // A duplicate state echo must not rebuild overlay windows in the middle
+            // of a spring/approach animation.
+            if (changed) runCatching { context.startService(Intent(context, DualPetOverlayService::class.java).setAction("update")) }
         }
         fun restoreIfEnabled(context: Context) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
