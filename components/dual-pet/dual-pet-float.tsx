@@ -211,6 +211,59 @@ export function DualPetFloat() {
       setPet(current => { if (current.phase !== "idle" && current.phase !== "holding") return current; const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, roleMood: "sad" as Mood, showApology: true, lastInteractionAt: Date.now() }; kvSet(STATE_KEY, JSON.stringify(next)); return next; });
     }, 400);
   };
+  useEffect(() => {
+    type NativePetBridge = { getDualPetConfigJson?: () => string };
+    const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
+    if (!bridge?.getDualPetConfigJson) return;
+    const sync = () => {
+      try {
+        const raw = bridge.getDualPetConfigJson?.();
+        if (!raw) return;
+        const saved = JSON.parse(raw) as Partial<PetState>;
+        if (!saved.userMood && !saved.roleMood && !saved.phase) return;
+        setPet(current => {
+          const next = { ...current, ...saved, affection: clamp(Number(saved.affection ?? current.affection)) };
+          if (next.userMood === current.userMood && next.roleMood === current.roleMood && next.phase === current.phase && next.affection === current.affection) return current;
+          kvSet(STATE_KEY, JSON.stringify(next));
+          return next;
+        });
+      } catch { /* Native state sync is best-effort; never interrupt chat UI. */ }
+    };
+    const onNativeChoice = (event: Event) => {
+      const detail = (event as CustomEvent<{ who?: string; choice?: string }>).detail;
+      if (!detail?.choice) return;
+      if (detail.who === "user") {
+        const mood = detail.choice as Mood;
+        setPet(current => {
+          const next = { ...current, userMood: mood, ...(mood === "angry" ? { phase: "apology" as Phase, roleMood: "sad" as Mood, showApology: true } : {}) };
+          kvSet(STATE_KEY, JSON.stringify(next));
+          return next;
+        });
+      } else {
+        const action = detail.choice as Action;
+        recordInteraction(action);
+        setPet(current => {
+          const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
+          const next = action === "bonk" || action === "scold"
+            ? { ...current, phase: "argument" as Phase, action, userMood: "angry" as Mood, roleMood: "sad" as Mood, affection: clamp(current.affection + delta), showApology: false }
+            : { ...current, phase: "holding" as Phase, action: "hand" as Action, roleMood: action === "kiss" ? "shy" as Mood : "happy" as Mood, affection: clamp(current.affection + delta) };
+          kvSet(STATE_KEY, JSON.stringify(next));
+          return next;
+        });
+      }
+    };
+    window.addEventListener("floatphone-dual-pet-native-choice", onNativeChoice);
+    window.addEventListener("focus", sync);
+    window.addEventListener("pageshow", sync);
+    document.addEventListener("visibilitychange", sync);
+    sync();
+    return () => {
+      window.removeEventListener("floatphone-dual-pet-native-choice", onNativeChoice);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("pageshow", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
   const acceptMakeup = () => {
     recordInteraction("makeup");
     const next = { ...pet, phase: "interaction" as Phase, action: "makeup" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, affection: clamp(pet.affection + 3), showApology: false, lastInteractionAt: Date.now() };
