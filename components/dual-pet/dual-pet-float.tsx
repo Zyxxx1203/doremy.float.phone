@@ -63,15 +63,7 @@ export function DualPetFloat() {
   const longPressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   const timers = useRef<number[]>([]);
-  const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(() => {
-    try {
-      const raw = kvGet(PENDING_INTERACTION_KEY);
-      if (!raw) return null;
-      const saved = JSON.parse(raw) as { sessionId?: string; action?: Action; count?: number };
-      if (!saved.sessionId || !saved.action || !findChatSessionById(saved.sessionId) || findChatSessionById(saved.sessionId)?.isGroup) return null;
-      return { sessionId: saved.sessionId, action: saved.action, count: Math.max(1, Number(saved.count) || 1), timer: 0 };
-    } catch { return null; }
-  }());
+  const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
   const flushInteraction = useCallback(() => {
@@ -112,8 +104,25 @@ export function DualPetFloat() {
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
   useEffect(() => {
-    const pending = pendingInteraction.current;
-    if (pending && !pending.timer) pending.timer = window.setTimeout(flushInteraction, 4200);
+    if (pendingInteraction.current) return;
+    try {
+      const raw = kvGet(PENDING_INTERACTION_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { sessionId?: string; action?: Action; count?: number };
+      const session = saved.sessionId ? findChatSessionById(saved.sessionId) : null;
+      if (!saved.sessionId || !saved.action || !session || session.isGroup) {
+        kvSet(PENDING_INTERACTION_KEY, "");
+        return;
+      }
+      pendingInteraction.current = {
+        sessionId: saved.sessionId,
+        action: saved.action,
+        count: Math.max(1, Number(saved.count) || 1),
+        timer: window.setTimeout(flushInteraction, 4200),
+      };
+    } catch {
+      kvSet(PENDING_INTERACTION_KEY, "");
+    }
   }, [flushInteraction]);
   useEffect(() => {
     type NativePetBridge = {
