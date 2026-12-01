@@ -234,7 +234,8 @@ class DualPetOverlayService : Service() {
                     // the threshold is intentionally high so a casual drag rebounds.
                     val sign = if (who == "user") 1f else -1f
                     val outward = max(0f, dx * sign)
-                    val resisted = (outward * .43f).coerceAtMost(dp(118f).toFloat())
+                    val resistanceLimit = dp(118f).toFloat()
+                    val resisted = resistanceLimit * (1f - kotlin.math.exp(-outward / resistanceLimit))
                     lp.x = (dragOriginX + resisted * sign).roundToInt()
                     lp.y = (dragOriginY + dy * .35f).roundToInt().coerceAtLeast(0)
                     val other = if (who == "user") roleView else userView
@@ -256,11 +257,19 @@ class DualPetOverlayService : Service() {
                         val sign = if (who == "user") 1f else -1f
                         val outward = max(0f, dx * sign)
                         if (outward >= dp(150f)) {
+                            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                            val role = roleView; val user = userView
+                            val roleLp = roleParams; val userLp = userParams
+                            if (role != null && roleLp != null) animateWindowTo(role, roleLp, prefs.getInt("role_x", dp(10f)), prefs.getInt("idle_y", roleLp.y))
+                            if (user != null && userLp != null) animateWindowTo(user, userLp, prefs.getInt("user_x", resources.displayMetrics.widthPixels - user.width - dp(10f)), prefs.getInt("idle_y", userLp.y))
                             val config = readConfig().put("phase", "idle").put("action", JSONObject.NULL).put("roleMood", "sad")
-                            saveConfig(config); emitEvent("native", "separate"); rebuildPets()
+                            saveConfig(config); emitEvent("native", "separate")
+                            main.postDelayed({ rebuildPets() }, 260L)
                         } else {
                             readConfig().put("phase", "holding").put("action", "hand").also(::saveConfig)
-                            rebuildPets()
+                            animateWindowTo(target, lp, dragOriginX, dragOriginY)
+                            val partner = if (who == "user") roleView else userView
+                            partner?.animate()?.rotation(0f)?.setDuration(180L)?.start()
                         }
                     } else {
                         // Only snap when the release point is already near an edge.
