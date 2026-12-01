@@ -34,9 +34,10 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const fringe = (() => {
     switch (a.hair) {
       case "crew": return <path d="M18 35 Q27 12 50 12 Q74 12 82 35 L70 31 L60 35 L50 29 L39 35 L28 31Z" fill={a.hairColor}/>;
-      case "american-spike": return <path d="M17 38 L25 18 L33 28 L43 7 L49 27 L62 9 L65 29 L80 18 L84 42 Q70 32 60 38 Q49 29 39 39 Q27 32 17 43Z" fill={a.hairColor}/>;
+      case "american-spike": return <path d="M15 41 L20 20 L29 29 L37 5 L45 27 L55 8 L60 28 L75 14 L72 32 L86 22 L85 44 Q72 34 62 40 L51 32 L40 41 L29 34Z" fill={a.hairColor}/>;
+      case "textured-crop": return <><path d="M16 40 Q18 10 50 9 Q82 10 84 40 Q72 31 64 37 Q53 27 43 38 Q28 31 16 43Z" fill={a.hairColor}/><path d="M24 29 Q29 20 35 24 M43 24 L47 18 M57 23 L63 19 M70 27 L76 30" fill="none" stroke="#fff" strokeOpacity=".16" strokeWidth="1.4" strokeLinecap="round"/></>;
       case "comma": return <path d="M17 39 Q20 9 50 9 Q82 10 84 40 Q75 29 64 34 Q62 47 49 46 Q59 33 50 28 Q34 23 17 43Z" fill={a.hairColor}/>;
-      case "side-part": return <path d="M16 39 Q18 8 50 9 Q81 9 84 40 Q66 34 58 19 Q48 35 16 43Z" fill={a.hairColor}/>;
+      case "side-part": return <><path d="M16 39 Q18 8 50 9 Q81 9 84 40 Q66 34 58 19 Q48 35 16 43Z" fill={a.hairColor}/><path d="M59 17 Q65 25 79 29" fill="none" stroke="#fff" strokeOpacity=".18" strokeWidth="1.5" strokeLinecap="round"/></>;
       case "curtain": return <path d="M16 39 Q20 9 50 9 Q81 9 84 40 Q70 31 58 34 Q54 48 50 50 Q47 36 42 34 Q28 31 16 43Z" fill={a.hairColor}/>;
       case "hime": return <path d="M16 39 Q20 9 50 9 Q81 9 84 40 Q72 34 64 36 Q50 30 36 36 Q25 33 16 43Z" fill={a.hairColor}/>;
       case "bob": case "short-bob": return <path d="M17 38 Q25 8 50 10 Q78 8 84 39 Q72 29 64 34 Q51 24 40 35 Q28 29 17 43Z" fill={a.hairColor}/>;
@@ -47,8 +48,8 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
     }
   })();
   const headTilt = phase === "apology" ? 9 : phase === "interaction" && action === "kiss" ? -7 : 0;
-  const eyeRx = a.eye === "sleepy" ? 6 : a.eye === "phoenix" ? 7 : a.eye === "cat" ? 6.8 : 6.2;
-  const eyeRy = a.eye === "sleepy" ? 4 : a.eye === "droopy" ? 8 : a.eye === "phoenix" ? 4.7 : 7.2;
+  const eyeRx = a.eye === "sleepy" ? 6.5 : a.eye === "phoenix" ? 7 : a.eye === "cat" ? 6.8 : a.eye === "almond" ? 7 : 6.2;
+  const eyeRy = a.eye === "sleepy" ? 4 : a.eye === "droopy" ? 8 : a.eye === "phoenix" || a.eye === "almond" ? 4.9 : 7.2;
   return <svg className={className} viewBox="0 0 100 100" role="img" aria-label="桌宠形象" xmlns="http://www.w3.org/2000/svg">
     <defs><linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#fff" stopOpacity=".35"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient><filter id={shadowId} x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
     <ellipse cx="50" cy="94" rx="17" ry="3" fill="#382b36" opacity=".12" filter={`url(#${shadowId})`}/>
