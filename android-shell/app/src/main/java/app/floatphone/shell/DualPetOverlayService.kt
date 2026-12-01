@@ -387,8 +387,8 @@ class DualPetOverlayService : Service() {
             val count = actions.size
             val angle = when {
                 count == 1 -> Math.PI / 2
-                count == 2 -> .45 + index * .9
-                else -> Math.PI * index / (count - 1)
+                count == 2 -> -.45 + index * .9
+                else -> -Math.PI / 2 + Math.PI * index / (count - 1)
             }
             val direction = if (inwardRight) 1f else -1f
             val anchorX = if (inwardRight) 0f else width.toFloat()
