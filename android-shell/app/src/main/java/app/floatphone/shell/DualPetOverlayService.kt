@@ -372,8 +372,8 @@ class DualPetOverlayService : Service() {
         val isApology = who == "user" && readConfig().optString("phase") == "apology"
         val actions = when {
             who == "role" -> listOf(
-                Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"), Triple("🫳", "摸头", "pat"),
-                Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
+                Triple("🫱", "牵手", "hand"), Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"),
+                Triple("🫳", "摸头", "pat"), Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
             )
             isApology -> listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
             else -> listOf(
@@ -436,29 +436,35 @@ class DualPetOverlayService : Service() {
         } else {
             config.put("action", choice)
             when (choice) {
-                "kiss", "hug", "pat" -> config.put("phase", "approach")
+                "hand", "kiss", "hug", "pat" -> config.put("phase", "approach")
                 "bonk", "scold" -> config.put("phase", "approach")
             }
-            if (choice in setOf("kiss", "hug", "pat")) {
+            if (choice in setOf("hand", "kiss", "hug", "pat")) {
                 config.put("roleMood", if (choice == "kiss") "shy" else "happy")
-                config.put("affection", (config.optInt("affection", 50) + if (choice == "pat") 2 else 3).coerceAtMost(100))
+                config.put("affection", (config.optInt("affection", 50) + if (choice == "hand" || choice == "pat") 2 else 3).coerceAtMost(100))
             } else if (choice == "bonk" || choice == "scold") {
                 config.put("userMood", "angry").put("roleMood", "sad")
                 config.put("affection", (config.optInt("affection", 50) - if (choice == "bonk") 5 else 3).coerceAtLeast(0))
             }
         }
         saveConfig(config)
-        if (who == "role" && choice in setOf("kiss", "hug", "pat", "bonk", "scold")) animatePetsTogether() else rebuildPets()
+        if (who == "role" && choice in setOf("hand", "kiss", "hug", "pat", "bonk", "scold")) animatePetsTogether() else rebuildPets()
         emitEvent(who, choice)
-        if (who == "role" && choice in setOf("kiss", "hug", "pat")) {
+        if (who == "role" && choice in setOf("hand", "kiss", "hug", "pat")) {
             main.postDelayed({
                 val next = readConfig()
-                if (next.optString("phase") == "approach") { next.put("phase", "interaction"); saveConfig(next); rebuildPets() }
-            }, 450L)
-            main.postDelayed({
-                val next = readConfig()
-                if (next.optString("phase") == "interaction") { next.put("phase", "holding").put("action", "hand"); saveConfig(next); rebuildPets() }
-            }, 1500L)
+                if (next.optString("phase") == "approach") {
+                    if (choice == "hand") next.put("phase", "holding").put("action", "hand")
+                    else next.put("phase", "interaction")
+                    saveConfig(next); rebuildPets()
+                }
+            }, if (choice == "hand") 560L else 450L)
+            if (choice != "hand") {
+                main.postDelayed({
+                    val next = readConfig()
+                    if (next.optString("phase") == "interaction") { next.put("phase", "holding").put("action", "hand"); saveConfig(next); rebuildPets() }
+                }, 1500L)
+            }
         }
         if (who == "role" && choice in setOf("bonk", "scold")) {
             main.postDelayed({
@@ -520,8 +526,9 @@ private class PetAvatarView(
         }
     }.getOrNull()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val bodyColor = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
-    private val skinColor = Color.rgb(255, 229, 213)
+    // Matches the uploaded line-art palette; only used for the extra reaching arm.
+    private val bodyColor = Color.rgb(246, 238, 225)
+    private val skinColor = Color.rgb(247, 217, 196)
     private val accentColor = if (who == "role") Color.rgb(145, 112, 184) else Color.rgb(211, 126, 151)
     private val startedAt = android.os.SystemClock.uptimeMillis()
     private var frame = 0
@@ -857,27 +864,33 @@ private class PetAvatarView(
         canvas.drawOval(RectF(w * .20f, h * .84f, w * .80f, h * .92f), paint)
 
         if (avatar != null) {
-            // Keep the entire transparent Q-pet visible; never crop it into a rounded card.
-            val dst = RectF(w * .025f, h * .015f, w * .975f, h * .875f)
+            // Keep the whole square sprite visible and leave the bottom strip for the label.
+            val spriteSide = minOf(w * .96f, h * .88f)
+            val spriteLeft = (w - spriteSide) / 2f
+            val spriteBottom = h * .90f
+            val dst = RectF(spriteLeft, spriteBottom - spriteSide, spriteLeft + spriteSide, spriteBottom)
             paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
             paint.alpha = (255 * opacity).roundToInt()
             canvas.drawBitmap(avatar, null, dst, paint)
-            // Animated inward-reaching arms remain visible over generated full-body art.
-            paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
-            paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 5.5f * density
-            paint.color = bodyColor; paint.alpha = (235 * opacity).roundToInt()
-            val shoulderX = cx + facing * w * .20f
-            val handX = cx + facing * w * (.35f + .17f * armLift)
-            val shoulderY = h * .59f
-            val handY = h * (.70f - .13f * armLift)
-            val armPath = Path().apply {
-                moveTo(shoulderX, shoulderY)
-                cubicTo(shoulderX + facing * w * .13f, shoulderY + 2f * density, handX - facing * w * .04f, handY, handX, handY)
+            // The sprite already has resting arms; only draw the native reaching
+            // arm during contact so idle has no duplicate arm.
+            if (armLift > .05f) {
+                paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 5.5f * density
+                paint.color = bodyColor; paint.alpha = (235 * opacity).roundToInt()
+                val shoulderX = cx + facing * w * .20f
+                val handX = cx + facing * w * (.35f + .17f * armLift)
+                val shoulderY = h * .59f
+                val handY = h * (.70f - .13f * armLift)
+                val armPath = Path().apply {
+                    moveTo(shoulderX, shoulderY)
+                    cubicTo(shoulderX + facing * w * .13f, shoulderY + 2f * density, handX - facing * w * .04f, handY, handX, handY)
+                }
+                canvas.drawPath(armPath, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = skinColor
+                canvas.drawCircle(handX, handY, 4.2f * density, paint)
             }
-            canvas.drawPath(armPath, paint)
-            paint.style = Paint.Style.FILL
-            paint.color = skinColor
-            canvas.drawCircle(handX, handY, 4.2f * density, paint)
             // A soft cheek tint makes shy/kiss reactions readable even with uploaded art.
             if (blush) {
                 paint.color = 0x88F18DA8.toInt()

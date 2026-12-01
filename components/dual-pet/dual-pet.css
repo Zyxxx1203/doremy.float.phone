@@ -1,265 +1,147 @@
-.dual-pet-root{position:fixed;inset:auto 0 10px;z-index:1150;height:132px;pointer-events:none;color:var(--c-text-title,#292733);font-family:inherit;transform-origin:bottom center}
-.dual-pet-root.interaction-top{top:10px;bottom:auto;transform-origin:top center}
+/* Sprite-based dual pet: square 96×96 footprint, compact above the dock. */
+.dual-pet-root{
+  position:fixed;left:0;right:0;bottom:calc(176px + env(safe-area-inset-bottom,0px));
+  z-index:1150;height:150px;pointer-events:none;color:var(--c-text-title,#292733);
+  font-family:inherit;transform-origin:bottom center;
+}
+.dual-pet-root.interaction-top{top:8px;bottom:auto;transform-origin:top center}
 .dual-pet-root button,.dual-pet-pull-zone{pointer-events:auto}
-.dual-pet-person{position:absolute;bottom:5px;width:62px;height:88px;border:1px solid rgba(120,90,130,.22);border-radius:29px 29px 18px 18px;background:linear-gradient(160deg,#fff8f0,#e9dafa);box-shadow:0 5px 18px #0002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:left .45s cubic-bezier(.2,.8,.2,1),right .45s cubic-bezier(.2,.8,.2,1),transform .2s,filter .3s;padding:0;touch-action:none}
-.dual-pet-root.interaction-top .dual-pet-person{top:35px;bottom:auto}
-.dual-pet-person:before{content:"";position:absolute;top:-18px;width:42px;height:42px;border-radius:50%;background:linear-gradient(145deg,#ffe8df,#f6c7d7);border:1px solid #dbaeb5}
-.dual-pet-person.role{left:12px;right:auto}.dual-pet-person.user{right:12px;left:auto}
-.dual-pet-face{z-index:1;font-size:15px;line-height:1.2;white-space:nowrap}.dual-pet-caption{font-size:11px;font-weight:700;z-index:1}
-.dual-pet-person.approach.role,.dual-pet-person.interaction.role,.dual-pet-person.holding.role,.dual-pet-person.resisting.role{left:calc(50% - 72px);right:auto}
-.dual-pet-person.approach.user,.dual-pet-person.interaction.user,.dual-pet-person.holding.user,.dual-pet-person.resisting.user{right:calc(50% - 72px);left:auto}
-.dual-pet-person.argument.user,.dual-pet-person.apology.user{right:12px;left:auto;transform:rotate(-9deg);filter:saturate(1.3)}
-.dual-pet-person.argument.role,.dual-pet-person.apology.role{left:12px;right:auto;transform:rotate(9deg);filter:grayscale(.25)}
-.dual-pet-person.holding:after,.dual-pet-person.resisting:after{content:"";position:absolute;right:-22px;top:34px;width:28px;border-top:3px solid #e59ab6;border-radius:50%;box-shadow:0 0 8px #e59ab688}
-.dual-pet-person.resisting{transition:none}
-.dual-pet-menu-backdrop{position:fixed;inset:-100vh -100vw;width:300vw;height:300vh;border:0;background:transparent;pointer-events:auto;z-index:1}
-.dual-pet-wheel{position:absolute;top:calc(50% - 77px);width:250px;height:154px;padding:0;background:transparent;border:0;box-shadow:none;pointer-events:auto;z-index:2}
-.dual-pet-root.interaction-top .dual-pet-wheel{top:calc(50% - 77px)}
-.dual-pet-wheel button{position:absolute;width:48px;height:48px;border:1px solid #e8dce9;background:rgba(255,255,255,.97);border-radius:17px;box-shadow:0 5px 16px #0002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:#51445f;padding:2px;animation:dual-pet-wheel-pop .18s ease-out both}
-.dual-pet-wheel button:active{transform:scale(.92)}
-.role-wheel{left:-82px;right:auto}
-.user-wheel{right:-82px;left:auto}
-.role-wheel button:nth-child(1){left:105px;top:4px}
-.role-wheel button:nth-child(2){left:145px;top:25px}
-.role-wheel button:nth-child(3){left:185px;top:53px}
-.role-wheel button:nth-child(4){left:145px;top:81px}
-.role-wheel button:nth-child(5){left:105px;top:102px}
-.user-wheel button:nth-child(1){right:105px;left:auto;top:4px}
-.user-wheel button:nth-child(2){right:145px;left:auto;top:25px}
-.user-wheel button:nth-child(3){right:185px;left:auto;top:53px}
-.user-wheel button:nth-child(4){right:145px;left:auto;top:81px}
-.user-wheel button:nth-child(5){right:105px;left:auto;top:102px}
-.user-wheel button:nth-child(6){right:185px;left:auto;top:53px;translate:0 52px}
-@keyframes dual-pet-wheel-pop{from{opacity:0;scale:.65;translate:0 8px}to{opacity:1;scale:1;translate:0 0}}
-.dual-pet-affection{position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;align-items:center;gap:5px;background:#fff9;border-radius:20px;padding:4px 9px;font-size:11px;color:#cf6689;white-space:nowrap}
+
+.dual-pet-person{
+  position:absolute;bottom:0;width:96px;height:96px;padding:0;border:0;
+  background:transparent;box-shadow:none;overflow:visible;cursor:pointer;
+  touch-action:none;transform-origin:50% 92%;z-index:2;
+  transition:left .48s cubic-bezier(.2,.8,.2,1),translate .18s ease-out,filter .3s;
+  -webkit-tap-highlight-color:transparent;
+}
+.dual-pet-person.role{left:10px;right:auto}
+.dual-pet-person.user{left:calc(100% - 106px);right:auto}
+.dual-pet-person.resisting{transition:translate .05s linear,left .48s cubic-bezier(.2,.8,.2,1)}
+.dual-pet-person.collapsed{opacity:.72}
+.dual-pet-person.collapsed.role{translate:-28px 0}
+.dual-pet-person.collapsed.user{translate:28px 0}
+
+.dual-pet-layers{
+  position:absolute;inset:0;transform-origin:50% 92%;pointer-events:none;
+  filter:drop-shadow(0 3px 2px #35263b22);will-change:transform;
+}
+.dual-pet-layer{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;
+  user-select:none;-webkit-user-drag:none;
+}
+.dual-pet-caption{
+  position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);
+  max-width:100px;padding:1px 7px;border-radius:10px;background:#fffD;
+  box-shadow:0 1px 5px #0001;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:10px;line-height:1.5;z-index:3;
+}
+.dual-pet-person.sad .dual-pet-caption,.dual-pet-person.hurt .dual-pet-caption{color:#9c7890;background:#fff7faE6}
+.dual-pet-root.separated .dual-pet-person.role{rotate:-3deg}
+.dual-pet-root.separated .dual-pet-person.user{rotate:3deg}
+
+.dual-pet-person.idle .dual-pet-layers{animation:pet-sprite-idle 3.4s ease-in-out infinite}
+.dual-pet-person.approach .dual-pet-layers{animation:pet-sprite-approach .55s cubic-bezier(.18,.8,.25,1) both}
+.dual-pet-person.interaction.kiss.role .dual-pet-layers{animation:pet-sprite-kiss-role .8s ease-in-out infinite alternate}
+.dual-pet-person.interaction.kiss.user .dual-pet-layers{animation:pet-sprite-kiss-user .8s ease-in-out infinite alternate}
+.dual-pet-person.interaction.hug.role .dual-pet-layers{animation:pet-sprite-hug-role .72s ease-in-out infinite alternate}
+.dual-pet-person.interaction.hug.user .dual-pet-layers{animation:pet-sprite-hug-user .72s ease-in-out infinite alternate}
+.dual-pet-person.interaction.pat .dual-pet-layers{animation:pet-sprite-pat .58s ease-in-out infinite alternate}
+.dual-pet-person.interaction.bonk .dual-pet-layers{animation:pet-sprite-hit .4s cubic-bezier(.2,.8,.3,1) 2}
+.dual-pet-person.interaction.scold .dual-pet-layers{animation:pet-sprite-scold .3s ease-in-out 3}
+.dual-pet-person.holding .dual-pet-layers{animation:pet-sprite-hold 2.5s ease-in-out infinite}
+.dual-pet-person.resisting .dual-pet-layers{animation:pet-sprite-strain .44s ease-in-out infinite alternate}
+.dual-pet-person.argument.role .dual-pet-layers{animation:pet-sprite-sulk 1.1s ease-in-out infinite alternate}
+.dual-pet-person.argument.user .dual-pet-layers{animation:pet-sprite-stomp .55s ease-in-out infinite}
+.dual-pet-person.apology.role .dual-pet-layers{animation:pet-sprite-kneel .8s cubic-bezier(.25,.75,.25,1) infinite alternate}
+.dual-pet-person.apology.user .dual-pet-layers{animation:pet-sprite-impatient 1.3s ease-in-out infinite}
+@keyframes pet-sprite-idle{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-1.2px) scale(1.015,.988)}}
+@keyframes pet-sprite-approach{0%{transform:translateY(0) scale(.97,1.03)}65%{transform:translateY(-2px) scale(1.04,.97)}100%{transform:translateY(0) scale(1.01,.995)}}
+@keyframes pet-sprite-kiss-role{from{transform:translateY(0) rotate(-1deg) scale(1)}to{transform:translateY(-1.2px) rotate(3deg) scale(1.025,.985)}}
+@keyframes pet-sprite-kiss-user{from{transform:translateY(0) rotate(1deg) scale(1)}to{transform:translateY(-1.2px) rotate(-3deg) scale(1.025,.985)}}
+@keyframes pet-sprite-hug-role{from{transform:scale(1)}to{transform:translateY(-1px) rotate(1.5deg) scale(1.045,.968)}}
+@keyframes pet-sprite-hug-user{from{transform:scale(1)}to{transform:translateY(-1px) rotate(-1.5deg) scale(1.045,.968)}}
+@keyframes pet-sprite-pat{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(1.5px) rotate(-2deg) scale(1.02,.99)}}
+@keyframes pet-sprite-hit{0%{transform:translateX(0) rotate(0)}25%{transform:translateX(5px) rotate(7deg) scale(.95,1.04)}55%{transform:translateX(-3px) rotate(-4deg)}100%{transform:translateX(0) rotate(0)}}
+@keyframes pet-sprite-scold{0%,100%{transform:rotate(0)}30%{transform:rotate(-3deg)}70%{transform:rotate(3deg)}}
+@keyframes pet-sprite-hold{0%,100%{transform:rotate(-1.2deg) translateY(0)}50%{transform:rotate(1.2deg) translateY(-1.5px)}}
+@keyframes pet-sprite-strain{from{transform:rotate(-3deg) scale(.99,1.01)}to{transform:rotate(3deg) scale(1.025,.975)}}
+@keyframes pet-sprite-sulk{from{transform:translateY(0) rotate(3deg)}to{transform:translateY(2px) rotate(6deg) scale(.99)}}
+@keyframes pet-sprite-stomp{0%,100%{transform:translateY(0) rotate(-1deg)}45%{transform:translateY(-2px) rotate(-3deg)}65%{transform:translateY(1px) rotate(1deg)}}
+@keyframes pet-sprite-kneel{from{transform:translateY(0) scale(1,1)}to{transform:translateY(8px) scale(1.04,.84)}}
+@keyframes pet-sprite-impatient{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(1deg) translateY(-1px)}}
+@media(prefers-reduced-motion:reduce){.dual-pet-layers{animation:none!important;transition:none!important}}
+
+/* heart jelly line */
+.dual-pet-heart-link{
+  position:absolute;left:50%;bottom:16px;height:48px;transform:translateX(-50%);
+  z-index:0;pointer-events:none;overflow:visible;
+  filter:drop-shadow(0 2px 5px #e37ba85c);
+  transition:width .22s ease-out,opacity .4s;
+}
+.dual-pet-heart-link svg{display:block;width:100%;height:100%;overflow:visible}
+.dual-pet-heart-link-heart{
+  position:absolute;left:50%;top:50%;translate:-50% -50%;
+  color:#e879a4;font-size:14px;line-height:1;text-shadow:0 0 7px #f6b4cc;
+  animation:pet-heart-jelly 1.8s ease-in-out infinite;
+}
+.dual-pet-heart-link.stretching{filter:drop-shadow(0 2px 8px #e06c9d88)}
+.dual-pet-heart-link.stretching svg{animation:pet-jelly-wobble .4s ease-in-out infinite alternate}
+.dual-pet-heart-link.broken{opacity:.9}
+.dual-pet-heart-link.broken svg{animation:pet-jelly-sad 2.4s ease-in-out infinite}
+.dual-pet-heart-link.broken .dual-pet-heart-link-heart{animation:pet-heart-broken 2.4s ease-in-out infinite}
+@keyframes pet-heart-jelly{0%,100%{scale:1;rotate:-3deg}50%{scale:1.15;rotate:3deg}}
+@keyframes pet-jelly-wobble{from{scale:1 .94}to{scale:1.02 1.06}}
+@keyframes pet-jelly-sad{0%,100%{scale:1 1;opacity:.88}50%{scale:1.03 .93;opacity:.6}}
+@keyframes pet-heart-broken{0%,100%{translate:-50% -50%;opacity:.8}50%{translate:-50% -60%;opacity:1}}
+
+/* menus */
+.dual-pet-menu-backdrop{position:fixed;inset:-100vh -100vw;width:300vw;height:300vh;border:0;background:transparent;pointer-events:auto;z-index:5}
+.dual-pet-wheel{
+  position:absolute;left:calc(100% + 4px);bottom:104px;z-index:6;
+  display:grid;grid-template-columns:repeat(2,46px);gap:5px;padding:7px;
+  border:1px solid #eadfeb;border-radius:17px;background:#fffF;box-shadow:0 8px 24px #3a29452e;
+  pointer-events:auto;animation:dual-pet-wheel-pop .18s ease-out both;
+}
+.dual-pet-wheel.user-wheel{right:calc(100% + 4px);left:auto}
+.dual-pet-root.interaction-top .dual-pet-wheel{top:104px;bottom:auto}
+.dual-pet-wheel button{
+  position:static;width:46px;height:46px;padding:2px;border:0;border-radius:13px;
+  background:#faf5fb;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;font-size:10px;color:#5b4b63;line-height:1.1;
+}
+.dual-pet-wheel button:active{scale:.92;background:#f3e8f4}
+@keyframes dual-pet-wheel-pop{from{opacity:0;scale:.72;translate:0 8px}to{opacity:1;scale:1;translate:0 0}}
+
+.dual-pet-affection{
+  position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;align-items:center;
+  gap:5px;background:#fff9;border-radius:20px;padding:4px 9px;font-size:11px;color:#cf6689;white-space:nowrap;
+}
 .dual-pet-affection span{color:#8c788d;margin-left:3px}
-.dual-pet-action-label{position:absolute;left:50%;bottom:99px;transform:translateX(-50%);background:#fff;border-radius:18px;padding:6px 12px;font-size:12px;box-shadow:0 4px 16px #0002;white-space:nowrap}
-.dual-pet-root.interaction-top .dual-pet-action-label{top:0;bottom:auto}
 .dual-pet-root.interaction-top .dual-pet-affection{top:auto;bottom:0}
-.dual-pet-apology{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;border-radius:16px;padding:8px 10px;box-shadow:0 4px 16px #0002;font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:auto}
+.dual-pet-action-label{
+  position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:4;
+  background:#fff;border-radius:18px;padding:6px 12px;font-size:12px;
+  box-shadow:0 4px 16px #0002;white-space:nowrap;pointer-events:none;
+}
+.dual-pet-action-label.sad{color:#966d85;background:#fff8fb}
+.dual-pet-root.interaction-top .dual-pet-action-label{top:8px;bottom:auto}
+.dual-pet-apology{
+  position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:7;
+  background:#fff;border-radius:16px;padding:8px 10px;box-shadow:0 4px 16px #0002;
+  font-size:12px;display:flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:auto;
+}
 .dual-pet-apology button{border:0;border-radius:12px;padding:5px 8px;background:#f5eaf3;font-size:11px}
-.dual-pet-pull-zone{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;color:#c66c96;font-size:18px;pointer-events:none}
-.dual-pet-root.interaction-top .dual-pet-pull-zone{top:125px;bottom:auto}
+.dual-pet-pull-zone{
+  position:absolute;left:50%;bottom:104px;transform:translateX(-50%);z-index:4;
+  display:flex;align-items:center;gap:6px;color:#c66c96;font-size:14px;pointer-events:none;
+}
 .dual-pet-pull-zone small{font-size:10px;background:#fff9;padding:3px 7px;border-radius:10px;white-space:nowrap}
 .dual-pet-pull-zone.resisting{color:#c34f83}
-.dual-pet-sparkle{position:absolute;left:50%;top:22px;color:#d89bb6;pointer-events:none}
-.dual-pet-person.kiss.user,.dual-pet-person.hug.user{animation:dual-pet-lean-user .55s ease-in-out infinite alternate}
-.dual-pet-person.pat.user{animation:dual-pet-affection .55s ease-in-out infinite alternate}
-.dual-pet-person.kiss.role{animation:dual-pet-lean-role .7s ease-in-out infinite alternate}
-.dual-pet-person.hug.role{animation:dual-pet-hug-role .55s ease-in-out infinite alternate}
-.dual-pet-person.pat.role{animation:dual-pet-blush .7s ease-in-out infinite alternate}
-.dual-pet-person.bonk.user,.dual-pet-person.scold.user{animation:dual-pet-angry .18s ease-in-out 3}
-.dual-pet-person.bonk.role,.dual-pet-person.scold.role{animation:dual-pet-shake .25s ease-in-out 3}
-.dual-pet-person.makeup.role{animation:dual-pet-kneel .6s ease-in-out infinite alternate;transform-origin:bottom center}
-@keyframes dual-pet-affection{from{translate:0 0;scale:1}to{translate:0 -8px;scale:1.06}}
-@keyframes dual-pet-blush{from{scale:1}to{scale:1.08;rotate:4deg}}
-@keyframes dual-pet-lean-user{from{translate:0 0;scale:1}to{translate:9px -5px;scale:1.05}}
-@keyframes dual-pet-lean-role{from{translate:0 0;scale:1}to{translate:-9px -4px;scale:1.05}}
-@keyframes dual-pet-hug-role{from{translate:0 0;scale:1}to{translate:-10px 0;scale:1.06}}
-@keyframes dual-pet-angry{0%,100%{rotate:0}30%{rotate:-12deg}70%{rotate:12deg}}
-@keyframes dual-pet-shake{0%,100%{translate:0 0}50%{translate:5px 0}}
-@keyframes dual-pet-kneel{from{translate:0 0;scale:1}to{translate:0 8px;scale:1 .88}}
-@media(prefers-reduced-motion:reduce){.dual-pet-person{transition:none;animation:none!important}}
-
-.dual-pet-person.collapsed.user{transform:translateX(43px);opacity:.72}
-.dual-pet-person.collapsed.role{transform:translateX(-43px);opacity:.72}
-.dual-pet-collapse{position:absolute;right:8px;top:0;pointer-events:auto;border:1px solid #e7dce8;background:#fff9;border-radius:12px;padding:4px 8px;font-size:10px;color:#8b6d86}
-.dual-pet-root.interaction-top .dual-pet-collapse{top:0}
-
-.dual-pet-person.role.holding:after,.dual-pet-person.role.resisting:after{right:-22px;left:auto}
-
-.dual-pet-person.has-avatar:before{display:none}
-.dual-pet-avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:1;pointer-events:none}
-.dual-pet-person:has(.dual-pet-avatar){background:transparent;border:0;box-shadow:none}
-.dual-pet-person:has(.dual-pet-avatar) .dual-pet-caption{position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fffD;border-radius:10px;padding:2px 5px}
-
-.dual-pet-mood-mark{position:absolute;right:-5px;top:-22px;z-index:3;min-width:24px;padding:3px 5px;border-radius:12px;background:#fff;box-shadow:0 2px 8px #0002;font-size:12px;line-height:1.2;white-space:nowrap}
-
-
-/* Full-character motion choreography for the browser-rendered pet. */
-.dual-pet-person{transform-origin:50% 82%;will-change:transform,filter}
-.dual-pet-person.user.approach{--pet-approach-x:-8px;--pet-kiss-x:-5px;--pet-hug-x:-3px;--pet-sway:-2deg}
-.dual-pet-person.role.approach{--pet-approach-x:8px;--pet-kiss-x:5px;--pet-hug-x:3px;--pet-sway:2deg}
-.dual-pet-avatar{transform-origin:50% 82%;will-change:transform,filter;backface-visibility:hidden}
-.dual-pet-person.idle .dual-pet-avatar{animation:dual-pet-idle-breathe 3.1s ease-in-out infinite}
-.dual-pet-person.approach .dual-pet-avatar{animation:dual-pet-approach 460ms cubic-bezier(.18,.78,.25,1) both}
-.dual-pet-person.interaction.kiss .dual-pet-avatar{animation:dual-pet-avatar-kiss 680ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug .dual-pet-avatar{animation:dual-pet-avatar-hug 620ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.pat .dual-pet-avatar{animation:dual-pet-avatar-pat 520ms ease-in-out infinite}
-.dual-pet-person.interaction.bonk .dual-pet-avatar{animation:dual-pet-avatar-hit 360ms cubic-bezier(.2,.8,.3,1) 2}
-.dual-pet-person.interaction.scold .dual-pet-avatar{animation:dual-pet-avatar-scold 260ms ease-in-out 3}
-.dual-pet-person.holding .dual-pet-avatar{animation:dual-pet-avatar-holding 2.2s ease-in-out infinite}
-.dual-pet-person.resisting .dual-pet-avatar{animation:dual-pet-avatar-strain 420ms ease-in-out infinite alternate}
-.dual-pet-person.argument.role .dual-pet-avatar{animation:dual-pet-avatar-recoil 480ms ease-out infinite alternate}
-.dual-pet-person.argument.user .dual-pet-avatar{animation:dual-pet-avatar-angry 260ms ease-in-out infinite}
-.dual-pet-person.apology.role .dual-pet-avatar{animation:dual-pet-avatar-kneel 720ms cubic-bezier(.3,.7,.3,1) infinite alternate}
-.dual-pet-person.apology.user .dual-pet-avatar{animation:dual-pet-avatar-impatient 1.4s ease-in-out infinite}
-.dual-pet-person.holding:after,.dual-pet-person.resisting:after{height:7px;border-top:0;background:linear-gradient(90deg,#e99ab8aa,#f6c9d8,#e99ab8aa);filter:blur(1px);transform:rotate(-7deg);animation:dual-pet-hand-link 1.2s ease-in-out infinite alternate}
-@keyframes dual-pet-idle-breathe{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-2px) scale(1.025,.985)}}
-@keyframes dual-pet-approach{0%{transform:translateX(0) scale(.96,1.04)}65%{transform:translateX(var(--pet-approach-x,8px)) scale(1.055,.96)}100%{transform:translateX(0) scale(1.015,.99)}}
-@keyframes dual-pet-avatar-kiss{0%,100%{transform:translateX(0) rotate(0) scale(1)}50%{transform:translateX(var(--pet-kiss-x,5px)) rotate(-4deg) scale(1.06,.97)}}
-@keyframes dual-pet-avatar-hug{0%,100%{transform:scale(1,1)}50%{transform:translateX(var(--pet-hug-x,3px)) scale(1.09,.94)}}
-@keyframes dual-pet-avatar-pat{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-5px) rotate(-2deg)}70%{transform:translateY(1px) rotate(2deg)}}
-@keyframes dual-pet-avatar-hit{0%{transform:translateX(0) rotate(0) scale(1)}22%{transform:translateX(-8px) rotate(-9deg) scale(.92,1.07)}48%{transform:translateX(5px) rotate(5deg) scale(1.06,.95)}72%{transform:translateX(-2px) rotate(-2deg)}100%{transform:translateX(0) rotate(0) scale(1)}}
-@keyframes dual-pet-avatar-scold{0%,100%{transform:rotate(0)}30%{transform:rotate(-5deg) translateX(-2px)}70%{transform:rotate(5deg) translateX(2px)}}
-@keyframes dual-pet-avatar-holding{0%,100%{transform:translateY(0) rotate(0) scale(1)}50%{transform:translateY(-2px) rotate(var(--pet-sway,2deg)) scale(1.025,.985)}}
-@keyframes dual-pet-avatar-strain{0%{transform:scale(.98,1.02) rotate(-2deg)}100%{transform:scale(1.04,.96) rotate(3deg)}}
-@keyframes dual-pet-avatar-recoil{0%{transform:translateX(0) rotate(0) scale(1)}100%{transform:translateX(-5px) rotate(-7deg) scale(.96,1.04)}}
-@keyframes dual-pet-avatar-angry{0%,100%{transform:rotate(0) translateY(0)}35%{transform:rotate(-4deg) translateY(-1px)}70%{transform:rotate(4deg) translateY(0)}}
-@keyframes dual-pet-avatar-kneel{0%{transform:translateY(0) scale(1,1) rotate(0)}70%{transform:translateY(8px) scale(1.06,.84) rotate(-2deg)}100%{transform:translateY(7px) scale(1.04,.86) rotate(-2deg)}}
-@keyframes dual-pet-avatar-impatient{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(-2deg) translateY(-2px)}}
-@keyframes dual-pet-hand-link{from{opacity:.65;scale:1 .8}to{opacity:1;scale:1 1.2}}
-@media(prefers-reduced-motion:reduce){.dual-pet-avatar{animation:none!important}}
-
-/* Layered dress-up avatar: transparent character canvas, no image-upload frame. */
-.dual-pet-person{background:transparent;border:0;box-shadow:none;overflow:visible;gap:0}
-.dual-pet-person:before{display:none}
-.dual-pet-illustration{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);width:76px;height:112px;overflow:visible;pointer-events:none;filter:drop-shadow(0 3px 2px #35263b22)}
-.dual-pet-person .dual-pet-caption{position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);padding:2px 7px;border-radius:10px;background:#fffD;box-shadow:0 1px 5px #0001;white-space:nowrap}
-.dual-pet-person.idle .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-breathe 2.8s ease-in-out infinite}
-.dual-pet-person.approach .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-approach .48s cubic-bezier(.2,.8,.2,1) both}
-.dual-pet-person.interaction.kiss .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-kiss .6s ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-hug .55s ease-in-out infinite alternate}
-.dual-pet-person.holding .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-sway 2s ease-in-out infinite}
-.dual-pet-person.resisting .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-strain .38s ease-in-out infinite alternate}
-.dual-pet-person.apology.role .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-kneel .7s ease-in-out infinite alternate}
-.dual-pet-person.argument.role .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-recoil .35s ease-in-out infinite alternate}
-@keyframes pet-svg-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.025,.985)}}
-@keyframes pet-svg-approach{from{transform:translateX(0)}to{transform:translateX(var(--pet-approach-x,0))}}
-@keyframes pet-svg-kiss{from{transform:translateX(var(--pet-kiss-x,0)) rotate(-2deg)}to{transform:translateX(var(--pet-kiss-x,0)) rotate(3deg) scale(1.04)}}
-@keyframes pet-svg-hug{from{transform:translateX(var(--pet-hug-x,0)) scale(1)}to{transform:translateX(var(--pet-hug-x,0)) scale(1.07,.96)}}
-@keyframes pet-svg-sway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg) translateY(-2px)}}
-@keyframes pet-svg-strain{from{transform:rotate(-5deg) translateX(-2px)}to{transform:rotate(5deg) translateX(2px)}}
-@keyframes pet-svg-kneel{from{transform:translateY(0) scaleY(1)}to{transform:translateY(9px) scaleY(.83)}}
-@keyframes pet-svg-recoil{from{transform:translateX(0) rotate(0)}to{transform:translateX(3px) rotate(5deg)}}
-
-
-/* Square, head-first chibi proportions: face and head motion are independent from the tiny body. */
-.dual-pet-person{width:82px;height:82px;bottom:8px;overflow:visible;border:0;background:transparent;box-shadow:none}
-.dual-pet-root.interaction-top .dual-pet-person{top:30px;bottom:auto}
-.dual-pet-person.approach.role,.dual-pet-person.interaction.role,.dual-pet-person.holding.role,.dual-pet-person.resisting.role{left:calc(50% - 84px);right:auto}
-.dual-pet-person.approach.user,.dual-pet-person.interaction.user,.dual-pet-person.holding.user,.dual-pet-person.resisting.user{right:calc(50% - 84px);left:auto}
-.dual-pet-illustration{left:50%;bottom:0;width:82px;height:82px;transform:translateX(-50%);overflow:visible;filter:drop-shadow(0 2px 2px #35263b20)}
-.dual-pet-person .dual-pet-caption{bottom:-12px;font-size:10px;padding:1px 6px}
-.dual-pet-person.idle .pet-avatar-body{animation:none}
-.dual-pet-person .pet-avatar-body-small{transform-origin:50px 84px;animation:pet-tiny-body-breathe 3s ease-in-out infinite}
-.dual-pet-person.idle .pet-avatar-head{animation:pet-big-head-breathe 3s ease-in-out infinite}
-.dual-pet-person.approach .pet-avatar-head{animation:pet-big-head-approach .46s cubic-bezier(.2,.8,.2,1) both}
-.dual-pet-person.interaction.kiss .pet-avatar-head{animation:pet-big-head-kiss .58s ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug .pet-avatar-head{animation:pet-big-head-hug .58s ease-in-out infinite alternate}
-.dual-pet-person.holding .pet-avatar-head{animation:pet-big-head-sway 2s ease-in-out infinite}
-.dual-pet-person.resisting .pet-avatar-head{animation:pet-big-head-strain .38s ease-in-out infinite alternate}
-.dual-pet-person.apology.role .pet-avatar-head{animation:pet-big-head-apology .7s ease-in-out infinite alternate}
-.dual-pet-person.argument.user .pet-avatar-head{animation:pet-big-head-angry .24s ease-in-out infinite}
-.dual-pet-person.argument.role .pet-avatar-head{animation:pet-big-head-sad .9s ease-in-out infinite alternate}
-@keyframes pet-tiny-body-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-1px)}}
-@keyframes pet-big-head-breathe{0%,100%{transform:rotate(-.5deg) translateY(0)}50%{transform:rotate(.7deg) translateY(-1.5px)}}
-@keyframes pet-big-head-approach{0%{transform:translateX(0) rotate(0)}70%{transform:translateX(var(--pet-approach-x,5px)) rotate(-4deg)}100%{transform:translateX(0) rotate(0)}}
-@keyframes pet-big-head-kiss{from{transform:translateX(var(--pet-kiss-x,4px)) rotate(-5deg)}to{transform:translateX(var(--pet-kiss-x,4px)) rotate(2deg) scale(1.035)}}
-@keyframes pet-big-head-hug{from{transform:rotate(-2deg) scale(1)}to{transform:rotate(2deg) scale(1.045,.98)}}
-@keyframes pet-big-head-sway{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(1deg) translateY(-1px)}}
-@keyframes pet-big-head-strain{from{transform:rotate(-5deg) translateX(-2px)}to{transform:rotate(5deg) translateX(2px)}}
-@keyframes pet-big-head-apology{from{transform:rotate(7deg) translateY(1px)}to{transform:rotate(11deg) translateY(2px)}}
-@keyframes pet-big-head-angry{0%,100%{transform:rotate(0)}35%{transform:rotate(-3deg)}70%{transform:rotate(3deg)}}
-@keyframes pet-big-head-sad{from{transform:rotate(-3deg)}to{transform:rotate(-6deg) translateY(1px)}}
-@media(prefers-reduced-motion:reduce){.dual-pet-person .pet-avatar-head,.dual-pet-person .pet-avatar-body-small{animation:none!important}}
-
-
-/* Paired 2.5-head chibi interaction choreography.
-   Keep the two avatars close enough to make contact; animate the character art,
-   not the drag/positioning container, so pointer physics remain independent. */
-.dual-pet-person.interaction.kiss.role .dual-pet-illustration{animation:pet-role-kiss-contact 720ms cubic-bezier(.2,.7,.25,1) infinite alternate}
-.dual-pet-person.interaction.kiss.user .dual-pet-illustration{animation:pet-user-kiss-contact 720ms cubic-bezier(.2,.7,.25,1) infinite alternate}
-.dual-pet-person.interaction.hug.role .dual-pet-illustration{animation:pet-role-hug-contact 680ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug.user .dual-pet-illustration{animation:pet-user-hug-contact 680ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.pat.role .dual-pet-illustration{animation:pet-role-pat-receive 520ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.pat.user .dual-pet-illustration{animation:pet-user-pat 520ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:pet-role-bonk-recoil 390ms cubic-bezier(.2,.8,.3,1) 2}
-.dual-pet-person.interaction.bonk.user .dual-pet-illustration,.dual-pet-person.argument.bonk.user .dual-pet-illustration{animation:pet-user-bonk-swing 390ms ease-in-out 2}
-.dual-pet-person.interaction.scold.role .dual-pet-illustration,.dual-pet-person.argument.scold.role .dual-pet-illustration{animation:pet-role-scold-flinch 360ms ease-in-out 3}
-.dual-pet-person.interaction.scold.user .dual-pet-illustration,.dual-pet-person.argument.scold.user .dual-pet-illustration{animation:pet-user-scold-gesture 360ms ease-in-out 3}
-.dual-pet-person.argument.role .dual-pet-illustration{animation:pet-role-sulk 1.1s ease-in-out infinite alternate}
-.dual-pet-person.argument.user .dual-pet-illustration{animation:pet-user-stomp 520ms ease-in-out infinite}
-.dual-pet-person.apology.role .dual-pet-illustration{animation:pet-role-deep-kneel 760ms cubic-bezier(.25,.75,.25,1) infinite alternate}
-.dual-pet-person.apology.user .dual-pet-illustration{animation:pet-user-arms-cross 1.2s ease-in-out infinite alternate}
-.dual-pet-person.holding.role .dual-pet-illustration{animation:pet-role-hold-sway 2.4s ease-in-out infinite}
-.dual-pet-person.holding.user .dual-pet-illustration{animation:pet-user-hold-sway 2.4s ease-in-out infinite}
-.dual-pet-person.resisting.role .dual-pet-illustration{animation:pet-role-resist-pull 420ms ease-in-out infinite alternate}
-.dual-pet-person.resisting.user .dual-pet-illustration{animation:pet-user-resist-pull 420ms ease-in-out infinite alternate}
-.dual-pet-person.interaction.kiss:after,.dual-pet-person.interaction.hug:after{content:"♡";position:absolute;z-index:4;top:-13px;right:-5px;color:#ed83ad;font-size:17px;line-height:1;animation:pet-contact-heart 900ms ease-out infinite;pointer-events:none}
-.dual-pet-person.interaction.hug:after{content:"♥";font-size:13px;top:0}
-.dual-pet-person.interaction.kiss.role:after,.dual-pet-person.interaction.hug.role:after{right:-3px}
-.dual-pet-person.interaction.kiss.user:after,.dual-pet-person.interaction.hug.user:after{left:-3px;right:auto;animation-delay:240ms}
-@keyframes pet-role-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(12px) rotate(-5deg) scale(1.04)}100%{transform:translateX(16px) rotate(-8deg) scale(1.04)}}
-@keyframes pet-user-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(-12px) rotate(5deg) scale(1.04)}100%{transform:translateX(-16px) rotate(8deg) scale(1.04)}}
-@keyframes pet-role-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(8px) scale(1.08,.96)}}
-@keyframes pet-user-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(-8px) scale(1.08,.96)}}
-@keyframes pet-role-pat-receive{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(7deg) translateY(2px)}}
-@keyframes pet-user-pat{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(-5deg) translateY(-3px)}}
-@keyframes pet-role-bonk-recoil{0%{transform:translateX(0) rotate(0)}22%{transform:translateX(7px) rotate(9deg)}48%{transform:translateX(-3px) rotate(-5deg)}72%{transform:translateX(3px) rotate(3deg)}100%{transform:translateX(0) rotate(0)}}
-@keyframes pet-user-bonk-swing{0%{transform:rotate(0)}35%{transform:rotate(-13deg) translateY(-3px)}65%{transform:rotate(10deg)}100%{transform:rotate(0)}}
-@keyframes pet-role-scold-flinch{0%,100%{transform:translateX(0) rotate(0)}35%{transform:translateX(4px) rotate(5deg)}70%{transform:translateX(-2px) rotate(-3deg)}}
-@keyframes pet-user-scold-gesture{0%,100%{transform:rotate(0)}40%{transform:rotate(-7deg) translateY(-2px)}70%{transform:rotate(4deg)}}
-@keyframes pet-role-sulk{from{transform:translateY(0) rotate(4deg)}to{transform:translateY(3px) rotate(8deg) scale(.98)}}
-@keyframes pet-user-stomp{0%,100%{transform:translateY(0) rotate(-2deg)}45%{transform:translateY(-3px) rotate(-5deg)}65%{transform:translateY(1px) rotate(2deg)}}
-@keyframes pet-role-deep-kneel{from{transform:translateY(0) scale(1,1) rotate(3deg)}to{transform:translateY(8px) scale(1.04,.82) rotate(7deg)}}
-@keyframes pet-user-arms-cross{from{transform:rotate(-2deg)}to{transform:rotate(3deg) translateY(-1px)}}
-@keyframes pet-role-hold-sway{0%,100%{transform:rotate(2deg) translateY(0)}50%{transform:rotate(-2deg) translateY(-2px)}}
-@keyframes pet-user-hold-sway{0%,100%{transform:rotate(-2deg) translateY(-1px)}50%{transform:rotate(2deg) translateY(0)}}
-@keyframes pet-role-resist-pull{from{transform:rotate(7deg) translateX(0)}to{transform:rotate(12deg) translateX(3px)}}
-@keyframes pet-user-resist-pull{from{transform:rotate(-7deg) translateX(0)}to{transform:rotate(-12deg) translateX(-3px)}}
-@keyframes pet-contact-heart{0%{opacity:0;transform:translateY(7px) scale(.6)}35%{opacity:1}100%{opacity:0;transform:translateY(-13px) scale(1.2)}}
-
-
-/* Articulated inward arm motion; mirror is kept on the outer SVG group. */
-.pet-avatar-inward-arm{transform-box:fill-box;transform-origin:50% 10%}
-.pet-avatar-inward-arm.hug{animation:pet-arm-wrap 620ms ease-in-out infinite alternate}
-.pet-avatar-inward-arm.kiss{animation:pet-arm-cheek 680ms ease-in-out infinite alternate}
-.pet-avatar-inward-arm.pat{animation:pet-arm-pat 520ms ease-in-out infinite alternate}
-.pet-avatar-inward-arm.bonk{animation:pet-arm-strike 390ms ease-in-out 2}
-.pet-avatar-inward-arm.scold{animation:pet-arm-point 360ms ease-in-out 3}
-.pet-avatar-inward-arm.argument{animation:pet-arm-cross 1.1s ease-in-out infinite alternate}
-.pet-avatar-inward-arm.apology{animation:pet-arm-bow 760ms ease-in-out infinite alternate}
-.pet-avatar-inward-arm.holding{animation:pet-arm-hold 2.2s ease-in-out infinite}
-.pet-avatar-inward-arm.resisting{animation:pet-arm-tug 420ms ease-in-out infinite alternate}
-@keyframes pet-arm-wrap{from{rotate:0deg}to{rotate:-13deg;translate:-2px 1px}}
-@keyframes pet-arm-cheek{from{rotate:0deg}to{rotate:-8deg;translate:-1px -1px}}
-@keyframes pet-arm-pat{from{rotate:-3deg}to{rotate:7deg;translate:1px -2px}}
-@keyframes pet-arm-strike{0%,100%{rotate:0deg}40%{rotate:-18deg}70%{rotate:8deg}}
-@keyframes pet-arm-point{0%,100%{rotate:0deg}50%{rotate:-7deg}}
-@keyframes pet-arm-cross{from{rotate:0deg}to{rotate:-9deg;translate:-2px 0}}
-@keyframes pet-arm-bow{from{rotate:0deg}to{rotate:12deg;translate:0 2px}}
-@keyframes pet-arm-hold{0%,100%{rotate:-2deg}50%{rotate:3deg}}
-@keyframes pet-arm-tug{from{rotate:0deg}to{rotate:-9deg;translate:2px 0}}
-@media(prefers-reduced-motion:reduce){.pet-avatar-inward-arm{animation:none!important}}
-
-/* Contact points: the inward hands meet when the paired avatars are side by side. */
-.dual-pet-person.holding .pet-avatar-inward-arm,.dual-pet-person.resisting .pet-avatar-inward-arm{animation:pet-arm-hold 2.2s ease-in-out infinite}
-.dual-pet-person.approach.bonk.role .dual-pet-illustration,.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:none}
-.dual-pet-person.bonk.role{animation:none!important;transform:none!important;filter:none}
-.dual-pet-person.approach.bonk.role .pet-avatar-head,.dual-pet-person.interaction.bonk.role .pet-avatar-head,.dual-pet-person.argument.bonk.role .pet-avatar-head{transform-box:fill-box;transform-origin:50% 70%;animation:pet-role-bonk-duck 390ms ease-in-out 2}
-.dual-pet-person.approach.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.interaction.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.argument.bonk.role .pet-avatar-bonk-guard{animation:pet-role-cover-head 390ms ease-in-out 2;transform-box:fill-box;transform-origin:50% 100%}
-.dual-pet-person.interaction.kiss.role .dual-pet-illustration{animation-name:pet-role-kiss-contact}
-.dual-pet-person.interaction.kiss.user .dual-pet-illustration{animation-name:pet-user-kiss-contact}
-@keyframes pet-role-bonk-duck{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(5px) rotate(7deg)}70%{transform:translateY(3px) rotate(4deg)}}
-@keyframes pet-role-cover-head{0%,100%{opacity:.7;translate:0 2px}35%{opacity:1;translate:0 -1px}70%{opacity:1;translate:0 1px}}
-
-
-
-/* Contact alignment correction: preserve SVG centering while animating paired poses. */
-@keyframes pet-role-kiss-contact{0%{transform:translateX(-50%) translateX(0) rotate(0) scale(1)}55%{transform:translateX(-50%) translateX(18px) rotate(-5deg) scale(1.04)}100%{transform:translateX(-50%) translateX(20px) rotate(-8deg) scale(1.04)}}
-@keyframes pet-user-kiss-contact{0%{transform:translateX(-50%) translateX(0) rotate(0) scale(1)}55%{transform:translateX(-50%) translateX(-18px) rotate(5deg) scale(1.04)}100%{transform:translateX(-50%) translateX(-20px) rotate(8deg) scale(1.04)}}
-@keyframes pet-role-hug-contact{from{transform:translateX(-50%) translateX(0) scale(1)}to{transform:translateX(-50%) translateX(8px) scale(1.08,.96)}}
-@keyframes pet-user-hug-contact{from{transform:translateX(-50%) translateX(0) scale(1)}to{transform:translateX(-50%) translateX(-8px) scale(1.08,.96)}}
-@keyframes pet-role-pat-receive{0%,100%{transform:translateX(-50%) rotate(0) translateY(0)}50%{transform:translateX(-50%) rotate(7deg) translateY(2px)}}
-@keyframes pet-user-pat{0%,100%{transform:translateX(-50%) rotate(0) translateY(0)}50%{transform:translateX(-50%) rotate(-5deg) translateY(-3px)}}
-@keyframes pet-role-hold-sway{0%,100%{transform:translateX(-50%) rotate(2deg) translateY(0)}50%{transform:translateX(-50%) rotate(-2deg) translateY(-2px)}}
-@keyframes pet-user-hold-sway{0%,100%{transform:translateX(-50%) rotate(-2deg) translateY(-1px)}50%{transform:translateX(-50%) rotate(2deg) translateY(0)}}
-@keyframes pet-role-resist-pull{from{transform:translateX(-50%) rotate(7deg) translateX(0)}to{transform:translateX(-50%) rotate(12deg) translateX(3px)}}
-@keyframes pet-user-resist-pull{from{transform:translateX(-50%) rotate(-7deg) translateX(0)}to{transform:translateX(-50%) rotate(-12deg) translateX(-3px)}}
-
-/* The hand-link grows toward the other hand while either character is pulled away. */
-.dual-pet-person.role.holding:after,.dual-pet-person.role.resisting:after{
-  right:calc(-22px - var(--pet-link-stretch,0px));
-  width:calc(28px + var(--pet-link-stretch,0px));
+.dual-pet-root.interaction-top .dual-pet-pull-zone{top:8px;bottom:auto}
+.dual-pet-sparkle{position:absolute;left:50%;top:24px;color:#d89bb6;pointer-events:none;opacity:.8}
+.dual-pet-root.interaction-top .dual-pet-sparkle{top:auto;bottom:16px}
+.dual-pet-collapse{
+  position:absolute;right:8px;top:0;z-index:8;pointer-events:auto;border:1px solid #e7dce8;
+  background:#fff9;border-radius:12px;padding:4px 8px;font-size:10px;color:#8b6d86;
 }
+.dual-pet-root.interaction-top .dual-pet-collapse{top:0}

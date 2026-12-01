@@ -2,40 +2,56 @@
 
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
-import { PET_OPTIONS, PET_PALETTE, type PetAppearance } from "@/lib/dual-pet-avatar";
-import { PetAvatar } from "@/components/dual-pet/pet-avatar";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, type DualPetSettings, type PetParts, type PetPalette } from "@/lib/dual-pet-settings";
 
-type Target = "user" | "role";
-const LABELS: Record<string,string> = { body:"体型", hair:"发型", hairColor:"发色", skinColor:"肤色", eye:"眼型", eyeColor:"瞳色", brow:"眉形", top:"上装", topColor:"上装颜色", bottom:"下装", bottomColor:"下装颜色", shoes:"鞋型", shoeColor:"鞋子颜色", accessory:"配饰" };
-const COLORS = ["hairColor","skinColor","eyeColor","topColor","bottomColor","shoeColor"];
-function AppearanceEditor({ target, settings, update }: { target: Target; settings: DualPetSettings; update: (patch: Partial<DualPetSettings>) => void }) {
-  const appearance = settings[target === "user" ? "userAppearance" : "roleAppearance"];
-  const patch = (value: Partial<PetAppearance>) => update(target === "user" ? { userAppearance: { ...appearance, ...value } } : { roleAppearance: { ...appearance, ...value } });
-  return <div style={{display:"grid",gap:14}}>
-    <div style={{display:"flex",justifyContent:"center",padding:12,background:"var(--c-bg-soft,rgba(128,128,128,.08))",borderRadius:16}}>
-      <PetAvatar appearance={appearance} className="w-28 h-28" />
+type PartKey = keyof PetParts;
+const PART_LABELS: Record<PartKey, string> = { hair: "发型", features: "五官", clothing: "服装", accessory: "配饰" };
+const PART_PREFIX: Record<PartKey, string> = { hair: "hair", features: "feat", clothing: "cloth", accessory: "acc" };
+function partSrc(palette: PetPalette, key: PartKey, id: string): string | null {
+  if (key === "accessory" && id === "00") return null;
+  return `/dual-pet/parts/${palette}/${PART_PREFIX[key]}-${id}.png`;
+}
+function PartPreview({ palette, parts, label }: { palette: PetPalette; parts: PetParts; label: string }) {
+  const layers = (["hair", "features", "clothing", "accessory"] as PartKey[])
+    .map(key => ({ key, src: partSrc(palette, key, parts[key]) }))
+    .filter(item => item.src);
+  return <div style={{display:"grid",gap:6,justifyItems:"center",padding:10,background:"var(--c-bg-soft,rgba(128,128,128,.08))",borderRadius:16}}>
+    <div style={{position:"relative",width:108,height:108}}>
+      {layers.map(layer => <img key={layer.key} src={layer.src!} alt="" draggable={false} style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"contain"}}/>)}
     </div>
-    <div className="grid grid-cols-2 gap-3">
-      {Object.entries(PET_OPTIONS).map(([key, options]) => <label key={key} style={{display:"grid",gap:5}}>
-        <span className="card-featured-label">{LABELS[key]}</span>
-        <select className="input" value={String(appearance[key as keyof PetAppearance])} onChange={e => patch({ [key]: e.target.value } as Partial<PetAppearance>)}>
-          {options.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+    <span className="card-featured-label">{label}</span>
+  </div>;
+}
+function PartSelector({ target, settings, update }: { target: "user" | "role"; settings: DualPetSettings; update: (patch: Partial<DualPetSettings>) => void }) {
+  const parts = target === "user" ? settings.userParts : settings.roleParts;
+  const palette = target === "user" ? settings.userPalette : settings.rolePalette;
+  const patchPart = (key: PartKey, value: string) => update(target === "user"
+    ? { userParts: { ...settings.userParts, [key]: value } }
+    : { roleParts: { ...settings.roleParts, [key]: value } });
+  return <div style={{display:"grid",gap:10,padding:12,border:"1px solid var(--c-border,#e5dce6)",borderRadius:16}}>
+    <PartPreview palette={palette} parts={parts} label={target === "user" ? settings.userLabel : settings.roleLabel}/>
+    <label style={{display:"grid",gap:4}}>
+      <span className="card-featured-label">配色</span>
+      <select className="input" value={palette} onChange={e => update(target === "user" ? { userPalette: e.target.value as PetPalette } : { rolePalette: e.target.value as PetPalette })}>
+        <option value="a">A · 奶茶棕</option>
+        <option value="b">B · 雾蓝</option>
+      </select>
+    </label>
+    {(Object.keys(PART_LABELS) as PartKey[]).map(key => (
+      <label key={key} style={{display:"grid",gap:4}}>
+        <span className="card-featured-label">{PART_LABELS[key]}</span>
+        <select className="input" value={parts[key]} onChange={e => patchPart(key, e.target.value)}>
+          {key === "accessory" && <option value="00">无</option>}
+          {Array.from({ length: PET_PART_LIMITS[key] }, (_, index) => String(index + 1).padStart(2, "0")).map(id => (
+            <option key={id} value={id}>{PART_LABELS[key]} {id}</option>
+          ))}
         </select>
-      </label>)}
-    </div>
-    {COLORS.map(key => <div key={key} style={{display:"grid",gap:7}}>
-      <div className="card-featured-label">{LABELS[key]}</div>
-      <div style={{display:"flex",flexWrap:"wrap",gap:9,alignItems:"center"}}>
-        {PET_PALETTE.map(color => <button key={color} type="button" aria-label={color} onClick={() => patch({ [key]: color } as Partial<PetAppearance>)} style={{width:27,height:27,borderRadius:99,background:color,border:appearance[key as keyof PetAppearance] === color ? "3px solid var(--c-text)" : "2px solid var(--c-border,transparent)",boxShadow:"0 1px 4px #0002"}} />)}
-        <label title="自定义颜色" style={{display:"flex",alignItems:"center",gap:5,fontSize:12}}><input type="color" aria-label={LABELS[key]+"自定义"} value={String(appearance[key as keyof PetAppearance])} onChange={e => patch({ [key]: e.target.value } as Partial<PetAppearance>)} />自定义</label>
-      </div>
-    </div>)}
+      </label>
+    ))}
   </div>;
 }
 export function DualPetSettingsPanel() {
   const [settings,setSettings] = useState<DualPetSettings>(loadDualPetSettings);
-  const [target,setTarget] = useState<Target>("user");
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
   const update = (patch: Partial<DualPetSettings>) => setSettings(current => saveDualPetSettings({ ...current, ...patch }));
   return <div style={{display:"grid",gap:16}}>
@@ -56,9 +72,11 @@ export function DualPetSettingsPanel() {
       <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">主动互动频率</div></div><select value={settings.interactionFrequency} onChange={e => update({interactionFrequency:e.target.value as DualPetSettings["interactionFrequency"]})} className="input"><option value="low">少一些</option><option value="normal">正常</option><option value="high">多一些</option></select></div>
     </section>
     <section className="app-card" style={{padding:16,display:"grid",gap:12}}>
-      <div><div className="card-featured-label">装扮小人</div><div className="card-featured-desc">发型、眼型、眉形、服装和颜色均可独立搭配；支持自定义色值。桌宠素材由内置原创部件组合，不需要上传或绘画。</div></div>
-      <div className="grid grid-cols-2 gap-2"><button className={`app-button ${target === "user" ? "primary" : "secondary"}`} onClick={() => setTarget("user")}>我的小人</button><button className={`app-button ${target === "role" ? "primary" : "secondary"}`} onClick={() => setTarget("role")}>角色小人</button></div>
-      <AppearanceEditor target={target} settings={settings} update={update}/>
+      <div><div className="card-featured-label">自由组合</div><div className="card-featured-desc">从发型、五官、服装、配饰里各选一个；层级固定为配饰 &gt; 服装 &gt; 五官 &gt; 发型。素材来自你上传的线稿，颜色由应用填充。</div></div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
+        <PartSelector target="user" settings={settings} update={update}/>
+        <PartSelector target="role" settings={settings} update={update}/>
+      </div>
     </section>
     <p style={{color:"var(--c-text-muted)",fontSize:12,lineHeight:1.6}}>桌宠只在本机显示，默认关闭。点击头部或身体会触发不同反应；长按小人打开互动菜单。亲密互动后会持续牵手，向外拖动小人才能分开。</p>
   </div>;

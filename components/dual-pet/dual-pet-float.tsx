@@ -5,7 +5,6 @@ import { Heart, Hand, Angry, ThumbsDown, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, pushChatMessage, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
-import { PetAvatar } from "@/components/dual-pet/pet-avatar";
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy" | "tired" | "hurt";
@@ -17,10 +16,22 @@ const LAST_SESSION_KEY = "ai_phone_dual_pet_last_private_session_v1";
 const PENDING_INTERACTION_KEY = "ai_phone_dual_pet_pending_interaction_v1";
 const INITIAL: PetState = { userMood: "neutral", roleMood: "neutral", affection: 50, phase: "idle", action: null, showApology: false, lastInteractionAt: 0, lastMoodAt: 0 };
 const ACTIONS: { id: Action; label: string; icon: typeof Heart; delta: number }[] = [
-  { id: "kiss", label: "亲亲", icon: Heart, delta: 3 }, { id: "hug", label: "抱抱", icon: Heart, delta: 3 },
-  { id: "pat", label: "摸头", icon: Hand, delta: 2 }, { id: "bonk", label: "爆锤", icon: Angry, delta: -5 },
-  { id: "scold", label: "谴责", icon: ThumbsDown, delta: -3 },
+  { id: "hand", label: "牵手", icon: Hand, delta: 2 }, { id: "kiss", label: "亲亲", icon: Heart, delta: 3 },
+  { id: "hug", label: "抱抱", icon: Heart, delta: 3 }, { id: "pat", label: "摸头", icon: Hand, delta: 2 },
+  { id: "bonk", label: "爆锤", icon: Angry, delta: -5 }, { id: "scold", label: "谴责", icon: ThumbsDown, delta: -3 },
 ];
+const PET_SPRITE = 96;
+type PartKey = "hair" | "features" | "clothing" | "accessory";
+const PART_ORDER: PartKey[] = ["hair", "features", "clothing", "accessory"];
+const PART_PREFIX: Record<PartKey, string> = { hair: "hair", features: "feat", clothing: "cloth", accessory: "acc" };
+function partSrc(palette: string, key: PartKey, id: string): string | null {
+  if (key === "accessory" && id === "00") return null;
+  return `/dual-pet/parts/${palette}/${PART_PREFIX[key]}-${id}.png`;
+}
+function partSources(palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }): string[] {
+  return PART_ORDER.map(key => partSrc(palette, key, parts[key])).filter((src): src is string => Boolean(src));
+}
+const HEART_LINK_MS = 6500;
 const MOODS: Mood[] = ["happy", "sad", "angry", "shy", "tired", "neutral"];
 const moodText: Record<Mood, string> = { neutral: "平静", happy: "开心", sad: "难过", angry: "生气", shy: "害羞", tired: "疲惫", hurt: "委屈" };
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
@@ -53,6 +64,8 @@ export function DualPetFloat() {
   const [collapsed, setCollapsed] = useState(false);
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
+  const [separatedAt, setSeparatedAt] = useState(0);
+  const [avatarData, setAvatarData] = useState({ user: "", role: "" });
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const movedDuringDrag = useRef(false);
   const longPressTimer = useRef<number | null>(null);
@@ -61,6 +74,11 @@ export function DualPetFloat() {
   const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
+  useEffect(() => {
+    if (!separatedAt) return;
+    const timer = window.setTimeout(() => setSeparatedAt(0), HEART_LINK_MS);
+    return () => window.clearTimeout(timer);
+  }, [separatedAt]);
   const flushInteraction = useCallback(() => {
     const pending = pendingInteraction.current;
     if (!pending) return;
@@ -98,6 +116,33 @@ export function DualPetFloat() {
     kvSet(PENDING_INTERACTION_KEY, JSON.stringify({ sessionId, action, count: 1 }));
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  const userPartKey = `${settings.userPalette}:${settings.userParts.hair}:${settings.userParts.features}:${settings.userParts.clothing}:${settings.userParts.accessory}`;
+  const rolePartKey = `${settings.rolePalette}:${settings.roleParts.hair}:${settings.roleParts.features}:${settings.roleParts.clothing}:${settings.roleParts.accessory}`;
+  useEffect(() => {
+    let cancelled = false;
+    const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error(src));
+      image.src = src;
+    });
+    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 384;
+      canvas.height = 384;
+      const context = canvas.getContext("2d");
+      if (!context) return "";
+      for (const src of partSources(palette, parts)) {
+        const image = await loadImage(src);
+        context.drawImage(image, 0, 0, 384, 384);
+      }
+      return canvas.toDataURL("image/png");
+    };
+    Promise.all([compose(settings.userPalette, settings.userParts), compose(settings.rolePalette, settings.roleParts)])
+      .then(([user, role]) => { if (!cancelled) setAvatarData({ user, role }); })
+      .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "" }); });
+    return () => { cancelled = true; };
+  }, [userPartKey, rolePartKey]);
   useEffect(() => {
     if (pendingInteraction.current) return;
     try {
@@ -153,6 +198,15 @@ export function DualPetFloat() {
       userAppearance: settings.userAppearance, roleAppearance: settings.roleAppearance,
     }));
   }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive]);
+  useEffect(() => {
+    type NativePetBridge = { setDualPetConfigJson?: (json: string) => void };
+    const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
+    if (!avatarData.user || !avatarData.role || !bridge?.setDualPetConfigJson) return;
+    bridge.setDualPetConfigJson(JSON.stringify({
+      userAvatarData: avatarData.user,
+      roleAvatarData: avatarData.role,
+    }));
+  }, [avatarData]);
   useEffect(() => () => { timers.current.forEach(window.clearTimeout); if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current); flushInteraction(); }, [flushInteraction]);
   useEffect(() => {
     if (!pet.lastMoodAt || pet.roleMood === "neutral") return;
@@ -220,6 +274,7 @@ export function DualPetFloat() {
   const runAction = (action: Action) => {
     if (!["idle", "holding"].includes(pet.phase)) return;
     setMenu(null);
+    setSeparatedAt(0);
     const delta = ACTIONS.find(item => item.id === action)?.delta ?? 0;
     recordInteraction(action);
     if (action === "bonk" || action === "scold") {
@@ -228,9 +283,19 @@ export function DualPetFloat() {
       later(() => setPet(current => { if (current.phase !== "argument") return current; const next = { ...current, phase: "apology" as Phase, action: "makeup" as Action, showApology: true }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 2300);
       return;
     }
+    if (action === "hand") {
+      persist({ ...pet, phase: "approach", action, affection: clamp(pet.affection + delta), roleMood: "happy", lastInteractionAt: Date.now(), showApology: false });
+      later(() => setPet(current => {
+        if (current.phase !== "approach") return current;
+        const next = { ...current, phase: "holding" as Phase, action: "hand" as Action, roleMood: "shy" as Mood };
+        kvSet(STATE_KEY, JSON.stringify(next));
+        return next;
+      }), 560);
+      return;
+    }
     persist({ ...pet, phase: "approach", action, affection: clamp(pet.affection + delta), roleMood: action === "kiss" ? "shy" : "happy", lastInteractionAt: Date.now(), showApology: false });
-    later(() => setPet(current => { if (current.phase !== "approach") return current; const next = { ...current, phase: "interaction" as Phase }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 500);
-    later(() => setPet(current => { if (current.phase !== "interaction") return current; const next = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 1750);
+    later(() => setPet(current => { if (current.phase !== "approach") return current; const next = { ...current, phase: "interaction" as Phase }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 520);
+    later(() => setPet(current => { if (current.phase !== "interaction") return current; const next = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(next)); return next; }), 2380);
   };
   const setMood = (mood: Mood) => {
     setMenu(null);
@@ -290,8 +355,9 @@ export function DualPetFloat() {
       }
       if (detail.who === "native" && detail.choice === "separate") {
         recordInteraction("separate");
+        setSeparatedAt(Date.now());
         setPet(current => {
-          const next = { ...current, phase: "idle" as Phase, action: null, roleMood: "sad" as Mood, showApology: false };
+          const next = { ...current, phase: "idle" as Phase, action: null, roleMood: "sad" as Mood, userMood: "hurt" as Mood, showApology: false };
           kvSet(STATE_KEY, JSON.stringify(next));
           return next;
         });
@@ -376,6 +442,7 @@ export function DualPetFloat() {
   }, [later, recordInteraction]);
   const acceptMakeup = () => {
     recordInteraction("makeup");
+    setSeparatedAt(0);
     const next = { ...pet, phase: "interaction" as Phase, action: "makeup" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, affection: clamp(pet.affection + 3), showApology: false, lastInteractionAt: Date.now() };
     persist(next);
     later(() => setPet(current => { const done = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1700);
@@ -405,7 +472,8 @@ export function DualPetFloat() {
     if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
     if (pull >= 82) {
       recordInteraction("separate");
-      persist({ ...pet, phase: "idle", action: null, roleMood: "sad", showApology: false, lastInteractionAt: Date.now() });
+      setSeparatedAt(Date.now());
+      persist({ ...pet, phase: "idle", action: null, roleMood: "sad", userMood: "hurt", showApology: false, lastInteractionAt: Date.now() });
       setMenu(null);
     } else if (pet.phase === "resisting") {
       persist({ ...pet, phase: "holding", action: "hand" });
@@ -423,7 +491,8 @@ export function DualPetFloat() {
     if (collapsed) { setCollapsed(false); return; }
     if (movedDuringDrag.current) { movedDuringDrag.current = false; return; }
     if (longPressed.current) { longPressed.current = false; return; }
-    const touchedHead = (event.target as HTMLElement).closest(".dual-pet-face") !== null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const touchedHead = event.clientY < rect.top + rect.height * 0.68;
     setPet(current => {
       const next = who === "user"
         ? { ...current, userMood: (touchedHead ? "happy" : "neutral") as Mood }
@@ -438,23 +507,44 @@ export function DualPetFloat() {
     onPointerUp: onPetPointerUp,
     onPointerCancel: onPetPointerCancel,
   });
+  const inContact = ["approach", "interaction", "holding", "resisting"].includes(pet.phase);
+  const gap = !inContact ? 0
+    : pet.phase === "holding" || pet.phase === "resisting" ? -14
+    : pet.phase === "approach" ? 18
+    : pet.action === "kiss" ? -30
+    : pet.action === "hug" ? -33
+    : 6;
+  const roleLeft = inContact ? `calc(50% - ${PET_SPRITE + gap / 2}px)` : "10px";
+  const userLeft = inContact ? `calc(50% + ${gap / 2}px)` : "calc(100% - 106px)";
+  const separated = separatedAt > 0;
+  const showHeartLink = separated || pet.phase === "holding" || pet.phase === "resisting";
+  const heartWidth = separated ? "min(58vw, 260px)" : `${Math.max(20, 18 + pull * 1.65)}px`;
   return (
-    <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})`, "--pet-link-stretch": `${pull * 0.55}px` } as React.CSSProperties}>
+    <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${inContact && interactionTop ? "interaction-top" : "interaction-bottom"} ${showHeartLink ? "has-heart-link" : ""} ${separated ? "separated" : ""}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` } as React.CSSProperties}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
-      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
-        <PetAvatar appearance={settings.userAppearance} mood={pet.userMood} phase={pet.phase} action={pet.action ?? ""} side="user" className="dual-pet-illustration" /><span className="dual-pet-caption">{settings.userLabel}</span>
+      {showHeartLink && <div className={`dual-pet-heart-link ${separated ? "broken" : pet.phase === "resisting" ? "stretching" : "holding"}`} style={{ width: heartWidth }} aria-hidden="true">
+        <svg viewBox="0 0 100 46" preserveAspectRatio="none">
+          <defs><linearGradient id="dual-pet-heart-jelly" x1="0" x2="1"><stop offset="0" stopColor="#f3aec8" stopOpacity=".4" /><stop offset=".5" stopColor="#ec7fa8" /><stop offset="1" stopColor="#f3aec8" stopOpacity=".4" /></linearGradient></defs>
+          <path d="M1 24 C20 8 35 40 50 24 C65 8 80 40 99 24" fill="none" stroke="url(#dual-pet-heart-jelly)" strokeWidth="4.5" strokeLinecap="round" />
+          <path d="M2 22 C20 12 35 36 50 22 C65 10 80 36 98 22" fill="none" stroke="#fff" strokeOpacity=".45" strokeWidth="1.2" strokeLinecap="round" />
+        </svg>
+        <span className="dual-pet-heart-link-heart">♥</span>
+      </div>}
+      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: userLeft, right: "auto", translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
+        <div className="dual-pet-layers">{partSources(settings.userPalette, settings.userParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
-        <PetAvatar appearance={settings.roleAppearance} mood={pet.roleMood} phase={pet.phase} action={pet.action ?? ""} side="role" className="dual-pet-illustration" /><span className="dual-pet-caption">{settings.roleLabel}</span>
+      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: roleLeft, right: "auto", translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
+        <div className="dual-pet-layers">{partSources(settings.rolePalette, settings.roleParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}</div></>}
       {menu === "user" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel user-wheel" onPointerDown={event => event.stopPropagation()}>{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={16}/><span>{moodText[mood]}</span></button>)}</div></>}
-      {pet.phase === "argument" && <div className="dual-pet-action-label">哼！才不理你</div>}
-      {pet.phase === "apology" && <div className="dual-pet-action-label">滑跪求和中…</div>}
-      {pet.phase === "interaction" && <div className="dual-pet-action-label">{pet.action === "kiss" ? "啵啵！" : pet.action === "hug" ? "抱紧紧" : pet.action === "pat" ? "摸摸头" : pet.action === "makeup" ? "疯狂求和…" : "互动中"}</div>}
-      {pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{pull > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
-      {pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{pull >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
+      {separated && <div className="dual-pet-action-label sad">不要分开嘛…</div>}
+      {!separated && pet.phase === "argument" && <div className="dual-pet-action-label">哼！才不理你</div>}
+      {!separated && pet.phase === "apology" && <div className="dual-pet-action-label">滑跪求和中…</div>}
+      {!separated && pet.phase === "interaction" && <div className="dual-pet-action-label">{pet.action === "kiss" ? "啵啵！" : pet.action === "hug" ? "抱紧紧" : pet.action === "pat" ? "摸摸头" : pet.action === "makeup" ? "疯狂求和…" : "互动中"}</div>}
+      {!separated && pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{pull > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
+      {!separated && pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{pull >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
       <button className="dual-pet-collapse" onClick={() => setCollapsed(value => !value)}>{collapsed ? "展开" : "收纳"}</button>
       <span className="dual-pet-sparkle"><Sparkles size={12}/></span>
     </div>
