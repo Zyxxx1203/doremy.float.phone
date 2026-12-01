@@ -394,7 +394,7 @@ export function DualPetFloat() {
   const onPetPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (!dragging || !dragStart.current) return;
     const delta = event.clientX - dragStart.current.x;
-    const distance = dragging === "user" ? Math.max(0, -delta) : Math.max(0, delta);
+    const distance = dragging === "user" ? Math.max(0, delta) : Math.max(0, -delta);
     if (Math.abs(delta) > 8) movedDuringDrag.current = true;
     setPull(Math.min(100, distance));
     if (distance > 8 && pet.phase === "holding") {
@@ -439,13 +439,13 @@ export function DualPetFloat() {
     onPointerCancel: onPetPointerCancel,
   });
   return (
-    <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` }}>
+    <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${["approach", "interaction", "holding", "resisting"].includes(pet.phase) && interactionTop ? "interaction-top" : "interaction-bottom"}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})`, "--pet-link-stretch": `${pull * 0.55}px` } as React.CSSProperties}>
       {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
-      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "user" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
+      <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
         <PetAvatar appearance={settings.userAppearance} mood={pet.userMood} phase={pet.phase} action={pet.action ?? ""} side="user" className="dual-pet-illustration" /><span className="dual-pet-caption">{settings.userLabel}</span>
       </button>
-      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "role" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
+      <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <PetAvatar appearance={settings.roleAppearance} mood={pet.roleMood} phase={pet.phase} action={pet.action ?? ""} side="role" className="dual-pet-illustration" /><span className="dual-pet-caption">{settings.roleLabel}</span>
       </button>
       {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}</div></>}
