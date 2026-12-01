@@ -257,3 +257,9 @@
 @keyframes pet-user-hold-sway{0%,100%{transform:translateX(-50%) rotate(-2deg) translateY(-1px)}50%{transform:translateX(-50%) rotate(2deg) translateY(0)}}
 @keyframes pet-role-resist-pull{from{transform:translateX(-50%) rotate(7deg) translateX(0)}to{transform:translateX(-50%) rotate(12deg) translateX(3px)}}
 @keyframes pet-user-resist-pull{from{transform:translateX(-50%) rotate(-7deg) translateX(0)}to{transform:translateX(-50%) rotate(-12deg) translateX(-3px)}}
+
+/* The hand-link grows toward the other hand while either character is pulled away. */
+.dual-pet-person.role.holding:after,.dual-pet-person.role.resisting:after{
+  right:calc(-22px - var(--pet-link-stretch,0px));
+  width:calc(28px + var(--pet-link-stretch,0px));
+}
