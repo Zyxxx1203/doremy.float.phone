@@ -177,12 +177,13 @@ export function DualPetFloat() {
         if (Math.random() <= 0.42) {
           const action: Action = pet.userMood === "sad" || pet.userMood === "hurt" ? "hug" : Math.random() < 0.25 ? "kiss" : "hug";
           recordInteraction(action);
-          if (pet.phase === "idle" && !pet.showApology && Date.now() - pet.lastInteractionAt >= 45000) {
-            const next = { ...pet, phase: "interaction" as Phase, action, roleMood: pet.userMood === "sad" ? "happy" as Mood : pet.roleMood, affection: clamp(pet.affection + 1), lastInteractionAt: Date.now() };
-            setPet(next);
+          setPet(current => {
+            if (current.phase !== "idle" || current.showApology || Date.now() - current.lastInteractionAt < 45000) return current;
+            const next = { ...current, phase: "interaction" as Phase, action, roleMood: current.userMood === "sad" ? "happy" as Mood : current.roleMood, affection: clamp(current.affection + 1), lastInteractionAt: Date.now() };
             kvSet(STATE_KEY, JSON.stringify(next));
             window.setTimeout(() => setPet(now => { if (now.phase !== "interaction") return now; const done = { ...now, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1600);
-          }
+            return next;
+          });
         }
         schedule();
       }, ranges[settings.interactionFrequency]);
