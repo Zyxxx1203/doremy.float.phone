@@ -190,8 +190,8 @@
 .dual-pet-person.interaction.hug:after{content:"♥";font-size:13px;top:0}
 .dual-pet-person.interaction.kiss.role:after,.dual-pet-person.interaction.hug.role:after{right:-3px}
 .dual-pet-person.interaction.kiss.user:after,.dual-pet-person.interaction.hug.user:after{left:-3px;right:auto;animation-delay:240ms}
-@keyframes pet-role-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(7px) rotate(-5deg) scale(1.04)}100%{transform:translateX(10px) rotate(-8deg) scale(1.04)}}
-@keyframes pet-user-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(-7px) rotate(5deg) scale(1.04)}100%{transform:translateX(-10px) rotate(8deg) scale(1.04)}}
+@keyframes pet-role-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(12px) rotate(-5deg) scale(1.04)}100%{transform:translateX(16px) rotate(-8deg) scale(1.04)}}
+@keyframes pet-user-kiss-contact{0%{transform:translateX(0) rotate(0) scale(1)}55%{transform:translateX(-12px) rotate(5deg) scale(1.04)}100%{transform:translateX(-16px) rotate(8deg) scale(1.04)}}
 @keyframes pet-role-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(8px) scale(1.08,.96)}}
 @keyframes pet-user-hug-contact{from{transform:translateX(0) scale(1)}to{transform:translateX(-8px) scale(1.08,.96)}}
 @keyframes pet-role-pat-receive{0%,100%{transform:rotate(0) translateY(0)}50%{transform:rotate(7deg) translateY(2px)}}
@@ -232,3 +232,15 @@
 @keyframes pet-arm-hold{0%,100%{rotate:-2deg}50%{rotate:3deg}}
 @keyframes pet-arm-tug{from{rotate:0deg}to{rotate:-9deg;translate:2px 0}}
 @media(prefers-reduced-motion:reduce){.pet-avatar-inward-arm{animation:none!important}}
+
+/* Contact points: the inward hands meet when the paired avatars are side by side. */
+.dual-pet-person.holding .pet-avatar-inward-arm,.dual-pet-person.resisting .pet-avatar-inward-arm{animation:pet-arm-hold 2.2s ease-in-out infinite}
+.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:none}
+.dual-pet-person.bonk.role{animation:none!important;transform:none!important;filter:none}
+.dual-pet-person.interaction.bonk.role .pet-avatar-head,.dual-pet-person.argument.bonk.role .pet-avatar-head{transform-box:fill-box;transform-origin:50% 70%;animation:pet-role-bonk-duck 390ms ease-in-out 2}
+.dual-pet-person.interaction.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.argument.bonk.role .pet-avatar-bonk-guard{animation:pet-role-cover-head 390ms ease-in-out 2;transform-box:fill-box;transform-origin:50% 100%}
+.dual-pet-person.interaction.kiss.role .dual-pet-illustration{animation-name:pet-role-kiss-contact}
+.dual-pet-person.interaction.kiss.user .dual-pet-illustration{animation-name:pet-user-kiss-contact}
+@keyframes pet-role-bonk-duck{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(5px) rotate(7deg)}70%{transform:translateY(3px) rotate(4deg)}}
+@keyframes pet-role-cover-head{0%,100%{opacity:.7;translate:0 2px}35%{opacity:1;translate:0 -1px}70%{opacity:1;translate:0 1px}}
+
