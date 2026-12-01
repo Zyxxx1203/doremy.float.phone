@@ -14,6 +14,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.Base64
@@ -475,7 +476,7 @@ class DualPetOverlayService : Service() {
 /** Small animated Q-style native avatar; unlike the former emoji TextView it has a
  * soft shaded body, face, limbs, blink/bob motion and reacts to touch/drag transforms. */
 private class PetAvatarView(
-    context: Context, private val who: String, private var mood: String, private val label: String, avatarData: String, opacity: Float,
+    context: Context, private val who: String, private var mood: String, private val label: String, avatarData: String, private val opacity: Float,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val avatar: Bitmap? = runCatching {
@@ -499,7 +500,8 @@ private class PetAvatarView(
         if (avatar != null) {
             val dst = RectF(w*.08f, h*.02f + bob, w*.92f, h*.84f + bob)
             val save = canvas.save()
-            canvas.clipRoundRect(dst, 22f*density, 22f*density)
+            val clip = Path().apply { addRoundRect(dst, 22f*density, 22f*density, Path.Direction.CW) }
+            canvas.clipPath(clip)
             p.alpha = (opacity * 255).roundToInt()
             canvas.drawBitmap(avatar, null, dst, p)
             canvas.restoreToCount(save)
