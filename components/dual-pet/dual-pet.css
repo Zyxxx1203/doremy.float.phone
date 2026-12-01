@@ -12,10 +12,20 @@
 .dual-pet-person.argument.role,.dual-pet-person.apology.role{right:12px;transform:rotate(9deg);filter:grayscale(.25)}
 .dual-pet-person.holding:after,.dual-pet-person.resisting:after{content:"";position:absolute;right:-22px;top:34px;width:28px;border-top:3px solid #e59ab6;border-radius:50%;box-shadow:0 0 8px #e59ab688}
 .dual-pet-person.resisting{transition:none}
-.dual-pet-wheel{position:absolute;bottom:105px;display:flex;gap:6px;padding:8px;background:rgba(255,255,255,.96);border:1px solid #ddd5e6;border-radius:22px;box-shadow:0 8px 28px #0002;pointer-events:auto;max-width:min(300px,94vw);flex-wrap:wrap}
-.dual-pet-root.interaction-top .dual-pet-wheel{top:125px;bottom:auto}
-.dual-pet-wheel button{width:47px;height:49px;border:0;background:#f7f2fa;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:#51445f}
-.role-wheel{right:8px}.user-wheel{left:8px}
+.dual-pet-menu-backdrop{position:fixed;inset:-100vh -100vw;width:300vw;height:300vh;border:0;background:transparent;pointer-events:auto;z-index:1}
+.dual-pet-wheel{position:absolute;bottom:96px;width:190px;height:126px;padding:0;background:transparent;border:0;box-shadow:none;pointer-events:auto;z-index:2}
+.dual-pet-root.interaction-top .dual-pet-wheel{top:126px;bottom:auto}
+.dual-pet-wheel button{position:absolute;width:48px;height:48px;border:1px solid #e8dce9;background:rgba(255,255,255,.97);border-radius:17px;box-shadow:0 5px 16px #0002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:#51445f;padding:2px;animation:dual-pet-wheel-pop .18s ease-out both}
+.dual-pet-wheel button:active{transform:scale(.92)}
+.role-wheel{right:0}
+.user-wheel{left:0}
+.role-wheel button:nth-child(1),.user-wheel button:nth-child(1){left:0;top:61px}
+.role-wheel button:nth-child(2),.user-wheel button:nth-child(2){left:31px;top:27px}
+.role-wheel button:nth-child(3),.user-wheel button:nth-child(3){left:71px;top:7px}
+.role-wheel button:nth-child(4),.user-wheel button:nth-child(4){left:111px;top:27px}
+.role-wheel button:nth-child(5),.user-wheel button:nth-child(5){left:142px;top:61px}
+.user-wheel button:nth-child(6){left:71px;top:68px}
+@keyframes dual-pet-wheel-pop{from{opacity:0;scale:.65;translate:0 8px}to{opacity:1;scale:1;translate:0 0}}
 .dual-pet-affection{position:absolute;left:50%;top:0;transform:translateX(-50%);display:flex;align-items:center;gap:5px;background:#fff9;border-radius:20px;padding:4px 9px;font-size:11px;color:#cf6689;white-space:nowrap}
 .dual-pet-affection span{color:#8c788d;margin-left:3px}
 .dual-pet-action-label{position:absolute;left:50%;bottom:99px;transform:translateX(-50%);background:#fff;border-radius:18px;padding:6px 12px;font-size:12px;box-shadow:0 4px 16px #0002;white-space:nowrap}
