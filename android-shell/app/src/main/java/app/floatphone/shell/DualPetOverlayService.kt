@@ -572,23 +572,54 @@ private class PetAvatarView(
         val pants = color("bottomColor", 0xFF596783.toInt())
         val eyes = color("eyeColor", 0xFF493B38.toInt())
         val shoes = color("shoeColor", 0xFFF5EEE5.toInt())
+        val bodyStyle = appearance.optString("body", "soft")
+        val bottomStyle = appearance.optString("bottom", "pants")
+        val shoeStyle = appearance.optString("shoes", "sneakers")
+        val topStyle = appearance.optString("top", "hoodie")
         val hairStyle = appearance.optString("hair", "short")
         val accessory = appearance.optString("accessory", "none")
         val eyeStyle = appearance.optString("eye", "round")
         val bodySave = canvas.save()
         // Small body occupies only the lower quarter of the square avatar.
         paint.reset(); paint.isAntiAlias = true; paint.color = outfit
-        canvas.drawRoundRect(RectF(w * .39f, h * .69f, w * .61f, h * .91f), w * .10f, w * .10f, paint)
-        if (appearance.optString("top") in setOf("hoodie","jacket","sports","cardigan")) {
+        val torsoLeft = if (bodyStyle == "slim") .42f else if (bodyStyle == "round") .36f else .39f
+        val torsoRight = if (bodyStyle == "slim") .58f else if (bodyStyle == "round") .64f else .61f
+        canvas.drawRoundRect(RectF(w * torsoLeft, h * .69f, w * torsoRight, h * .91f), w * if (bodyStyle == "round") .13f else .10f, w * .10f, paint)
+        if (topStyle in setOf("hoodie","jacket","sports","cardigan")) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.4f * density; paint.color = 0x99FFFFFF.toInt()
             canvas.drawArc(RectF(w * .42f, h * .67f, w * .58f, h * .78f), 180f, 180f, false, paint)
         }
-        paint.reset(); paint.isAntiAlias = true; paint.color = pants
-        canvas.drawRoundRect(RectF(w * .40f, h * .86f, w * .49f, h * .95f), w * .035f, w * .035f, paint)
-        canvas.drawRoundRect(RectF(w * .51f, h * .86f, w * .60f, h * .95f), w * .035f, w * .035f, paint)
+        if (topStyle == "suit" || topStyle == "shirt" || topStyle == "uniform" || topStyle == "vest") {
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.1f * density; paint.color = 0xCCFFFFFF.toInt()
+            canvas.drawLine(w * .46f, h * .70f, w * .50f, h * .77f, paint)
+            canvas.drawLine(w * .54f, h * .70f, w * .50f, h * .77f, paint)
+            canvas.drawLine(w * .50f, h * .77f, w * .50f, h * .89f, paint)
+            paint.style = Paint.Style.FILL
+        }
+        if (bottomStyle == "skirt" || topStyle == "dress") {
+            paint.color = if (topStyle == "dress") outfit else pants
+            val skirt = Path().apply {
+                moveTo(w * .39f, h * .84f); quadTo(w * .50f, h * .88f, w * .61f, h * .84f)
+                lineTo(w * .69f, h * .95f); quadTo(w * .50f, h * .98f, w * .31f, h * .95f); close()
+            }
+            canvas.drawPath(skirt, paint)
+        } else {
+            paint.color = pants
+            val legTop = if (bottomStyle == "shorts") .86f else .86f
+            val legBottom = if (bottomStyle == "shorts") .91f else .95f
+            canvas.drawRoundRect(RectF(w * .40f, h * legTop, w * .49f, h * legBottom), w * .035f, w * .035f, paint)
+            canvas.drawRoundRect(RectF(w * .51f, h * legTop, w * .60f, h * legBottom), w * .035f, w * .035f, paint)
+        }
         paint.color = shoes
-        canvas.drawRoundRect(RectF(w * .37f, h * .93f, w * .49f, h * .975f), w * .025f, w * .025f, paint)
-        canvas.drawRoundRect(RectF(w * .51f, h * .93f, w * .63f, h * .975f), w * .025f, w * .025f, paint)
+        val shoeTop = if (shoeStyle == "boots") .89f else .93f
+        canvas.drawRoundRect(RectF(w * .37f, h * shoeTop, w * .49f, h * .975f), w * .025f, w * .025f, paint)
+        canvas.drawRoundRect(RectF(w * .51f, h * shoeTop, w * .63f, h * .975f), w * .025f, w * .025f, paint)
+        if (shoeStyle == "maryjane" || shoeStyle == "loafers") {
+            paint.color = 0x8849352F.toInt(); paint.strokeWidth = 1f * density; paint.style = Paint.Style.STROKE
+            canvas.drawLine(w * .40f, h * .94f, w * .46f, h * .94f, paint)
+            canvas.drawLine(w * .54f, h * .94f, w * .60f, h * .94f, paint)
+            paint.style = Paint.Style.FILL
+        }
         paint.color = skin
         paint.strokeWidth = 4.5f * density; paint.strokeCap = Paint.Cap.ROUND; paint.style = Paint.Style.STROKE
         canvas.drawLine(w * .40f, h * .74f, w * (.33f - .04f * armLift), h * (.83f - .10f * armLift), paint)
