@@ -2256,10 +2256,14 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun getDualPetConfigJson(): String = if (isTrustedShellPage()) DualPetOverlayService.getConfigJson(this@MainActivity) else "{}"
 
-        /** Native pet actions are queued on disk while WebView is paused; drain once it resumes. */
+        /** Read durable native pet events; they are removed only after JS dispatch succeeds. */
         @JavascriptInterface
-        fun consumeDualPetEvents(): String =
-            if (isTrustedShellPage()) DualPetOverlayService.consumePendingEvents(this@MainActivity) else "[]"
+        fun getPendingDualPetEvents(): String =
+            if (isTrustedShellPage()) DualPetOverlayService.getPendingEvents(this@MainActivity) else "[]"
+
+        @JavascriptInterface
+        fun acknowledgeDualPetEvents(idsJson: String): Boolean =
+            isTrustedShellPage() && DualPetOverlayService.acknowledgePendingEvents(this@MainActivity, idsJson)
 
 
         // ── 本地音乐：MediaStore 搜索 + 内置播放器播放（角色工具用） ──
