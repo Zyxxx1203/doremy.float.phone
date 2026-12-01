@@ -187,6 +187,7 @@ class DualPetOverlayService : Service() {
         userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
+        if (phase == "apology") startKneelAnimation()
     }
     private fun createParams(width: Int, height: Int, x: Int, y: Int) = WindowManager.LayoutParams(
         width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -283,6 +284,15 @@ class DualPetOverlayService : Service() {
         }
     }
 
+    private fun startKneelAnimation() {
+        val role = roleView ?: return
+        role.animate().translationY(dp(12f).toFloat()).scaleY(.82f).setDuration(420L).withEndAction {
+            role.animate().translationY(0f).scaleY(1f).setDuration(420L).withEndAction {
+                if (readConfig().optString("phase") == "apology" && roleView === role) startKneelAnimation()
+            }.start()
+        }.start()
+    }
+
     private fun animateWindowTo(view: View, params: WindowManager.LayoutParams, targetX: Int, targetY: Int) {
         val fromX = params.x; val fromY = params.y
         ValueAnimator.ofFloat(0f, 1f).apply {
@@ -361,8 +371,7 @@ class DualPetOverlayService : Service() {
         val inwardRight = who == "role"
         val screen = resources.displayMetrics
         val petCenterX = lpPet.x + lpPet.width / 2
-        val x = if (inwardRight) (petCenterX - dp(8f)).coerceIn(0, screen.widthPixels - width)
-            else (petCenterX - width + dp(8f)).coerceIn(0, screen.widthPixels - width)
+        val x = (petCenterX - width / 2).coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
         val y = (lpPet.y + lpPet.height / 2 - height / 2).coerceIn(0, screen.heightPixels - height)
         actions.forEachIndexed { index, item ->
             val button = TextView(this).apply {
