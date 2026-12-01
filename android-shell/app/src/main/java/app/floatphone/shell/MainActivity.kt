@@ -2253,6 +2253,9 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun isDualPetOverlayRunning(): Boolean = isTrustedShellPage() && DualPetOverlayService.isRunning()
 
+        @JavascriptInterface
+        fun getDualPetConfigJson(): String = if (isTrustedShellPage()) DualPetOverlayService.getConfigJson(this@MainActivity) else "{}"
+
 
         // ── 本地音乐：MediaStore 搜索 + 内置播放器播放（角色工具用） ──
 
