@@ -49,6 +49,7 @@ export function DualPetFloat() {
   const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
   const [roleAvatarUrl, setRoleAvatarUrl] = useState<string | null>(null);
+  const [userAvatarData, setUserAvatarData] = useState<string>("");
   const [roleAvatarData, setRoleAvatarData] = useState<string>("");
   const nativeEventIds = useRef(new Set<string>());
   const [pet, setPet] = useState<PetState>(readState);
@@ -123,9 +124,9 @@ export function DualPetFloat() {
         const value = session as unknown as { characterId?: string; character?: { id?: string } } | null;
         return String(value?.characterId ?? value?.character?.id ?? "");
       })(),
-      roleAvatarData,
+      userAvatarData, roleAvatarData,
     }));
-  }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive, roleAvatarData]);
+  }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive, userAvatarData, roleAvatarData]);
   useEffect(() => {
     let cancelled = false;
     let userUrl: string | null = null;
@@ -133,7 +134,8 @@ export function DualPetFloat() {
     void Promise.all([settings.userAvatarRef ? loadMediaObjectUrl(settings.userAvatarRef) : null, settings.roleAvatarRef ? loadMediaObjectUrl(settings.roleAvatarRef) : null]).then(([user, role]) => {
       if (cancelled) { if (user) URL.revokeObjectURL(user); if (role) URL.revokeObjectURL(role); return; }
       userUrl = user; roleUrl = role; setUserAvatarUrl(user); setRoleAvatarUrl(role);
-      if (role) {
+      const compressAvatar = (url: string | null, setter: (value: string) => void) => {
+        if (!url) { setter(""); return; }
         const image = new Image();
         image.onload = () => {
           if (cancelled) return;
@@ -144,10 +146,12 @@ export function DualPetFloat() {
           const ratio = Math.min(160 / image.width, 160 / image.height);
           const width = image.width * ratio; const height = image.height * ratio;
           context.drawImage(image, (160 - width) / 2, (160 - height) / 2, width, height);
-          try { setRoleAvatarData(canvas.toDataURL("image/webp", 0.68)); } catch { setRoleAvatarData(""); }
+          try { setter(canvas.toDataURL("image/webp", 0.68)); } catch { setter(""); }
         };
-        image.src = role;
-      } else setRoleAvatarData("");
+        image.src = url;
+      };
+      compressAvatar(user, setUserAvatarData);
+      compressAvatar(role, setRoleAvatarData);
     });
     return () => { cancelled = true; if (userUrl) URL.revokeObjectURL(userUrl); if (roleUrl) URL.revokeObjectURL(roleUrl); };
   }, [settings.userAvatarRef, settings.roleAvatarRef]);
@@ -247,7 +251,6 @@ export function DualPetFloat() {
           const events = JSON.parse(pending) as Array<{ id?: string; who?: string; choice?: string }>;
           for (const item of events) {
             if (!item?.choice || (item.id && nativeEventIds.current.has(item.id))) continue;
-            if (item.id) nativeEventIds.current.add(item.id);
             window.dispatchEvent(new CustomEvent("floatphone-dual-pet-native-choice", { detail: item }));
           }
         }
