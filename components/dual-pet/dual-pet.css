@@ -235,10 +235,10 @@
 
 /* Contact points: the inward hands meet when the paired avatars are side by side. */
 .dual-pet-person.holding .pet-avatar-inward-arm,.dual-pet-person.resisting .pet-avatar-inward-arm{animation:pet-arm-hold 2.2s ease-in-out infinite}
-.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:none}
+.dual-pet-person.approach.bonk.role .dual-pet-illustration,.dual-pet-person.interaction.bonk.role .dual-pet-illustration,.dual-pet-person.argument.bonk.role .dual-pet-illustration{animation:none}
 .dual-pet-person.bonk.role{animation:none!important;transform:none!important;filter:none}
-.dual-pet-person.interaction.bonk.role .pet-avatar-head,.dual-pet-person.argument.bonk.role .pet-avatar-head{transform-box:fill-box;transform-origin:50% 70%;animation:pet-role-bonk-duck 390ms ease-in-out 2}
-.dual-pet-person.interaction.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.argument.bonk.role .pet-avatar-bonk-guard{animation:pet-role-cover-head 390ms ease-in-out 2;transform-box:fill-box;transform-origin:50% 100%}
+.dual-pet-person.approach.bonk.role .pet-avatar-head,.dual-pet-person.interaction.bonk.role .pet-avatar-head,.dual-pet-person.argument.bonk.role .pet-avatar-head{transform-box:fill-box;transform-origin:50% 70%;animation:pet-role-bonk-duck 390ms ease-in-out 2}
+.dual-pet-person.approach.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.interaction.bonk.role .pet-avatar-bonk-guard,.dual-pet-person.argument.bonk.role .pet-avatar-bonk-guard{animation:pet-role-cover-head 390ms ease-in-out 2;transform-box:fill-box;transform-origin:50% 100%}
 .dual-pet-person.interaction.kiss.role .dual-pet-illustration{animation-name:pet-role-kiss-contact}
 .dual-pet-person.interaction.kiss.user .dual-pet-illustration{animation-name:pet-user-kiss-contact}
 @keyframes pet-role-bonk-duck{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(5px) rotate(7deg)}70%{transform:translateY(3px) rotate(4deg)}}
