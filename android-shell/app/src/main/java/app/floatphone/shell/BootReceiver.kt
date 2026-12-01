@@ -16,6 +16,8 @@ class BootReceiver : BroadcastReceiver() {
             // Keep the existing push behavior unchanged for compatibility.
             runCatching { NativeRealityBridge.capture(context, "设备启动", "手机已重新启动") }
             runCatching { PushService.start(context) }
+            // 桌宠由用户显式开启；重启后尽力恢复原生悬浮服务（系统仍可能限制开机自启）。
+            runCatching { DualPetOverlayService.restoreIfEnabled(context) }
             // 锁机会话恢复（elapsed 基准重锚；改系统时间无法绕过剩余计算）
             runCatching { FocusLockService.restore(context) }
             // 长时段定时锁机：重启后补排/补启动
