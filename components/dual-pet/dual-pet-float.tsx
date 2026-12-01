@@ -242,18 +242,30 @@ export function DualPetFloat() {
     }, 400);
   };
   useEffect(() => {
-    type NativePetBridge = { getDualPetConfigJson?: () => string; consumeDualPetEvents?: () => string };
+    type NativePetEvent = { id?: string; who?: string; choice?: string };
+    type NativePetBridge = {
+      getDualPetConfigJson?: () => string;
+      getPendingDualPetEvents?: () => string;
+      acknowledgeDualPetEvents?: (idsJson: string) => boolean;
+    };
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
     if (!bridge?.getDualPetConfigJson) return;
     const sync = () => {
       try {
-        const pending = bridge.consumeDualPetEvents?.();
+        const pending = bridge.getPendingDualPetEvents?.();
         if (pending) {
-          const events = JSON.parse(pending) as Array<{ id?: string; who?: string; choice?: string }>;
+          const events = JSON.parse(pending) as NativePetEvent[];
+          const acknowledged: string[] = [];
           for (const item of events) {
-            if (!item?.choice || (item.id && nativeEventIds.current.has(item.id))) continue;
-            window.dispatchEvent(new CustomEvent("floatphone-dual-pet-native-choice", { detail: item }));
+            if (!item?.choice) continue;
+            // Dispatch is synchronous: the listener records the interaction before
+            // returning. Keep the native copy until this dispatch pass completes.
+            if (!item.id || !nativeEventIds.current.has(item.id)) {
+              window.dispatchEvent(new CustomEvent("floatphone-dual-pet-native-choice", { detail: item }));
+            }
+            if (item.id) acknowledged.push(item.id);
           }
+          if (acknowledged.length) bridge.acknowledgeDualPetEvents?.(JSON.stringify(acknowledged));
         }
         const raw = bridge.getDualPetConfigJson?.();
         if (!raw) return;
