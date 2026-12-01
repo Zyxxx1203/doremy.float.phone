@@ -1870,6 +1870,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             runCatching { CallOverlayService.onHostForeground() }
             runCatching { CheckInService.onHostForeground(this) }
             runCatching { BackgroundEnhancementManager.onHostForeground(this) }
+            runCatching { DualPetOverlayService.restoreIfEnabled(this) }
         }
     }
 
@@ -2226,6 +2227,44 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
     inner class ShellBridge {
         @JavascriptInterface
         fun getVersion(): String = VERSION
+
+        /** 用户开启桌宠后，用原生前台服务托管系统级悬浮窗；不随 Activity/WebView 生命周期隐藏。 */
+        @JavascriptInterface
+        fun setDualPetEnabled(enabled: Boolean): Boolean {
+            if (!isTrustedShellPage()) return false
+            DualPetOverlayService.setDesiredEnabled(this@MainActivity, enabled)
+            if (!enabled) return true
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                runOnUiThread {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    }
+                }
+                return false
+            }
+            return DualPetOverlayService.start(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun setDualPetConfigJson(json: String) {
+            if (isTrustedShellPage()) runCatching { DualPetOverlayService.updateConfig(this@MainActivity, json) }
+        }
+
+        @JavascriptInterface
+        fun isDualPetOverlayRunning(): Boolean = isTrustedShellPage() && DualPetOverlayService.isRunning()
+
+        @JavascriptInterface
+        fun getDualPetConfigJson(): String = if (isTrustedShellPage()) DualPetOverlayService.getConfigJson(this@MainActivity) else "{}"
+
+        /** Read durable native pet events; they are removed only after JS dispatch succeeds. */
+        @JavascriptInterface
+        fun getPendingDualPetEvents(): String =
+            if (isTrustedShellPage()) DualPetOverlayService.getPendingEvents(this@MainActivity) else "[]"
+
+        @JavascriptInterface
+        fun acknowledgeDualPetEvents(idsJson: String): Boolean =
+            isTrustedShellPage() && DualPetOverlayService.acknowledgePendingEvents(this@MainActivity, idsJson)
+
 
         // ── 本地音乐：MediaStore 搜索 + 内置播放器播放（角色工具用） ──
 

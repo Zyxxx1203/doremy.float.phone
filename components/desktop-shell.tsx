@@ -18,6 +18,7 @@ import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
 import { QuestionnaireApp } from "@/components/questionnaire/questionnaire-app";
+import { ensurePrivateQuestionnaireAppInstalled, PRIVATE_QUESTIONNAIRE_APP_ID } from "@/lib/private-questionnaire-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
@@ -48,6 +49,7 @@ import ReadingApp from "@/components/reading/reading-app";
 import MapApp from "@/components/map/map-app";
 import { DwellingApp } from "@/components/dwelling/dwelling-app";
 import { MascotFloat } from "@/components/mascot/mascot-float";
+import { DualPetFloat } from "@/components/dual-pet/dual-pet-float";
 import { PerceptionBootstrap } from "@/components/perception/perception-bootstrap";
 import { MascotPreviewHost } from "@/components/mascot/mascot-preview-host";
 import { useMusicControlsOptional } from "@/lib/music-context";
@@ -575,25 +577,29 @@ function migrateMemoArchiveIcon(layout: DesktopLayout, widgets: WidgetInstance[]
   return next;
 }
 
-const QUESTIONNAIRE_ICON_MIGRATION_KEY = "ai_phone_questionnaire_icon_v1";
-/** 老用户桌面上补一次「问卷」图标；只在首次迁移时执行，不复活用户删掉的图标。 */
+const QUESTIONNAIRE_ICON_MIGRATION_KEY = "ai_phone_questionnaire_private_app_v1";
+/** 问卷迁出桌面内置应用后，清理旧桌面入口；不再自动补回。 */
 function migrateQuestionnaireIcon(layout: DesktopLayout, widgets: WidgetInstance[], dock: DesktopIconId[], folders: DesktopFolderMap): DesktopLayout {
   if (kvGet(QUESTIONNAIRE_ICON_MIGRATION_KEY) === "1") return layout;
-  const folderMembers = new Set(Object.values(folders).flatMap(folder => folder.icons));
-  const already = getDesktopPageKeysForState(layout, widgets).some(pageKey => (layout[pageKey] ?? []).some(icon => icon.id === "questionnaire"));
-  if (already || dock.includes("questionnaire") || folderMembers.has("questionnaire")) {
-    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
-    return layout;
-  }
   const next = cloneDesktopLayout(layout, widgets);
-  ensureDesktopPage(next, "page3");
-  const widgetOcc = buildWidgetOccupancy(widgets.filter(widget => widget.page === 3));
-  const usedCells = new Set((next.page3 ?? []).map(icon => `${icon.row},${icon.col}`));
-  const free = findNearestFreeCell(3, 1, widgetOcc, usedCells);
-  if (free) {
-    next.page3.push({ id: "questionnaire", ...free });
-    kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
+  for (const pageKey of getDesktopPageKeysForState(next, widgets)) {
+    next[pageKey] = (next[pageKey] ?? []).filter(icon => icon.id !== "questionnaire");
   }
+  const cleanDock = dock.filter(icon => icon !== "questionnaire");
+  if (cleanDock.length !== dock.length) {
+    dock.splice(0, dock.length, ...cleanDock);
+    writeDockLayout(dock);
+  }
+  let foldersChanged = false;
+  for (const folder of Object.values(folders)) {
+    const cleanIcons = folder.icons.filter(icon => icon !== "questionnaire");
+    if (cleanIcons.length !== folder.icons.length) {
+      folder.icons = cleanIcons;
+      foldersChanged = true;
+    }
+  }
+  if (foldersChanged) writeDesktopFolders(folders);
+  kvSet(QUESTIONNAIRE_ICON_MIGRATION_KEY, "1");
   return next;
 }
 
@@ -1882,6 +1888,22 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
     };
     window.addEventListener(CUSTOM_APPS_UPDATED_EVENT, refreshCustomApps);
     return () => window.removeEventListener(CUSTOM_APPS_UPDATED_EVENT, refreshCustomApps);
+  }, []);
+
+  // 问卷作为本机私有 CustomAPP 安装：不进入应用市场，也不再使用内置桌面图标。
+  useEffect(() => {
+    let cancelled = false;
+    void hydrateKvDb().then(async () => {
+      try {
+        await ensurePrivateQuestionnaireAppInstalled();
+        if (!cancelled) {
+          window.dispatchEvent(new CustomEvent(CUSTOM_APP_PLACE_DESKTOP_EVENT, { detail: { appId: PRIVATE_QUESTIONNAIRE_APP_ID } }));
+        }
+      } catch (error) {
+        console.warn("[PrivateQuestionnaire] install failed", error);
+      }
+    });
+    return () => { cancelled = true; };
   }, []);
 
   // 其他模块（如工坊 agent 装应用）请求把已安装应用的图标摆上桌面
@@ -4629,6 +4651,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
   }, []);
 
   function renderAppBody() {
+    const activeCustomAppId = activeApp ? customAppIdFromIconId(activeApp) : null;
+    if (activeCustomAppId === PRIVATE_QUESTIONNAIRE_APP_ID) {
+      return <QuestionnaireApp onClose={() => setActiveApp(null)} />;
+    }
     if (!activeApp || !activeIcon) {
       return null;
     }
@@ -5655,6 +5681,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
               <DebugPromptPanel />
               <QuickActionFloat />
               <MascotFloat />
+              <DualPetFloat />
               {/* 预览弹窗宿主：独立于桌宠的展开/收起状态，否则桌宠收成小球时弹不出来 */}
               <MascotPreviewHost />
 
