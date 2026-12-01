@@ -68,7 +68,7 @@ export function DualPetFloat() {
     window.clearTimeout(pending.timer);
     pendingInteraction.current = null;
     const session = findChatSessionById(pending.sessionId);
-    if (!sessionId || !session || session.isGroup) return;
+    if (!session || session.isGroup) return;
     const labels: Record<Action, string> = { kiss: "亲亲", hug: "抱抱", pat: "摸头", bonk: "爆锤", scold: "谴责", makeup: "求和", hand: "牵手", separate: "强行分开" };
     pushChatMessage({ sessionId: pending.sessionId, role: "system", content: pending.count > 1 ? `桌宠互动：连续${labels[pending.action]} × ${pending.count}` : `桌宠互动：${labels[pending.action]}`, origin: "chat" });
   }, []);
@@ -78,7 +78,7 @@ export function DualPetFloat() {
     if (activeSession && !activeSession.isGroup && activeId) kvSet(LAST_SESSION_KEY, activeId);
     const sessionId = activeSession && !activeSession.isGroup ? activeId : kvGet(LAST_SESSION_KEY);
     const session = sessionId ? findChatSessionById(sessionId) : null;
-    if (!session || session.isGroup) return;
+    if (!sessionId || !session || session.isGroup) return;
     const current = pendingInteraction.current;
     if (current && current.sessionId === sessionId && current.action === action) {
       window.clearTimeout(current.timer);
