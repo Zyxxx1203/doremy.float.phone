@@ -505,8 +505,18 @@ private class PetAvatarView(
     private val density = resources.displayMetrics.density
     private val avatar: Bitmap? = runCatching {
         val encoded = avatarData.substringAfter(",", avatarData)
-        if (encoded.isBlank()) null
-        else Base64.decode(encoded, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        if (encoded.isBlank()) null else {
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
     }.getOrNull()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bodyColor = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
