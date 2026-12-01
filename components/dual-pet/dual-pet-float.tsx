@@ -46,6 +46,7 @@ function moodFromLabel(label: unknown): Mood | null {
 }
 export function DualPetFloat() {
   const [settings, setSettings] = useState<DualPetSettings>(loadDualPetSettings);
+  const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
   const [roleAvatarUrl, setRoleAvatarUrl] = useState<string | null>(null);
   const [pet, setPet] = useState<PetState>(readState);
@@ -89,6 +90,32 @@ export function DualPetFloat() {
     pendingInteraction.current = { sessionId, action, count: 1, timer: window.setTimeout(flushInteraction, 4200) };
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
+  useEffect(() => {
+    type NativePetBridge = {
+      setDualPetEnabled?: (enabled: boolean) => boolean;
+      isDualPetOverlayRunning?: () => boolean;
+    };
+    const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
+    if (!bridge?.setDualPetEnabled) { setNativeOverlayActive(false); return; }
+    const started = bridge.setDualPetEnabled(settings.enabled);
+    setNativeOverlayActive(settings.enabled && started);
+    // Overlay permission may be granted in Android Settings after this call.
+    // Poll only this tiny native state flag; never depend on WebView timers for service lifetime.
+    const timer = window.setInterval(() => {
+      setNativeOverlayActive(settings.enabled && Boolean(bridge.isDualPetOverlayRunning?.()));
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [settings.enabled]);
+  useEffect(() => {
+    type NativePetBridge = { setDualPetConfigJson?: (json: string) => void };
+    const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
+    if (!settings.enabled || !bridge?.setDualPetConfigJson) return;
+    bridge.setDualPetConfigJson(JSON.stringify({
+      userLabel: settings.userLabel, roleLabel: settings.roleLabel,
+      scale: settings.scale, opacity: settings.opacity,
+      userMood: pet.userMood, roleMood: pet.roleMood, affection: pet.affection,
+    }));
+  }, [settings, pet.userMood, pet.roleMood, pet.affection]);
   useEffect(() => {
     let cancelled = false;
     let userUrl: string | null = null;
@@ -221,7 +248,7 @@ export function DualPetFloat() {
     }
     dragStart.current = null; setDragging(null); setPull(0);
   };
-  if (!settings.enabled) return null;
+  if (!settings.enabled || nativeOverlayActive) return null;
   const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerWidth < 700);
   const tapPet = (who: "user" | "role", event: React.MouseEvent<HTMLButtonElement>) => {
     if (collapsed) { setCollapsed(false); return; }
