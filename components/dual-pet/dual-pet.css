@@ -110,3 +110,25 @@
 @keyframes dual-pet-avatar-impatient{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(-2deg) translateY(-2px)}}
 @keyframes dual-pet-hand-link{from{opacity:.65;scale:1 .8}to{opacity:1;scale:1 1.2}}
 @media(prefers-reduced-motion:reduce){.dual-pet-avatar{animation:none!important}}
+
+/* Layered dress-up avatar: transparent character canvas, no image-upload frame. */
+.dual-pet-person{background:transparent;border:0;box-shadow:none;overflow:visible;gap:0}
+.dual-pet-person:before{display:none}
+.dual-pet-illustration{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);width:76px;height:112px;overflow:visible;pointer-events:none;filter:drop-shadow(0 3px 2px #35263b22)}
+.dual-pet-person .dual-pet-caption{position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);padding:2px 7px;border-radius:10px;background:#fffD;box-shadow:0 1px 5px #0001;white-space:nowrap}
+.dual-pet-person.idle .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-breathe 2.8s ease-in-out infinite}
+.dual-pet-person.approach .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-approach .48s cubic-bezier(.2,.8,.2,1) both}
+.dual-pet-person.interaction.kiss .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-kiss .6s ease-in-out infinite alternate}
+.dual-pet-person.interaction.hug .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-hug .55s ease-in-out infinite alternate}
+.dual-pet-person.holding .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-sway 2s ease-in-out infinite}
+.dual-pet-person.resisting .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-strain .38s ease-in-out infinite alternate}
+.dual-pet-person.apology.role .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-kneel .7s ease-in-out infinite alternate}
+.dual-pet-person.argument.role .pet-avatar-body{transform-origin:50% 95%;animation:pet-svg-recoil .35s ease-in-out infinite alternate}
+@keyframes pet-svg-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.025,.985)}}
+@keyframes pet-svg-approach{from{transform:translateX(0)}to{transform:translateX(var(--pet-approach-x,0))}}
+@keyframes pet-svg-kiss{from{transform:translateX(var(--pet-kiss-x,0)) rotate(-2deg)}to{transform:translateX(var(--pet-kiss-x,0)) rotate(3deg) scale(1.04)}}
+@keyframes pet-svg-hug{from{transform:translateX(var(--pet-hug-x,0)) scale(1)}to{transform:translateX(var(--pet-hug-x,0)) scale(1.07,.96)}}
+@keyframes pet-svg-sway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg) translateY(-2px)}}
+@keyframes pet-svg-strain{from{transform:rotate(-5deg) translateX(-2px)}to{transform:rotate(5deg) translateX(2px)}}
+@keyframes pet-svg-kneel{from{transform:translateY(0) scaleY(1)}to{transform:translateY(9px) scaleY(.83)}}
+@keyframes pet-svg-recoil{from{transform:translateX(0) rotate(0)}to{transform:translateX(3px) rotate(5deg)}}
