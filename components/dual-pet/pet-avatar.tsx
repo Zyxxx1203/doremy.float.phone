@@ -16,6 +16,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const eyeY = 43;
   const inwardArmTransform = side === "user" ? "translate(100 0) scale(-1 1)" : undefined;
   const armGesture = phase === "interaction" ? action
+    : phase === "argument" && (action === "bonk" || action === "scold") ? action
     : phase === "argument" || phase === "apology" ? phase
     : phase === "holding" || phase === "resisting" ? phase : "idle";
   const inwardArmPath = armGesture === "hug" ? "M61 75 Q69 77 68 83 Q65 88 59 84 L53 79"
