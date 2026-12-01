@@ -7,12 +7,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.util.Base64
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -164,11 +167,11 @@ class DualPetOverlayService : Service() {
             y = prefs.getInt("idle_y", (height - petHeight - dp(22f)).coerceAtLeast(0)).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
         val roleLp = createParams(petWidth, petHeight, roleX, y); roleParams = roleLp
-        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA")).also { view ->
+        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", "")).also { view ->
             installTouch(view, roleLp, "role"); runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
         val userLp = createParams(petWidth, petHeight, userX, y); userParams = userLp
-        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我")).also { view ->
+        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", "")).also { view ->
             installTouch(view, userLp, "user"); runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
     }
@@ -178,7 +181,7 @@ class DualPetOverlayService : Service() {
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
-    private fun createPetView(who: String, mood: String, label: String) = PetAvatarView(this, who, mood, label, opacity).apply {
+    private fun createPetView(who: String, mood: String, label: String, avatarData: String) = PetAvatarView(this, who, mood, label, avatarData, opacity).apply {
         setOnTouchListener { target, event -> handleTouch(target, event, who); true }
     }
 
@@ -384,9 +387,13 @@ class DualPetOverlayService : Service() {
 /** Small animated Q-style native avatar; unlike the former emoji TextView it has a
  * soft shaded body, face, limbs, blink/bob motion and reacts to touch/drag transforms. */
 private class PetAvatarView(
-    context: Context, private val who: String, private var mood: String, private val label: String, opacity: Float,
+    context: Context, private val who: String, private var mood: String, private val label: String, avatarData: String, opacity: Float,
 ) : View(context) {
     private val density = resources.displayMetrics.density
+    private val avatar: Bitmap? = runCatching {
+        val encoded = avatarData.substringAfter(",", avatarData)
+        if (encoded.isBlank()) null else Base64.decode(encoded, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }.getOrNull()
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = (opacity * 255).roundToInt() }
     private val body = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
     private val face = Color.rgb(255, 229, 213)
@@ -401,6 +408,22 @@ private class PetAvatarView(
         val w = width.toFloat(); val h = height.toFloat()
         val bob = kotlin.math.sin(phase.toDouble()).toFloat() * 2.4f * density
         val cx = w / 2f; val headY = h * .30f + bob
+        if (avatar != null) {
+            val dst = RectF(w*.08f, h*.02f + bob, w*.92f, h*.84f + bob)
+            val save = canvas.save()
+            canvas.clipRoundRect(dst, 22f*density, 22f*density)
+            p.alpha = (opacity * 255).roundToInt()
+            canvas.drawBitmap(avatar, null, dst, p)
+            canvas.restoreToCount(save)
+            p.style = Paint.Style.FILL
+            p.color = 0xF8FFFFFF.toInt()
+            canvas.drawCircle(w*.79f, h*.12f + bob, 12f*density, p)
+            p.color = 0xFF51445F.toInt(); p.textAlign = Paint.Align.CENTER; p.textSize = 12f*density
+            canvas.drawText(when(mood) { "happy" -> "☺"; "sad" -> "☹"; "angry" -> "ಠ"; "shy" -> "♡"; else -> "•" }, w*.79f, h*.16f + bob, p)
+            p.color = 0xFF51445F.toInt(); p.typeface = Typeface.create(Typeface.DEFAULT,Typeface.BOLD); p.textAlign = Paint.Align.CENTER; p.textSize = 10f*density
+            canvas.drawText(label.take(8),cx,h-2f*density,p)
+            return
+        }
         p.style = Paint.Style.FILL
         p.color = 0x22000000; canvas.drawOval(RectF(w*.17f,h*.83f,w*.83f,h*.91f),p)
         // tiny arms and legs
