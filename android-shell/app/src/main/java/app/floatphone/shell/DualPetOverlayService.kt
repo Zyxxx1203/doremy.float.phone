@@ -59,7 +59,7 @@ class DualPetOverlayService : Service() {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val current = runCatching { JSONObject(prefs.getString(KEY_CONFIG, "{}") ?: "{}") }.getOrDefault(JSONObject())
             val incoming = runCatching { JSONObject(json.take(1_500_000)) }.getOrNull() ?: return
-            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData")
+            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData")
             var changed = false
             visualKeys.forEach { key ->
                 if (current.opt(key)?.toString() != incoming.opt(key)?.toString()) changed = true
@@ -196,11 +196,11 @@ class DualPetOverlayService : Service() {
             userY = prefs.getInt("user_y", roleY).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
         val roleLp = createParams(petWidth, petHeight, roleX, roleY); roleParams = roleLp
-        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", "")).also { view ->
+        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", ""), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
         val userLp = createParams(petWidth, petHeight, userX, userY); userParams = userLp
-        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", "")).also { view ->
+        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", ""), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
         if (phase == "apology") startKneelAnimation()
@@ -211,7 +211,7 @@ class DualPetOverlayService : Service() {
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
-    private fun createPetView(who: String, mood: String, label: String, avatarData: String) = PetAvatarView(this, who, mood, label, avatarData, opacity).apply {
+    private fun createPetView(who: String, mood: String, label: String, avatarData: String, phase: String, action: String) = PetAvatarView(this, who, mood, label, avatarData, opacity, phase, action).apply {
         setOnTouchListener { target, event -> handleTouch(target, event, who); true }
     }
 
@@ -497,70 +497,221 @@ class DualPetOverlayService : Service() {
     }
 }
 
-/** Small animated Q-style native avatar; unlike the former emoji TextView it has a
- * soft shaded body, face, limbs, blink/bob motion and reacts to touch/drag transforms. */
+/**
+ * Procedural native pet animator. It animates the entire uploaded character silhouette
+ * (not a cropped static thumbnail) and layers squash/stretch, anticipation, recoil,
+ * limb gestures, expression marks and soft contact effects over the bitmap.
+ */
 private class PetAvatarView(
-    context: Context, private val who: String, private var mood: String, private val label: String, avatarData: String, private val opacity: Float,
+    context: Context,
+    private val who: String,
+    private var mood: String,
+    private val label: String,
+    avatarData: String,
+    private val opacity: Float,
+    private val petPhase: String,
+    private val action: String,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val avatar: Bitmap? = runCatching {
         val encoded = avatarData.substringAfter(",", avatarData)
-        if (encoded.isBlank()) null else Base64.decode(encoded, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        if (encoded.isBlank()) null
+        else Base64.decode(encoded, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     }.getOrNull()
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = (opacity * 255).roundToInt() }
-    private val body = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
-    private val face = Color.rgb(255, 229, 213)
-    private var phase = 0f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bodyColor = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
+    private val skinColor = Color.rgb(255, 229, 213)
+    private val accentColor = if (who == "role") Color.rgb(145, 112, 184) else Color.rgb(211, 126, 151)
+    private val startedAt = android.os.SystemClock.uptimeMillis()
+    private var frame = 0
     private val animator = object : Runnable {
-        override fun run() { phase += .09f; invalidate(); postDelayed(this, 42L) }
+        override fun run() {
+            frame++
+            invalidate()
+            // Idle is deliberately cheaper; interactions get smoother 30fps motion.
+            postDelayed(this, if (petPhase == "idle") 72L else 32L)
+        }
     }
-    init { post(animator); contentDescription = label }
-    override fun onDetachedFromWindow() { removeCallbacks(animator); super.onDetachedFromWindow() }
+
+    init {
+        post(animator)
+        contentDescription = label
+        isClickable = true
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(animator)
+        super.onDetachedFromWindow()
+    }
+
+    private fun text(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, alpha: Int = 255) {
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.color = color
+        paint.alpha = (alpha * opacity).roundToInt().coerceIn(0, 255)
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size
+        paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawText(value, x, y, paint)
+    }
+
+    private fun drawHeart(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Int) {
+        text(canvas, "♥", x, y, size, 0xFFE88EAE.toInt(), alpha)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat(); val h = height.toFloat()
-        val bob = kotlin.math.sin(phase.toDouble()).toFloat() * 2.4f * density
-        val cx = w / 2f; val headY = h * .30f + bob
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val elapsed = (android.os.SystemClock.uptimeMillis() - startedAt) / 1000f
+        val wave = kotlin.math.sin(elapsed * 2.15f)
+        val fast = kotlin.math.sin(elapsed * 10.5f)
+        val facing = if (who == "role") 1f else -1f
+        var dx = 0f
+        var dy = wave * 1.8f * density
+        var rotation = wave * 1.2f
+        var sx = 1f + kotlin.math.sin(elapsed * 2.15f) * .012f
+        var sy = 1f - kotlin.math.sin(elapsed * 2.15f) * .012f
+        var armLift = 0f
+        var blush = mood == "shy"
+        var effect = ""
+
+        when (petPhase) {
+            "approach" -> {
+                val p = (elapsed * 1.9f).coerceIn(0f, 1f)
+                dx = facing * p * 5.5f * density
+                rotation = -facing * (5f * (1f - p)) + wave
+                sx = 1f + .055f * p
+                sy = 1f - .035f * p
+                armLift = p
+            }
+            "interaction" -> when (action) {
+                "kiss" -> { dx = facing * (4f + wave * 1.5f) * density; dy -= 2f * density; rotation = -facing * 5f + wave * 2f; sx = 1.04f; sy = .97f; blush = true; effect = "hearts" }
+                "hug" -> { dx = facing * 3f * density; sx = 1.09f + wave * .018f; sy = .94f - wave * .018f; armLift = 1f; effect = "hearts" }
+                "pat" -> { dy += abs(fast) * 2.2f * density; rotation = wave * 2f; armLift = .9f; blush = true; effect = "sparkle" }
+                "bonk", "scold" -> {
+                    if (who == "role") { dx = -facing * abs(fast) * 7f * density; rotation = -facing * abs(fast) * 10f; sx = .92f; sy = 1.06f; effect = "impact" }
+                    else { rotation = fast * 5f; effect = "anger" }
+                }
+                "makeup" -> { dy += abs(wave) * 3f * density; rotation = wave * 2f; effect = "hearts" }
+            }
+            "holding" -> {
+                dx = facing * (2.2f + wave * 1.2f) * density
+                rotation = -facing * (2f + wave * 1.5f)
+                sx = 1.025f + wave * .012f
+                sy = .98f - wave * .012f
+                armLift = 1f
+                if (action == "hand") effect = "hearts"
+            }
+            "resisting" -> {
+                dx = facing * (5f + abs(wave) * 2f) * density
+                rotation = -facing * (8f + abs(wave) * 5f)
+                sx = .91f; sy = 1.08f; armLift = 1f
+                effect = "strain"
+            }
+            "argument" -> {
+                if (who == "user") { rotation = fast * 8f; sx = 1.035f; effect = "anger" }
+                else { dx = -facing * (4f + abs(fast) * 3f) * density; rotation = -facing * 9f; sx = .93f; sy = 1.05f; effect = "impact" }
+            }
+            "apology" -> {
+                if (who == "role") { dy += 7f * density + abs(wave) * 2f * density; rotation = facing * 3f; sx = 1.06f; sy = .82f; armLift = .45f; effect = "sweat" }
+                else { rotation = -5f; effect = "anger" }
+            }
+        }
+        if (mood == "angry") effect = if (effect.isEmpty()) "anger" else effect
+        if (mood == "sad" || mood == "hurt") effect = if (effect.isEmpty()) "sweat" else effect
+
+        val cx = w / 2f
+        val cy = h * .48f
+        val save = canvas.save()
+        canvas.translate(cx + dx, cy + dy)
+        canvas.rotate(rotation, 0f, h * .02f)
+        canvas.scale(sx, sy, 0f, h * .02f)
+        canvas.translate(-cx, -cy)
+
+        // Ground shadow follows squash/stretch to make the character feel weighted.
+        paint.reset(); paint.isAntiAlias = true; paint.color = 0x30000000; paint.alpha = (48 * opacity).roundToInt()
+        canvas.drawOval(RectF(w * .20f, h * .84f, w * .80f, h * .92f), paint)
+
         if (avatar != null) {
-            val dst = RectF(w*.08f, h*.02f + bob, w*.92f, h*.84f + bob)
-            val save = canvas.save()
-            val clip = Path().apply { addRoundRect(dst, 22f*density, 22f*density, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            p.alpha = (opacity * 255).roundToInt()
-            canvas.drawBitmap(avatar, null, dst, p)
-            canvas.restoreToCount(save)
-            p.style = Paint.Style.FILL
-            p.color = 0xF8FFFFFF.toInt()
-            canvas.drawCircle(w*.79f, h*.12f + bob, 12f*density, p)
-            p.color = 0xFF51445F.toInt(); p.textAlign = Paint.Align.CENTER; p.textSize = 12f*density
-            canvas.drawText(when(mood) { "happy" -> "☺"; "sad" -> "☹"; "angry" -> "ಠ"; "shy" -> "♡"; else -> "•" }, w*.79f, h*.16f + bob, p)
-            p.color = 0xFF51445F.toInt(); p.typeface = Typeface.create(Typeface.DEFAULT,Typeface.BOLD); p.textAlign = Paint.Align.CENTER; p.textSize = 10f*density
-            canvas.drawText(label.take(8),cx,h-2f*density,p)
-            return
+            // Keep the entire transparent Q-pet visible; never crop it into a rounded card.
+            val dst = RectF(w * .025f, h * .015f, w * .975f, h * .875f)
+            paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
+            paint.alpha = (255 * opacity).roundToInt()
+            canvas.drawBitmap(avatar, null, dst, paint)
+        } else {
+            // Soft chibi fallback with separately animated arms, body and face.
+            paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 7f * density; paint.color = bodyColor
+            canvas.drawLine(w * .31f, h * .59f, w * (.16f + .08f * armLift), h * (.76f - .12f * armLift), paint)
+            canvas.drawLine(w * .69f, h * .59f, w * (.84f - .08f * armLift), h * (.76f - .12f * armLift), paint)
+            canvas.drawLine(w * .42f, h * .78f, w * .37f, h * .88f, paint)
+            canvas.drawLine(w * .58f, h * .78f, w * .63f, h * .88f, paint)
+            paint.style = Paint.Style.FILL; paint.color = bodyColor
+            canvas.drawRoundRect(RectF(w * .25f, h * .48f, w * .75f, h * .83f), w * .22f, w * .22f, paint)
+            paint.color = skinColor
+            canvas.drawCircle(cx, h * .30f, w * .29f, paint)
+            paint.color = accentColor
+            canvas.drawCircle(cx - w * .19f, h * .11f, w * .09f, paint)
+            canvas.drawCircle(cx + w * .19f, h * .11f, w * .09f, paint)
+            paint.color = Color.rgb(70, 55, 67); paint.strokeWidth = 2.2f * density
+            val blink = (elapsed % 4.4f) > 4.27f
+            if (!blink) {
+                canvas.drawCircle(cx - w * .105f, h * .30f, w * .025f, paint)
+                canvas.drawCircle(cx + w * .105f, h * .30f, w * .025f, paint)
+            } else {
+                canvas.drawLine(cx - w * .14f, h * .30f, cx - w * .07f, h * .30f, paint)
+                canvas.drawLine(cx + w * .07f, h * .30f, cx + w * .14f, h * .30f, paint)
+            }
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f * density
+            when (mood) {
+                "happy" -> canvas.drawArc(RectF(cx - w * .07f, h * .32f, cx + w * .07f, h * .43f), 10f, 160f, false, paint)
+                "sad", "hurt" -> canvas.drawArc(RectF(cx - w * .06f, h * .37f, cx + w * .06f, h * .45f), 190f, 160f, false, paint)
+                "angry" -> {
+                    canvas.drawLine(cx - w * .17f, h * .23f, cx - w * .05f, h * .28f, paint)
+                    canvas.drawLine(cx + w * .05f, h * .28f, cx + w * .17f, h * .23f, paint)
+                    canvas.drawCircle(cx, h * .39f, w * .025f, paint)
+                }
+                else -> canvas.drawCircle(cx, h * .38f, w * .025f, paint)
+            }
+            if (blush) {
+                paint.style = Paint.Style.FILL; paint.color = 0x88F18DA8.toInt()
+                canvas.drawCircle(cx - w * .18f, h * .37f, w * .055f, paint)
+                canvas.drawCircle(cx + w * .18f, h * .37f, w * .055f, paint)
+            }
         }
-        p.style = Paint.Style.FILL
-        p.color = 0x22000000; canvas.drawOval(RectF(w*.17f,h*.83f,w*.83f,h*.91f),p)
-        // tiny arms and legs
-        p.strokeWidth = 7f*density; p.strokeCap = Paint.Cap.ROUND; p.color = body
-        canvas.drawLine(w*.30f,h*.64f,w*.16f,h*.77f,p); canvas.drawLine(w*.70f,h*.64f,w*.84f,h*.77f,p)
-        canvas.drawLine(w*.42f,h*.78f,w*.37f,h*.88f,p); canvas.drawLine(w*.58f,h*.78f,w*.63f,h*.88f,p)
-        p.style = Paint.Style.FILL
-        p.color = body; canvas.drawRoundRect(RectF(w*.24f,h*.48f+bob,w*.76f,h*.83f+bob),w*.22f,w*.22f,p)
-        p.color = face; canvas.drawCircle(cx,headY,w*.29f,p)
-        p.color = if (who=="role") 0xFF8D75A7.toInt() else 0xFFC27C85.toInt()
-        canvas.drawCircle(cx-w*.19f,headY-w*.19f,w*.09f,p); canvas.drawCircle(cx+w*.19f,headY-w*.19f,w*.09f,p)
-        p.color = Color.rgb(70,55,67); p.strokeWidth = 2.2f*density
-        val blink = phase % 38f > 36.5f
-        if (!blink) { canvas.drawCircle(cx-w*.105f,headY,w*.025f,p); canvas.drawCircle(cx+w*.105f,headY,w*.025f,p) }
-        else { canvas.drawLine(cx-w*.14f,headY,cx-w*.07f,headY,p); canvas.drawLine(cx+w*.07f,headY,cx+w*.14f,headY,p) }
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f*density
-        when(mood) {
-            "happy" -> canvas.drawArc(RectF(cx-w*.07f,headY+w*.02f,cx+w*.07f,headY+w*.13f),10f,160f,false,p)
-            "sad" -> canvas.drawArc(RectF(cx-w*.06f,headY+w*.09f,cx+w*.06f,headY+w*.17f),190f,160f,false,p)
-            "angry" -> { canvas.drawLine(cx-w*.17f,headY-w*.07f,cx-w*.05f,headY-w*.02f,p); canvas.drawLine(cx+w*.05f,headY-w*.02f,cx+w*.17f,headY-w*.07f,p); canvas.drawCircle(cx,headY+w*.09f,w*.025f,p) }
-            else -> canvas.drawCircle(cx,headY+w*.08f,w*.025f,p)
+        canvas.restoreToCount(save)
+
+        // Effects are intentionally outside the body transform so they float independently.
+        val floatY = wave * 3.5f * density
+        when (effect) {
+            "hearts" -> {
+                drawHeart(canvas, cx + facing * w * .30f, h * .17f - abs(wave) * 5f * density, 15f * density, 230)
+                if (petPhase == "holding") drawHeart(canvas, cx - facing * w * .28f, h * .27f + floatY, 10f * density, 150)
+            }
+            "sparkle" -> {
+                text(canvas, "✦", cx + facing * w * .31f, h * .20f + floatY, 16f * density, 0xFFFFD47D.toInt(), 235)
+                text(canvas, "✧", cx - facing * w * .27f, h * .33f - floatY, 11f * density, 0xFFFFD47D.toInt(), 200)
+            }
+            "impact" -> {
+                text(canvas, "✦", cx - facing * w * .27f, h * .20f, 19f * density, 0xFFFFC46B.toInt(), 235)
+                text(canvas, "!", cx + facing * w * .30f, h * .16f, 17f * density, 0xFFE87878.toInt(), 255)
+            }
+            "anger" -> {
+                text(canvas, "💢", cx + facing * w * .28f, h * .17f + floatY, 17f * density, 0xFFE87878.toInt(), 255)
+            }
+            "sweat" -> {
+                text(canvas, "💧", cx + facing * w * .28f, h * .19f + floatY, 15f * density, 0xFF80B9E8.toInt(), 230)
+            }
+            "strain" -> {
+                text(canvas, "〰", cx + facing * w * .29f, h * .20f + floatY, 18f * density, 0xFFE88EAE.toInt(), 230)
+            }
         }
-        p.style = Paint.Style.FILL; p.typeface = Typeface.create(Typeface.DEFAULT,Typeface.BOLD); p.textAlign = Paint.Align.CENTER; p.textSize = 10f*density; p.color = 0xFF51445F.toInt()
-        canvas.drawText(label.take(8),cx,h-2f*density,p)
+
+        // Nameplate remains crisp and stationary while the character body animates.
+        paint.reset(); paint.isAntiAlias = true; paint.color = 0xEFFFFFFF.toInt()
+        canvas.drawRoundRect(RectF(cx - w * .34f, h * .865f, cx + w * .34f, h * .99f), 9f * density, 9f * density, paint)
+        text(canvas, label.take(8), cx, h * .955f, 10f * density, 0xFF51445F.toInt())
     }
 }
