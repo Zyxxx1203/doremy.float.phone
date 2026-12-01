@@ -17,8 +17,8 @@
 .dual-pet-root.interaction-top .dual-pet-wheel{top:126px;bottom:auto}
 .dual-pet-wheel button{position:absolute;width:48px;height:48px;border:1px solid #e8dce9;background:rgba(255,255,255,.97);border-radius:17px;box-shadow:0 5px 16px #0002;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:#51445f;padding:2px;animation:dual-pet-wheel-pop .18s ease-out both}
 .dual-pet-wheel button:active{transform:scale(.92)}
-.role-wheel{right:0}
-.user-wheel{left:0}
+.role-wheel{right:-52px}
+.user-wheel{left:-52px}
 .role-wheel button:nth-child(1),.user-wheel button:nth-child(1){left:0;top:61px}
 .role-wheel button:nth-child(2),.user-wheel button:nth-child(2){left:31px;top:27px}
 .role-wheel button:nth-child(3),.user-wheel button:nth-child(3){left:71px;top:7px}
