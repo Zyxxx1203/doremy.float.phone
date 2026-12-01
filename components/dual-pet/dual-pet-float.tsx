@@ -284,7 +284,7 @@ export function DualPetFloat() {
       window.removeEventListener("pageshow", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, []);
+  }, [later, recordInteraction]);
   const acceptMakeup = () => {
     recordInteraction("makeup");
     const next = { ...pet, phase: "interaction" as Phase, action: "makeup" as Action, roleMood: "happy" as Mood, userMood: "shy" as Mood, affection: clamp(pet.affection + 3), showApology: false, lastInteractionAt: Date.now() };
