@@ -7,8 +7,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -18,24 +22,26 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * User-enabled native pet host.
- *
- * This foreground service and its two system overlay windows are independent of
- * MainActivity/WebView. It deliberately keeps both pets on opposite screen edges
- * while idle and moves them together only during an active interaction.
+ * Native dual-pet host. Pets stay where the user leaves them; edge attraction is
+ * deliberately conditional and only runs when a pet is released close to an edge.
  */
 class DualPetOverlayService : Service() {
     companion object {
         private const val PREFS = "dual_pet_native_host"
         private const val KEY_ENABLED = "enabled"
         private const val KEY_CONFIG = "config"
+        private const val KEY_EVENTS = "pending_events"
         private const val CHANNEL = "dual_pet_keepalive"
         private const val NOTIFICATION_ID = 7312
 
@@ -43,17 +49,14 @@ class DualPetOverlayService : Service() {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
             if (enabled) start(context) else stop(context)
         }
-
         fun updateConfig(context: Context, json: String) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CONFIG, json.take(16000)).apply()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CONFIG, json.take(1_500_000)).apply()
             runCatching { context.startService(Intent(context, DualPetOverlayService::class.java).setAction("update")) }
         }
-
         fun restoreIfEnabled(context: Context) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (prefs.getBoolean(KEY_ENABLED, false) && Settings.canDrawOverlays(context)) start(context)
         }
-
         fun start(context: Context): Boolean {
             if (!Settings.canDrawOverlays(context)) return false
             return runCatching {
@@ -62,29 +65,37 @@ class DualPetOverlayService : Service() {
                 true
             }.getOrDefault(false)
         }
-
         fun getConfigJson(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CONFIG, "{}") ?: "{}"
-
-        fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, DualPetOverlayService::class.java)) }
+        fun consumePendingEvents(context: Context): String {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_EVENTS, "[]") ?: "[]"
+            prefs.edit().putString(KEY_EVENTS, "[]").apply()
+            return raw
         }
-
+        fun stop(context: Context) { runCatching { context.stopService(Intent(context, DualPetOverlayService::class.java)) } }
         @Volatile private var running = false
         fun isRunning(): Boolean = running
     }
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
-    private var userView: TextView? = null
-    private var roleView: TextView? = null
+    private var userView: PetAvatarView? = null
+    private var roleView: PetAvatarView? = null
     private var userParams: WindowManager.LayoutParams? = null
     private var roleParams: WindowManager.LayoutParams? = null
     private var menuView: FrameLayout? = null
     private var scale = 1f
     private var opacity = 1f
+    private var dragOwner: String? = null
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragOriginX = 0
+    private var dragOriginY = 0
+    private var wasHolding = false
+    private var longPressed = false
+    private var longPressTask: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
-
     override fun onCreate() {
         super.onCreate()
         running = true
@@ -93,40 +104,39 @@ class DualPetOverlayService : Service() {
         startForeground(NOTIFICATION_ID, notification())
         main.post { showPets() }
     }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "update") main.post { rebuildPets() }
         if (intent == null || userView == null || roleView == null) main.post { showPets() }
         return START_STICKY
     }
+    override fun onDestroy() { running = false; removePets(); super.onDestroy() }
 
-    override fun onDestroy() {
-        running = false
-        removePets()
-        super.onDestroy()
-    }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()
-
+    private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
     private fun readConfig(): JSONObject {
         val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_CONFIG, "").orEmpty()
         return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
     }
-
-    private fun rebuildPets() {
-        removePets()
-        showPets()
+    private fun saveConfig(config: JSONObject) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_CONFIG, config.toString()).apply()
+    }
+    private fun emitEvent(who: String, choice: String) {
+        val event = JSONObject().put("id", System.currentTimeMillis().toString() + "-" + (0..999999).random())
+            .put("who", who).put("choice", choice).put("at", System.currentTimeMillis())
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val queue = runCatching { JSONArray(prefs.getString(KEY_EVENTS, "[]")) }.getOrDefault(JSONArray())
+        queue.put(event)
+        while (queue.length() > 40) queue.remove(0)
+        prefs.edit().putString(KEY_EVENTS, queue.toString()).apply()
+        val detail = event.toString()
+        ShellBus.evalJs("window.dispatchEvent(new CustomEvent('floatphone-dual-pet-native-choice',{detail:JSON.parse(${JSONObject.quote(detail)})}))")
     }
 
+    private fun rebuildPets() { removePets(); showPets() }
     private fun removePets() {
         userView?.let { runCatching { wm.removeView(it) } }
         roleView?.let { runCatching { wm.removeView(it) } }
         menuView?.let { runCatching { wm.removeView(it) } }
-        menuView = null
-        userView = null
-        roleView = null
-        userParams = null
-        roleParams = null
+        menuView = null; userView = null; roleView = null; userParams = null; roleParams = null
     }
 
     private fun showPets() {
@@ -134,278 +144,286 @@ class DualPetOverlayService : Service() {
         val config = readConfig()
         scale = config.optDouble("scale", 1.0).toFloat().coerceIn(.75f, 1.35f)
         opacity = config.optDouble("opacity", 1.0).toFloat().coerceIn(.35f, 1f)
-        val userLabel = config.optString("userLabel", "我").take(8)
-        val roleLabel = config.optString("roleLabel", "TA").take(8)
-        val userFace = face(config.optString("userMood", "neutral"))
-        val roleFace = face(config.optString("roleMood", "neutral"))
         val phase = config.optString("phase", "idle")
-        val interaction = phase in setOf("approach", "interaction", "holding", "resisting")
+        val interacting = phase in setOf("approach", "interaction", "holding", "resisting", "argument", "apology")
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val petWidth = dp(66f * scale)
-        val petHeight = dp(78f * scale)
+        val width = metrics.widthPixels; val height = metrics.heightPixels
+        val petWidth = dp(76f * scale); val petHeight = dp(92f * scale)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-
-        val userX: Int
-        val roleX: Int
-        val y: Int
-        if (interaction) {
-            val position = config.optString("interactionPosition", "auto")
-            val moveTop = position == "top" || (position == "auto" && width < dp(700f))
-            userX = (width / 2 - petWidth - dp(8f)).coerceAtLeast(0)
-            roleX = (width / 2 + dp(8f)).coerceAtMost(width - petWidth)
-            y = if (moveTop) dp(22f) else (height - petHeight - dp(18f)).coerceAtLeast(0)
+        val userX: Int; val roleX: Int; val y: Int
+        if (interacting) {
+            val center = width / 2
+            roleX = (center - petWidth + dp(2f)).coerceAtLeast(0)
+            userX = (center - dp(2f)).coerceAtMost(width - petWidth)
+            y = if (config.optString("interactionPosition", "auto") == "bottom") (height - petHeight - dp(20f)).coerceAtLeast(0) else dp(22f)
         } else {
-            userX = prefs.getInt("user_x", dp(12f)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
-            roleX = prefs.getInt("role_x", (width - petWidth - dp(12f)).coerceAtLeast(0)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
-            y = prefs.getInt("idle_y", (height - petHeight - dp(18f)).coerceAtLeast(0)).coerceIn(0, (height - petHeight).coerceAtLeast(0))
+            // Default order: role on the left, user on the right. Persisted manual
+            // positions take precedence, so a central placement is never pulled away.
+            roleX = prefs.getInt("role_x", dp(10f)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
+            userX = prefs.getInt("user_x", (width - petWidth - dp(10f)).coerceAtLeast(0)).coerceIn(0, (width - petWidth).coerceAtLeast(0))
+            y = prefs.getInt("idle_y", (height - petHeight - dp(22f)).coerceAtLeast(0)).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
-
-        val userLayout = createParams(petWidth, petHeight, userX, y)
-        userParams = userLayout
-        userView = createPetView(userFace, userLabel).also { view ->
-            installTouch(view, userLayout, "user")
-            runCatching { wm.addView(view, userLayout) }.onFailure { userView = null }
+        val roleLp = createParams(petWidth, petHeight, roleX, y); roleParams = roleLp
+        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA")).also { view ->
+            installTouch(view, roleLp, "role"); runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
-        val roleLayout = createParams(petWidth, petHeight, roleX, y)
-        roleParams = roleLayout
-        roleView = createPetView(roleFace, roleLabel).also { view ->
-            installTouch(view, roleLayout, "role")
-            runCatching { wm.addView(view, roleLayout) }.onFailure { roleView = null }
+        val userLp = createParams(petWidth, petHeight, userX, y); userParams = userLp
+        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我")).also { view ->
+            installTouch(view, userLp, "user"); runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
     }
+    private fun createParams(width: Int, height: Int, x: Int, y: Int) = WindowManager.LayoutParams(
+        width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
-    private fun createParams(width: Int, height: Int, x: Int, y: Int) =
-        WindowManager.LayoutParams(
-            width, height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
-
-    private fun createPetView(face: String, label: String) = TextView(this).apply {
-        text = "$face\n$label"
-        gravity = Gravity.CENTER
-        textSize = 10f
-        alpha = opacity
-        setTextColor(0xFF51445F.toInt())
-        background = GradientDrawable().apply {
-            setColor(0xDDFBF7FF.toInt())
-            cornerRadius = dp(22f).toFloat()
-            setStroke(dp(1f), 0x33A78DB5)
-        }
-        setPadding(dp(3f), dp(4f), dp(3f), dp(4f))
+    private fun createPetView(who: String, mood: String, label: String) = PetAvatarView(this, who, mood, label, opacity).apply {
+        setOnTouchListener { target, event -> handleTouch(target, event, who); true }
     }
 
-    private fun installTouch(view: TextView, layout: WindowManager.LayoutParams, who: String) {
-        view.setOnTouchListener(object : View.OnTouchListener {
-            var downX = 0f
-            var downY = 0f
-            var startX = 0
-            var startY = 0
-            var moved = false
-            var longPressed = false
-            var longPressTask: Runnable? = null
-            override fun onTouch(target: View, event: MotionEvent): Boolean {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX; downY = event.rawY
-                        startX = layout.x; startY = layout.y; moved = false; longPressed = false
-                        longPressTask = Runnable {
-                            if (!moved) {
-                                longPressed = true
-                                showMenu(who, layout.x + dp(33f), layout.y + dp(39f))
-                            }
-                        }.also { main.postDelayed(it, 520L) }
-                        return true
+    private fun handleTouch(target: View, event: MotionEvent, who: String) {
+        val lp = if (who == "user") userParams ?: return else roleParams ?: return
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragOwner = who; dragStartX = event.rawX; dragStartY = event.rawY
+                dragOriginX = lp.x; dragOriginY = lp.y
+                wasHolding = readConfig().optString("phase") == "holding"
+                longPressed = false
+                longPressTask = Runnable { if (dragOwner == who) { longPressed = true; showMenu(who) } }.also { main.postDelayed(it, 520L) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (dragOwner != who) return
+                val dx = event.rawX - dragStartX; val dy = event.rawY - dragStartY
+                if (abs(dx) + abs(dy) > dp(6f)) longPressTask?.let(main::removeCallbacks)
+                if (abs(dx) + abs(dy) <= dp(6f) || longPressed) return
+                val config = readConfig()
+                if (wasHolding) {
+                    // Rubber-band resistance: displacement grows sub-linearly and
+                    // the threshold is intentionally high so a casual drag rebounds.
+                    val sign = if (who == "user") 1f else -1f
+                    val outward = max(0f, dx * sign)
+                    val resisted = (outward * .43f).coerceAtMost(dp(118f).toFloat())
+                    lp.x = (dragOriginX + resisted * sign).roundToInt()
+                    lp.y = (dragOriginY + dy * .35f).roundToInt().coerceAtLeast(0)
+                    val other = if (who == "user") roleView else userView
+                    other?.animate()?.rotation(if (outward > dp(12f)) if (who == "user") -7f else 7f else 0f)?.setDuration(90L)?.start()
+                    config.put("phase", "resisting"); saveConfig(config)
+                } else {
+                    lp.x = (dragOriginX + dx).roundToInt().coerceIn(0, (resources.displayMetrics.widthPixels - target.width).coerceAtLeast(0))
+                    lp.y = (dragOriginY + dy).roundToInt().coerceAtLeast(0)
+                }
+                runCatching { wm.updateViewLayout(target, lp) }
+                if (!wasHolding) detectContact()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                longPressTask?.let(main::removeCallbacks); longPressTask = null
+                if (dragOwner != who) return
+                val dx = event.rawX - dragStartX
+                if (!longPressed && (abs(dx) > dp(6f) || abs(event.rawY - dragStartY) > dp(6f))) {
+                    if (wasHolding) {
+                        val sign = if (who == "user") 1f else -1f
+                        val outward = max(0f, dx * sign)
+                        if (outward >= dp(150f)) {
+                            val config = readConfig().put("phase", "idle").put("action", JSONObject.NULL).put("roleMood", "sad")
+                            saveConfig(config); emitEvent("native", "separate"); rebuildPets()
+                        } else {
+                            readConfig().put("phase", "holding").put("action", "hand").also(::saveConfig)
+                            rebuildPets()
+                        }
+                    } else {
+                        // Only snap when the release point is already near an edge.
+                        // A release in the middle is preserved exactly as dragged.
+                        val screenWidth = resources.displayMetrics.widthPixels
+                        val edgeZone = dp(26f)
+                        val maxX = (screenWidth - target.width).coerceAtLeast(0)
+                        val snappedX = when {
+                            lp.x <= edgeZone -> 0
+                            maxX - lp.x <= edgeZone -> maxX
+                            else -> lp.x
+                        }
+                        lp.x = snappedX
+                        lp.y = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
+                        target.animate().x(lp.x.toFloat()).y(lp.y.toFloat()).setDuration(190L).start()
+                        val key = if (who == "user") "user_x" else "role_x"
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, lp.x).putInt("idle_y", lp.y).apply()
+                        detectContact()
                     }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = event.rawX - downX; val dy = event.rawY - downY
-                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(5f)) {
-                            moved = true
-                            longPressTask?.let(main::removeCallbacks)
-                        }
-                        if (moved) {
-                            layout.x = (startX + dx).roundToInt().coerceAtLeast(0)
-                            layout.y = (startY + dy).roundToInt().coerceAtLeast(0)
-                            runCatching { wm.updateViewLayout(target, layout) }
-                        }
-                        return true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        longPressTask?.let(main::removeCallbacks)
-                        if (moved) {
-                            val config = readConfig()
-                            val wasHolding = config.optString("phase") == "holding"
-                            val pulledApart = wasHolding && kotlin.math.abs(layout.x - startX) >= dp(82f) &&
-                                ((who == "user" && layout.x < startX) || (who == "role" && layout.x > startX))
-                            if (pulledApart) {
-                                config.put("phase", "idle").put("action", JSONObject.NULL).put("roleMood", "sad")
-                                saveConfig(config)
-                                rebuildPets()
-                            } else if (wasHolding) {
-                                rebuildPets()
-                            } else {
-                                val key = if (who == "user") "user_x" else "role_x"
-                                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(key, layout.x).putInt("idle_y", layout.y).apply()
-                            }
-                        } else if (!longPressed && event.action == MotionEvent.ACTION_UP) {
-                            val intent = Intent(this@DualPetOverlayService, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            runCatching { startActivity(intent) }
-                        }
-                        return true
+                } else if (!longPressed) {
+                    if (who == "role") {
+                        val config = readConfig()
+                        val characterId = config.optString("roleCharacterId", "")
+                        val name = config.optString("roleLabel", "TA")
+                        val avatar = config.optString("roleAvatarData", "")
+                        if (characterId.isNotBlank()) CheckInService.show(this, characterId, name, avatar, CheckInService.SOURCE_USER)
+                        else emitEvent("role", "tap")
+                    } else {
+                        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        runCatching { startActivity(intent) }
                     }
                 }
-                return true
+                dragOwner = null
             }
-        })
+        }
     }
 
-    private fun saveConfig(config: JSONObject) {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_CONFIG, config.toString()).apply()
+    private fun detectContact() {
+        val u = userParams ?: return; val r = roleParams ?: return
+        val gap = abs((u.x + u.width / 2) - (r.x + r.width / 2))
+        if (gap <= dp(70f)) {
+            val config = readConfig()
+            if (config.optString("phase") !in setOf("holding", "interaction")) {
+                config.put("phase", "holding").put("action", "hand")
+                saveConfig(config); emitEvent("native", "hug"); rebuildPets()
+            }
+        }
     }
 
-    private fun showMenu(who: String, anchorX: Int, anchorY: Int) {
-        menuView?.let { runCatching { wm.removeView(it) } }
-        menuView = null
+    private fun showMenu(who: String) {
+        menuView?.let { runCatching { wm.removeView(it) } }; menuView = null
+        val lpPet = if (who == "role") roleParams ?: return else userParams ?: return
         val root = FrameLayout(this)
-        val actions = listOf(
-            Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"),
-            Triple("🫳", "摸头", "pat"), Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
-        )
-        val moods = listOf(
+        val actions = if (who == "role") listOf(
+            Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"), Triple("🫳", "摸头", "pat"),
+            Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
+        ) else listOf(
             Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
             Triple("ಠ益ಠ", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
             Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
         )
-        val isApology = who == "user" && readConfig().optString("phase") == "apology"
-        val apologyOptions = listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
-        val options = when {
-            isApology -> apologyOptions
-            who == "role" -> actions
-            else -> moods
-        }
-        val positions = when {
-            isApology -> listOf(48 to 40, 150 to 40)
-            who == "role" -> listOf(4 to 70, 48 to 25, 96 to 6, 144 to 25, 188 to 70)
-            else -> listOf(0 to 66, 38 to 23, 80 to 5, 122 to 5, 164 to 23, 202 to 66)
-        }
-        options.forEachIndexed { index, item ->
+        val width = dp(250f); val height = dp(154f)
+        val inwardRight = who == "role"
+        val screen = resources.displayMetrics
+        val petCenterX = lpPet.x + lpPet.width / 2
+        val x = if (inwardRight) (petCenterX - dp(8f)).coerceIn(0, screen.widthPixels - width)
+            else (petCenterX - width + dp(8f)).coerceIn(0, screen.widthPixels - width)
+        val y = (lpPet.y + lpPet.height / 2 - height / 2).coerceIn(0, screen.heightPixels - height)
+        actions.forEachIndexed { index, item ->
             val button = TextView(this).apply {
-                text = "${item.first}\n${item.second}"
-                gravity = Gravity.CENTER
-                textSize = 9f
-                setTextColor(0xFF51445F.toInt())
-                background = GradientDrawable().apply {
-                    setColor(0xF8FFFFFF.toInt())
-                    cornerRadius = dp(16f).toFloat()
-                    setStroke(dp(1f), 0x55C7A9C9)
+                text = "${item.first}\n${item.second}"; gravity = Gravity.CENTER; textSize = 9f
+                setTextColor(Color.rgb(81, 68, 95))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0xF8FFFFFF.toInt()); cornerRadius = dp(16f).toFloat(); setStroke(dp(1f), 0x55C7A9C9)
                 }
                 elevation = dp(5f).toFloat()
-                setOnClickListener {
-                    applyChoice(who, item.third)
-                    menuView?.let { old -> runCatching { wm.removeView(old) } }
-                    menuView = null
-                }
+                setOnClickListener { applyChoice(who, item.third); menuView?.let { runCatching { wm.removeView(it) } }; menuView = null }
             }
-            val buttonParams = FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.TOP or Gravity.START)
-            buttonParams.leftMargin = dp(positions[index].first.toFloat())
-            buttonParams.topMargin = dp(positions[index].second.toFloat())
-            root.addView(button, buttonParams)
+            val count = actions.size
+            val angle = if (count == 1) 0.0 else Math.PI * index / (count - 1)
+            val direction = if (inwardRight) 1f else -1f
+            val cx = width / 2f + direction * dp(74f) * kotlin.math.cos(angle).toFloat()
+            val cy = height / 2f + dp(56f) * kotlin.math.sin(angle).toFloat()
+            val params = FrameLayout.LayoutParams(dp(48f), dp(48f), Gravity.TOP or Gravity.START)
+            params.leftMargin = (cx - dp(24f)).roundToInt().coerceIn(0, width - dp(48f))
+            params.topMargin = (cy - dp(24f)).roundToInt().coerceIn(0, height - dp(48f))
+            root.addView(button, params)
         }
-        val width = dp(250f)
-        val height = dp(128f)
-        val screen = resources.displayMetrics
-        val x = (anchorX - width / 2).coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
-        val above = anchorY > screen.heightPixels / 2
-        val y = if (above) (anchorY - height - dp(24f)).coerceAtLeast(0)
-            else (anchorY + dp(24f)).coerceAtMost((screen.heightPixels - height).coerceAtLeast(0))
-        val lp = WindowManager.LayoutParams(
-            width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
+        val lp = WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+            .apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
         runCatching { wm.addView(root, lp); menuView = root }
     }
 
     private fun applyChoice(who: String, choice: String) {
         val config = readConfig()
         if (who == "user") {
-            when (choice) {
-                "accept" -> {
-                    config.put("phase", "holding").put("action", "hand")
-                        .put("roleMood", "happy").put("userMood", "shy")
-                        .put("showApology", false)
-                        .put("affection", (config.optInt("affection", 50) + 3).coerceAtMost(100))
-                }
-                "wait" -> config.put("phase", "idle").put("action", JSONObject.NULL).put("showApology", false)
-                else -> {
-                    config.put("userMood", choice)
-                    if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
-                }
-            }
+            config.put("userMood", choice)
+            if (choice == "angry") config.put("phase", "apology").put("roleMood", "sad")
         } else {
             config.put("action", choice)
             when (choice) {
-                "kiss", "hug", "pat" -> {
-                    config.put("phase", "holding")
-                    config.put("roleMood", if (choice == "kiss") "shy" else "happy")
-                    config.put("affection", (config.optInt("affection", 50) + if (choice == "pat") 2 else 3).coerceAtMost(100))
-                }
-                "bonk", "scold" -> {
-                    config.put("phase", "argument").put("userMood", "angry").put("roleMood", "sad")
-                    config.put("affection", (config.optInt("affection", 50) - if (choice == "bonk") 5 else 3).coerceAtLeast(0))
-                }
+                "kiss", "hug", "pat" -> config.put("phase", "approach")
+                "bonk", "scold" -> config.put("phase", "approach")
+            }
+            if (choice in setOf("kiss", "hug", "pat")) {
+                config.put("roleMood", if (choice == "kiss") "shy" else "happy")
+                config.put("affection", (config.optInt("affection", 50) + if (choice == "pat") 2 else 3).coerceAtMost(100))
+            } else if (choice == "bonk" || choice == "scold") {
+                config.put("userMood", "angry").put("roleMood", "sad")
+                config.put("affection", (config.optInt("affection", 50) - if (choice == "bonk") 5 else 3).coerceAtLeast(0))
             }
         }
-        saveConfig(config)
-        rebuildPets()
-        if (who == "role" && (choice == "bonk" || choice == "scold")) {
+        saveConfig(config); rebuildPets(); emitEvent(who, choice)
+        if (who == "role" && choice in setOf("kiss", "hug", "pat")) {
             main.postDelayed({
-                val pending = readConfig()
-                if (pending.optString("phase") == "argument") {
-                    pending.put("phase", "apology").put("action", "makeup").put("showApology", true)
-                    saveConfig(pending)
-                    rebuildPets()
-                }
+                val next = readConfig()
+                if (next.optString("phase") == "approach") { next.put("phase", "interaction"); saveConfig(next); rebuildPets() }
+            }, 450L)
+            main.postDelayed({
+                val next = readConfig()
+                if (next.optString("phase") == "interaction") { next.put("phase", "holding").put("action", "hand"); saveConfig(next); rebuildPets() }
+            }, 1500L)
+        }
+        if (who == "role" && choice in setOf("bonk", "scold")) {
+            main.postDelayed({
+                val next = readConfig()
+                if (next.optString("phase") == "approach") { next.put("phase", "argument"); saveConfig(next); rebuildPets() }
+            }, 450L)
+            main.postDelayed({
+                val next = readConfig()
+                if (next.optString("phase") == "argument") { next.put("phase", "apology").put("action", "makeup"); saveConfig(next); rebuildPets() }
             }, 2300L)
         }
-        val detail = JSONObject().put("who", who).put("choice", choice).toString()
-        ShellBus.evalJs("window.dispatchEvent(new CustomEvent('floatphone-dual-pet-native-choice',{detail:JSON.parse(${JSONObject.quote(detail)})}))")
-    }
-
-    private fun face(mood: String): String = when (mood) {
-        "happy" -> "٩(ˊᗜˋ*)و"
-        "sad" -> "｡•́︿•̀｡"
-        "angry" -> "ಠ益ಠ"
-        "shy" -> "⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄"
-        "tired" -> "－_－"
-        "hurt" -> "；へ；"
-        else -> "•ᴗ•"
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "桌宠后台运行", NotificationManager.IMPORTANCE_MIN).apply {
-                    description = "桌宠开启时维持 Float Phone 后台服务与系统悬浮窗"
-                    setShowBadge(false)
-                },
-            )
-        }
+        if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "桌宠后台运行", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "桌宠开启时维持 Float Phone 后台服务与系统悬浮窗"; setShowBadge(false)
+            })
     }
-
     private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 7313, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Float Phone 桌宠运行中")
-            .setContentText("后台服务已启动，两个桌宠会保持显示")
-            .setOngoing(true)
-            .setContentIntent(open)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .build()
+        val open = PendingIntent.getActivity(this, 7313, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Float Phone 桌宠运行中").setContentText("后台服务已启动，两个桌宠会保持显示")
+            .setOngoing(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_MIN).build()
+    }
+}
+
+/** Small animated Q-style native avatar; unlike the former emoji TextView it has a
+ * soft shaded body, face, limbs, blink/bob motion and reacts to touch/drag transforms. */
+private class PetAvatarView(
+    context: Context, private val who: String, private var mood: String, private val label: String, opacity: Float,
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = (opacity * 255).roundToInt() }
+    private val body = if (who == "role") Color.rgb(190, 169, 226) else Color.rgb(247, 190, 190)
+    private val face = Color.rgb(255, 229, 213)
+    private var phase = 0f
+    private val animator = object : Runnable {
+        override fun run() { phase += .09f; invalidate(); postDelayed(this, 42L) }
+    }
+    init { post(animator); contentDescription = label }
+    override fun onDetachedFromWindow() { removeCallbacks(animator); super.onDetachedFromWindow() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat(); val h = height.toFloat()
+        val bob = kotlin.math.sin(phase.toDouble()).toFloat() * 2.4f * density
+        val cx = w / 2f; val headY = h * .30f + bob
+        p.style = Paint.Style.FILL
+        p.color = 0x22000000; canvas.drawOval(RectF(w*.17f,h*.83f,w*.83f,h*.91f),p)
+        // tiny arms and legs
+        p.strokeWidth = 7f*density; p.strokeCap = Paint.Cap.ROUND; p.color = body
+        canvas.drawLine(w*.30f,h*.64f,w*.16f,h*.77f,p); canvas.drawLine(w*.70f,h*.64f,w*.84f,h*.77f,p)
+        canvas.drawLine(w*.42f,h*.78f,w*.37f,h*.88f,p); canvas.drawLine(w*.58f,h*.78f,w*.63f,h*.88f,p)
+        p.style = Paint.Style.FILL
+        p.color = body; canvas.drawRoundRect(RectF(w*.24f,h*.48f+bob,w*.76f,h*.83f+bob),w*.22f,w*.22f,p)
+        p.color = face; canvas.drawCircle(cx,headY,w*.29f,p)
+        p.color = if (who=="role") 0xFF8D75A7.toInt() else 0xFFC27C85.toInt()
+        canvas.drawCircle(cx-w*.19f,headY-w*.19f,w*.09f,p); canvas.drawCircle(cx+w*.19f,headY-w*.19f,w*.09f,p)
+        p.color = Color.rgb(70,55,67); p.strokeWidth = 2.2f*density
+        val blink = phase % 38f > 36.5f
+        if (!blink) { canvas.drawCircle(cx-w*.105f,headY,w*.025f,p); canvas.drawCircle(cx+w*.105f,headY,w*.025f,p) }
+        else { canvas.drawLine(cx-w*.14f,headY,cx-w*.07f,headY,p); canvas.drawLine(cx+w*.07f,headY,cx+w*.14f,headY,p) }
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f*density
+        when(mood) {
+            "happy" -> canvas.drawArc(RectF(cx-w*.07f,headY+w*.02f,cx+w*.07f,headY+w*.13f),10f,160f,false,p)
+            "sad" -> canvas.drawArc(RectF(cx-w*.06f,headY+w*.09f,cx+w*.06f,headY+w*.17f),190f,160f,false,p)
+            "angry" -> { canvas.drawLine(cx-w*.17f,headY-w*.07f,cx-w*.05f,headY-w*.02f,p); canvas.drawLine(cx+w*.05f,headY-w*.02f,cx+w*.17f,headY-w*.07f,p); canvas.drawCircle(cx,headY+w*.09f,w*.025f,p) }
+            else -> canvas.drawCircle(cx,headY+w*.08f,w*.025f,p)
+        }
+        p.style = Paint.Style.FILL; p.typeface = Typeface.create(Typeface.DEFAULT,Typeface.BOLD); p.textAlign = Paint.Align.CENTER; p.textSize = 10f*density; p.color = 0xFF51445F.toInt()
+        canvas.drawText(label.take(8),cx,h-2f*density,p)
     }
 }
