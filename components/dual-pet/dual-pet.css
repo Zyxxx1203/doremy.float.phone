@@ -244,3 +244,16 @@
 @keyframes pet-role-bonk-duck{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(5px) rotate(7deg)}70%{transform:translateY(3px) rotate(4deg)}}
 @keyframes pet-role-cover-head{0%,100%{opacity:.7;translate:0 2px}35%{opacity:1;translate:0 -1px}70%{opacity:1;translate:0 1px}}
 
+
+
+/* Contact alignment correction: preserve SVG centering while animating paired poses. */
+@keyframes pet-role-kiss-contact{0%{transform:translateX(-50%) translateX(0) rotate(0) scale(1)}55%{transform:translateX(-50%) translateX(18px) rotate(-5deg) scale(1.04)}100%{transform:translateX(-50%) translateX(20px) rotate(-8deg) scale(1.04)}}
+@keyframes pet-user-kiss-contact{0%{transform:translateX(-50%) translateX(0) rotate(0) scale(1)}55%{transform:translateX(-50%) translateX(-18px) rotate(5deg) scale(1.04)}100%{transform:translateX(-50%) translateX(-20px) rotate(8deg) scale(1.04)}}
+@keyframes pet-role-hug-contact{from{transform:translateX(-50%) translateX(0) scale(1)}to{transform:translateX(-50%) translateX(8px) scale(1.08,.96)}}
+@keyframes pet-user-hug-contact{from{transform:translateX(-50%) translateX(0) scale(1)}to{transform:translateX(-50%) translateX(-8px) scale(1.08,.96)}}
+@keyframes pet-role-pat-receive{0%,100%{transform:translateX(-50%) rotate(0) translateY(0)}50%{transform:translateX(-50%) rotate(7deg) translateY(2px)}}
+@keyframes pet-user-pat{0%,100%{transform:translateX(-50%) rotate(0) translateY(0)}50%{transform:translateX(-50%) rotate(-5deg) translateY(-3px)}}
+@keyframes pet-role-hold-sway{0%,100%{transform:translateX(-50%) rotate(2deg) translateY(0)}50%{transform:translateX(-50%) rotate(-2deg) translateY(-2px)}}
+@keyframes pet-user-hold-sway{0%,100%{transform:translateX(-50%) rotate(-2deg) translateY(-1px)}50%{transform:translateX(-50%) rotate(2deg) translateY(0)}}
+@keyframes pet-role-resist-pull{from{transform:translateX(-50%) rotate(7deg) translateX(0)}to{transform:translateX(-50%) rotate(12deg) translateX(3px)}}
+@keyframes pet-user-resist-pull{from{transform:translateX(-50%) rotate(-7deg) translateX(0)}to{transform:translateX(-50%) rotate(-12deg) translateX(-3px)}}
