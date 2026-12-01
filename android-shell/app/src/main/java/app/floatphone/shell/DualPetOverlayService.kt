@@ -203,7 +203,6 @@ class DualPetOverlayService : Service() {
         userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", ""), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
-        if (phase == "apology") startKneelAnimation()
     }
     private fun createParams(width: Int, height: Int, x: Int, y: Int) = WindowManager.LayoutParams(
         width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -307,15 +306,6 @@ class DualPetOverlayService : Service() {
                 dragOwner = null
             }
         }
-    }
-
-    private fun startKneelAnimation() {
-        val role = roleView ?: return
-        role.animate().translationY(dp(12f).toFloat()).scaleY(.82f).setDuration(420L).withEndAction {
-            role.animate().translationY(0f).scaleY(1f).setDuration(420L).withEndAction {
-                if (readConfig().optString("phase") == "apology" && roleView === role) startKneelAnimation()
-            }.start()
-        }.start()
     }
 
     private fun animateWindowTo(view: View, params: WindowManager.LayoutParams, targetX: Int, targetY: Int) {
@@ -640,12 +630,42 @@ private class PetAvatarView(
             paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
             paint.alpha = (255 * opacity).roundToInt()
             canvas.drawBitmap(avatar, null, dst, paint)
+            // Animated inward-reaching arms remain visible over generated full-body art.
+            paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 5.5f * density
+            paint.color = bodyColor; paint.alpha = (235 * opacity).roundToInt()
+            val shoulderX = cx + facing * w * .20f
+            val handX = cx + facing * w * (.35f + .17f * armLift)
+            val shoulderY = h * .59f
+            val handY = h * (.70f - .13f * armLift)
+            val armPath = Path().apply {
+                moveTo(shoulderX, shoulderY)
+                cubicTo(shoulderX + facing * w * .13f, shoulderY + 2f * density, handX - facing * w * .04f, handY, handX, handY)
+            }
+            canvas.drawPath(armPath, paint)
+            paint.style = Paint.Style.FILL
+            paint.color = skinColor
+            canvas.drawCircle(handX, handY, 4.2f * density, paint)
+            // A soft cheek tint makes shy/kiss reactions readable even with uploaded art.
+            if (blush) {
+                paint.color = 0x88F18DA8.toInt()
+                canvas.drawCircle(cx - w * .19f, h * .43f, 4.5f * density, paint)
+                canvas.drawCircle(cx + w * .19f, h * .43f, 4.5f * density, paint)
+            }
         } else {
             // Soft chibi fallback with separately animated arms, body and face.
             paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
             paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 7f * density; paint.color = bodyColor
             canvas.drawLine(w * .31f, h * .59f, w * (.16f + .08f * armLift), h * (.76f - .12f * armLift), paint)
             canvas.drawLine(w * .69f, h * .59f, w * (.84f - .08f * armLift), h * (.76f - .12f * armLift), paint)
+            paint.strokeWidth = 5.5f * density
+            val shoulderX = cx + facing * w * .20f
+            val handX = cx + facing * w * (.35f + .17f * armLift)
+            val shoulderY = h * .59f
+            val handY = h * (.70f - .13f * armLift)
+            canvas.drawLine(shoulderX, shoulderY, handX, handY, paint)
+            paint.style = Paint.Style.FILL; paint.color = skinColor
+            canvas.drawCircle(handX, handY, 4.2f * density, paint)
             canvas.drawLine(w * .42f, h * .78f, w * .37f, h * .88f, paint)
             canvas.drawLine(w * .58f, h * .78f, w * .63f, h * .88f, paint)
             paint.style = Paint.Style.FILL; paint.color = bodyColor
