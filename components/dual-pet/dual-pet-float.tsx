@@ -114,8 +114,9 @@ export function DualPetFloat() {
       userLabel: settings.userLabel, roleLabel: settings.roleLabel,
       scale: settings.scale, opacity: settings.opacity,
       userMood: pet.userMood, roleMood: pet.roleMood, affection: pet.affection,
+      phase: pet.phase, interactionPosition: settings.interactionPosition,
     }));
-  }, [settings, pet.userMood, pet.roleMood, pet.affection, nativeOverlayActive]);
+  }, [settings, pet.userMood, pet.roleMood, pet.affection, pet.phase, nativeOverlayActive]);
   useEffect(() => {
     let cancelled = false;
     let userUrl: string | null = null;
