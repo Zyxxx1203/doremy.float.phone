@@ -83,12 +83,25 @@ class DualPetOverlayService : Service() {
             }.getOrDefault(false)
         }
         fun getConfigJson(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CONFIG, "{}") ?: "{}"
-        fun consumePendingEvents(context: Context): String {
+        /** Read without deleting. Events remain durable until WebView confirms processing. */
+        fun getPendingEvents(context: Context): String =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_EVENTS, "[]") ?: "[]"
+
+        /** Remove only events explicitly acknowledged by the WebView after dispatch. */
+        fun acknowledgePendingEvents(context: Context, idsJson: String): Boolean = runCatching {
+            val ids = JSONArray(idsJson)
+            val acknowledged = HashSet<String>()
+            for (index in 0 until ids.length()) ids.optString(index).takeIf { it.isNotBlank() }?.let(acknowledged::add)
+            if (acknowledged.isEmpty()) return@runCatching true
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val raw = prefs.getString(KEY_EVENTS, "[]") ?: "[]"
-            prefs.edit().putString(KEY_EVENTS, "[]").apply()
-            return raw
-        }
+            val current = JSONArray(prefs.getString(KEY_EVENTS, "[]") ?: "[]")
+            val remaining = JSONArray()
+            for (index in 0 until current.length()) {
+                val event = current.optJSONObject(index) ?: continue
+                if (!acknowledged.contains(event.optString("id"))) remaining.put(event)
+            }
+            prefs.edit().putString(KEY_EVENTS, remaining.toString()).commit()
+        }.getOrDefault(false)
         fun stop(context: Context) { runCatching { context.stopService(Intent(context, DualPetOverlayService::class.java)) } }
         @Volatile private var running = false
         fun isRunning(): Boolean = running
@@ -142,7 +155,7 @@ class DualPetOverlayService : Service() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val queue = runCatching { JSONArray(prefs.getString(KEY_EVENTS, "[]")) }.getOrDefault(JSONArray())
         queue.put(event)
-        while (queue.length() > 40) queue.remove(0)
+        while (queue.length() > 100) queue.remove(0)
         prefs.edit().putString(KEY_EVENTS, queue.toString()).apply()
         val detail = event.toString()
         ShellBus.evalJs("window.dispatchEvent(new CustomEvent('floatphone-dual-pet-native-choice',{detail:JSON.parse(${JSONObject.quote(detail)})}))")
@@ -260,7 +273,6 @@ class DualPetOverlayService : Service() {
                             maxX - lp.x <= edgeZone -> maxX
                             else -> lp.x
                         }
-                        val releaseX = lp.x
                         val releaseY = lp.y.coerceIn(0, (resources.displayMetrics.heightPixels - target.height).coerceAtLeast(0))
                         val key = if (who == "user") "user_x" else "role_x"
                         animateWindowTo(target, lp, snappedX, releaseY)
