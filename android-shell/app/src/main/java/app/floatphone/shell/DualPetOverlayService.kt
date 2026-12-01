@@ -156,15 +156,17 @@ class DualPetOverlayService : Service() {
             y = prefs.getInt("idle_y", (height - petHeight - dp(18f)).coerceAtLeast(0)).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
 
+        val userLayout = createParams(petWidth, petHeight, userX, y)
+        userParams = userLayout
         userView = createPetView(userFace, userLabel).also { view ->
-            userParams = createParams(petWidth, petHeight, userX, y)
-            installTouch(view, userParams!!, "user")
-            runCatching { wm.addView(view, userParams) }.onFailure { userView = null }
+            installTouch(view, userLayout, "user")
+            runCatching { wm.addView(view, userLayout) }.onFailure { userView = null }
         }
+        val roleLayout = createParams(petWidth, petHeight, roleX, y)
+        roleParams = roleLayout
         roleView = createPetView(roleFace, roleLabel).also { view ->
-            roleParams = createParams(petWidth, petHeight, roleX, y)
-            installTouch(view, roleParams!!, "role")
-            runCatching { wm.addView(view, roleParams) }.onFailure { roleView = null }
+            installTouch(view, roleLayout, "role")
+            runCatching { wm.addView(view, roleLayout) }.onFailure { roleView = null }
         }
     }
 
