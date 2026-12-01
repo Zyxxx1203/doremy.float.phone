@@ -85,9 +85,11 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
           <path d="M39 75 Q32 78 35 85" fill="none" stroke="#8a5d52" strokeOpacity=".16" strokeWidth="5.5" strokeLinecap="round"/>
           <path d="M39 75 Q32 78 35 85" fill="none" stroke={a.skinColor} strokeWidth="4" strokeLinecap="round"/>
           <g transform={inwardArmTransform}>
+            <g className={`pet-avatar-inward-arm ${armGesture} ${action}`}>
             <path d={inwardArmPath} fill="none" stroke="#8a5d52" strokeOpacity=".18" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
             <path d={inwardArmPath} fill="none" stroke={a.skinColor} strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round"/>
             <circle cx={armGesture === "bonk" ? 78 : armGesture === "scold" ? 81 : armGesture === "pat" ? 64 : armGesture === "hug" ? 53 : armGesture === "kiss" ? 62 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "scold" ? 63 : armGesture === "pat" ? 54 : armGesture === "hug" ? 79 : armGesture === "kiss" ? 59 : 85} r="2.8" fill={a.skinColor}/>
+            </g>
           </g>
         </g>
       </g>
