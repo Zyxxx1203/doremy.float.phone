@@ -168,11 +168,11 @@ class DualPetOverlayService : Service() {
         }
         val roleLp = createParams(petWidth, petHeight, roleX, y); roleParams = roleLp
         roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", "")).also { view ->
-            installTouch(view, roleLp, "role"); runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
+            runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
         val userLp = createParams(petWidth, petHeight, userX, y); userParams = userLp
         userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", "")).also { view ->
-            installTouch(view, userLp, "user"); runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
+            runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
     }
     private fun createParams(width: Int, height: Int, x: Int, y: Int) = WindowManager.LayoutParams(
@@ -273,7 +273,7 @@ class DualPetOverlayService : Service() {
     private fun detectContact() {
         val u = userParams ?: return; val r = roleParams ?: return
         val gap = abs((u.x + u.width / 2) - (r.x + r.width / 2))
-        if (gap <= dp(70f)) {
+        if (gap <= dp(86f)) {
             val config = readConfig()
             if (config.optString("phase") !in setOf("holding", "interaction")) {
                 config.put("phase", "holding").put("action", "hand")
