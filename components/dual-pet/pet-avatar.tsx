@@ -1,9 +1,14 @@
 "use client";
 
+import { useId } from "react";
 import type { PetAppearance } from "@/lib/dual-pet-avatar";
 type Props = { appearance: PetAppearance; mood?: string; phase?: string; action?: string; className?: string };
 
 export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", action = "", className = "" }: Props) {
+  const instanceId = useId().replace(/:/g, "");
+  const gradientId = `pet-cheek-light-${instanceId}`;
+  const shadowId = `pet-soft-shadow-${instanceId}`;
+  const torsoPath = a.body === "round" ? "M37 71 Q50 65 63 71 L68 89 Q50 96 32 89Z" : a.body === "slim" ? "M42 71 Q50 68 58 71 L61 89 Q50 92 39 89Z" : "M39 72 Q50 67 61 72 L65 88 Q50 92 35 88Z";
   const closed = mood === "tired" || mood === "sad" || phase === "apology" || a.eye === "smile";
   const angry = mood === "angry";
   const sad = mood === "sad" || mood === "hurt";
@@ -45,33 +50,37 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const eyeRx = a.eye === "sleepy" ? 6 : a.eye === "phoenix" ? 7 : a.eye === "cat" ? 6.8 : 6.2;
   const eyeRy = a.eye === "sleepy" ? 4 : a.eye === "droopy" ? 8 : a.eye === "phoenix" ? 4.7 : 7.2;
   return <svg className={className} viewBox="0 0 100 100" role="img" aria-label="桌宠形象" xmlns="http://www.w3.org/2000/svg">
-    <defs><linearGradient id="pet-cheek-light" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#fff" stopOpacity=".35"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient><filter id="pet-soft-shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
-    <ellipse cx="50" cy="94" rx="17" ry="3" fill="#382b36" opacity=".12" filter="url(#pet-soft-shadow)"/>
-    <g className={`pet-avatar-body ${phase} ${action}`}>
-      <g className="pet-avatar-body-small">
-        <path d="M39 72 Q50 67 61 72 L65 88 Q50 92 35 88Z" fill={a.topColor} stroke="#493b38" strokeOpacity=".13" strokeWidth="1"/>
+    <defs><linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#fff" stopOpacity=".35"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient><filter id={shadowId} x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
+    <ellipse cx="50" cy="94" rx="17" ry="3" fill="#382b36" opacity=".12" filter={`url(#${shadowId})`}/>
+    <g data-sprite-layer="pose-root" className={`pet-avatar-body ${phase} ${action}`}>
+      <g data-sprite-layer="body-and-outfit" className="pet-avatar-body-small">
+        <path d={torsoPath} fill={a.topColor} stroke="#493b38" strokeOpacity=".13" strokeWidth="1"/>
         {["hoodie","jacket","sports"].includes(a.top) && <path d="M41 72 Q50 66 59 72 L56 78 Q50 75 44 78Z" fill="none" stroke="#fff" strokeOpacity=".6" strokeWidth="1.5"/>}
         {["shirt","suit","uniform","vest"].includes(a.top) && <path d="M46 71 L50 77 L54 71 M50 77 L50 88" fill="none" stroke="#fff" strokeOpacity=".8" strokeWidth="1.3"/>}
         {a.top === "dress" && <path d="M37 81 Q50 86 63 81 L68 91 L32 91Z" fill={a.topColor}/>}
         {a.top === "suit" && <path d="M42 72 L50 80 L58 72 L54 89 L46 89Z" fill="#f5eee5"/>}
         {a.top === "cardigan" && <path d="M40 72 L45 72 L45 89 M60 72 L55 72 L55 89" fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth="2"/>}
-        <path d="M39 87 L47 87 L46 94 L39 94Z M53 87 L61 87 L61 94 L54 94Z" fill={a.bottomColor}/>
-        <path d="M38 94 Q43 91 48 94 M52 94 Q58 91 63 94" fill="none" stroke={a.shoeColor} strokeWidth="3.5" strokeLinecap="round"/>
+        <g data-sprite-layer="bottom">
+          {a.bottom === "skirt" ? <path d="M36 80 Q50 85 64 80 L70 93 Q50 97 30 93Z" fill={a.bottomColor} stroke="#493b38" strokeOpacity=".12" strokeWidth="1"/> : a.bottom === "shorts" ? <path d="M39 85 L49 85 L49 93 L38 93Z M51 85 L61 85 L62 93 L51 93Z" fill={a.bottomColor}/> : <path d="M39 85 L48 85 L47 94 L38 94Z M52 85 L61 85 L62 94 L53 94Z" fill={a.bottomColor}/>}
+        </g>
+        <g data-sprite-layer="shoes" fill={a.shoeColor} stroke="#493b38" strokeOpacity=".12" strokeWidth=".6">
+          {a.shoes === "boots" ? <><path d="M38 90 L47 90 L48 96 L36 96Z"/><path d="M53 90 L62 90 L64 96 L52 96Z"/></> : a.shoes === "maryjane" ? <><path d="M38 92 Q43 89 48 93 L49 96 L36 96Z"/><path d="M52 93 Q57 89 62 92 L64 96 L51 96Z"/><path d="M39 92 L47 93 M53 93 L61 92" fill="none" stroke="#493b38" strokeWidth="1"/></> : <><path d="M38 93 Q43 90 48 93 L49 96 L36 96Z"/><path d="M52 93 Q57 90 62 93 L64 96 L51 96Z"/></>}
+        </g>
         <path d="M39 75 Q32 78 35 85 M61 75 Q68 78 65 85" fill="none" stroke={a.skinColor} strokeWidth="4" strokeLinecap="round"/>
       </g>
-      <g className="pet-avatar-head" style={{transformOrigin:"50px 43px",transform:`rotate(${headTilt}deg)`}}>
-        {hairBack}
-        <path d="M17 39 Q17 15 50 13 Q83 15 83 39 Q83 72 50 76 Q17 72 17 39Z" fill={a.skinColor}/>
-        <path d="M20 30 Q31 12 50 14 Q70 12 80 31" fill="none" stroke="url(#pet-cheek-light)" strokeWidth="5" strokeLinecap="round"/>
-        {fringe}
+      <g data-sprite-layer="head-rig" className="pet-avatar-head" style={{transformOrigin:"50px 43px",transform:`rotate(${headTilt}deg)`}}>
+        <g data-sprite-layer="hair-back">{hairBack}</g>
+        <g data-sprite-layer="face"><path d="M17 39 Q17 15 50 13 Q83 15 83 39 Q83 72 50 76 Q17 72 17 39Z" fill={a.skinColor}/></g>
+        <path d="M20 30 Q31 12 50 14 Q70 12 80 31" fill="none" stroke={`url(#${gradientId})`} strokeWidth="5" strokeLinecap="round"/>
+        <g data-sprite-layer="hair-front">{fringe}</g>
         {longHair && <><path d="M18 39 Q13 62 22 83 L29 84 L28 48Z M82 39 Q87 62 78 83 L71 84 L72 48Z" fill={a.hairColor}/></>}
         {twinHair && <><circle cx="13" cy="34" r="7" fill={a.hairColor}/><circle cx="87" cy="34" r="7" fill={a.hairColor}/></>}
         {ponyHair && <path d="M76 29 Q92 36 88 61" fill="none" stroke={a.hairColor} strokeWidth="8" strokeLinecap="round"/>}
         {a.hair === "hime" && <><path d="M18 40 L18 64 L27 64 L27 42 M82 40 L82 64 L73 64 L73 42" fill={a.hairColor}/></>}
-        <g className="pet-avatar-brows" fill="none" stroke={a.hairColor} strokeWidth="2.3" strokeLinecap="round">
+        <g data-sprite-layer="eyebrows" className="pet-avatar-brows" fill="none" stroke={a.hairColor} strokeWidth="2.3" strokeLinecap="round">
           {angry || a.brow === "sharp" ? <><path d="M31 34 L43 38"/><path d="M57 38 L69 34"/></> : a.brow === "straight" ? <><path d="M31 34 L43 34"/><path d="M57 34 L69 34"/></> : a.brow === "drooped" || sad ? <><path d="M31 36 L42 33"/><path d="M58 33 L69 36"/></> : a.brow === "arched" ? <><path d="M31 36 Q37 27 43 34"/><path d="M57 34 Q63 27 69 36"/></> : <><path d="M32 34 Q37 31 43 34"/><path d="M57 34 Q63 31 68 34"/></>}
         </g>
-        <g className="pet-avatar-eyes">
+        <g data-sprite-layer="eyes" className="pet-avatar-eyes">
           {closed ? <g fill="none" stroke={a.eyeColor} strokeWidth="2.5" strokeLinecap="round"><path d={a.eye === "smile" ? "M30 44 Q37 37 44 44 M56 44 Q63 37 70 44" : `M31 ${eyeY} Q37 48 44 ${eyeY} M56 ${eyeY} Q63 48 69 ${eyeY}`}/></g>
           : <g>{[35,65].map(x=><g key={x}>
             <ellipse cx={x} cy={eyeY} rx={eyeRx} ry={eyeRy} fill="#fff" transform={a.eye === "phoenix" ? `rotate(${x===35?-12:12} ${x} ${eyeY})` : undefined}/>
@@ -82,14 +91,14 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
           </g>)}</g>}
         </g>
         {sad && <path d="M72 48 Q77 55 73 60 Q68 56 72 48Z" fill="#8dc8ec"/>}
-        <g className="pet-avatar-cheeks" fill="#ef929c" opacity={mood==="shy"||happy||sad?".72":".42"}><ellipse cx="27" cy="54" rx="6.5" ry="3.2"/><ellipse cx="73" cy="54" rx="6.5" ry="3.2"/></g>
-        <g className="pet-avatar-mouth" fill="none" stroke="#a85e67" strokeWidth="2" strokeLinecap="round">{angry?<path d="M44 63 L56 61"/>:sad?<path d="M44 64 Q50 57 56 64"/>:happy?<path d="M43 59 Q50 69 57 59"/>:<path d="M46 61 Q50 65 54 61"/>}</g>
-        {a.accessory==="glasses" && <g fill="none" stroke="#49352f" strokeWidth="1.8"><circle cx="35" cy="43" r="9"/><circle cx="65" cy="43" r="9"/><path d="M44 43 H56"/></g>}
+        <g data-sprite-layer="cheeks" className="pet-avatar-cheeks" fill="#ef929c" opacity={mood==="shy"||happy||sad?".72":".42"}><ellipse cx="27" cy="54" rx="6.5" ry="3.2"/><ellipse cx="73" cy="54" rx="6.5" ry="3.2"/></g>
+        <g data-sprite-layer="mouth" className="pet-avatar-mouth" fill="none" stroke="#a85e67" strokeWidth="2" strokeLinecap="round">{angry?<path d="M44 63 L56 61"/>:sad?<path d="M44 64 Q50 57 56 64"/>:happy?<path d="M43 59 Q50 69 57 59"/>:<path d="M46 61 Q50 65 54 61"/>}</g>
+        <g data-sprite-layer="accessory">{a.accessory==="glasses" && <g fill="none" stroke="#49352f" strokeWidth="1.8"><circle cx="35" cy="43" r="9"/><circle cx="65" cy="43" r="9"/><path d="M44 43 H56"/></g>}
         {a.accessory==="hairpin" && <path d="M68 23 l9 4" stroke="#f4c86a" strokeWidth="3.2" strokeLinecap="round"/>}
         {a.accessory==="cap" && <><path d="M17 27 Q50 -1 83 27 L86 31 L14 31Z" fill={a.topColor}/><path d="M48 7 L52 7" stroke="#fff" strokeOpacity=".5" strokeWidth="2"/></>}
         {a.accessory==="headphones" && <><path d="M17 42 Q17 7 50 7 Q83 7 83 42" fill="none" stroke="#6c6687" strokeWidth="5"/><rect x="12" y="38" width="9" height="17" rx="4" fill="#9c91bb"/><rect x="79" y="38" width="9" height="17" rx="4" fill="#9c91bb"/></>}
         {a.accessory==="earrings" && <><circle cx="15" cy="57" r="2.5" fill="#f4c86a"/><circle cx="85" cy="57" r="2.5" fill="#f4c86a"/></>}
-        {a.accessory==="ribbon" && <><path d="M71 20 Q58 10 61 24 Q66 29 71 23 Q76 29 82 24 Q85 10 71 20Z" fill="#e7a7b7"/></>}
+        {a.accessory==="ribbon" && <><path d="M71 20 Q58 10 61 24 Q66 29 71 23 Q76 29 82 24 Q85 10 71 20Z" fill="#e7a7b7"/></>}</g>
       </g>
       {phase==="interaction"&&action==="kiss"&&<text x="80" y="17" fontSize="15" fill="#ed7d9a">♥</text>}
       {phase==="apology"&&<text x="82" y="18" fontSize="12" fill="#8d83b8">✦</text>}
