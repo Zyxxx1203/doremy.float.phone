@@ -643,10 +643,45 @@ private class PetAvatarView(
         paint.color = hair
         canvas.drawOval(RectF(w * .13f, h * .07f, w * .87f, h * .43f), paint)
         val fringe = Path().apply {
-            moveTo(w * .16f, h * .34f); quadTo(w * .25f, h * .13f, w * .43f, h * .25f)
-            quadTo(w * .51f, h * .13f, w * .62f, h * .25f); quadTo(w * .76f, h * .16f, w * .84f, h * .36f)
-            quadTo(w * .68f, h * .29f, w * .58f, h * .37f); quadTo(w * .44f, h * .29f, w * .33f, h * .38f)
-            close()
+            when (hairStyle) {
+                "american-spike" -> {
+                    moveTo(w * .15f, h * .37f); lineTo(w * .22f, h * .19f); lineTo(w * .31f, h * .29f)
+                    lineTo(w * .39f, h * .08f); lineTo(w * .47f, h * .27f); lineTo(w * .56f, h * .10f)
+                    lineTo(w * .62f, h * .29f); lineTo(w * .77f, h * .16f); lineTo(w * .73f, h * .34f)
+                    lineTo(w * .86f, h * .23f); lineTo(w * .84f, h * .39f)
+                    quadTo(w * .68f, h * .30f, w * .58f, h * .39f); lineTo(w * .48f, h * .31f)
+                    lineTo(w * .37f, h * .40f); lineTo(w * .27f, h * .33f); close()
+                }
+                "side-part" -> {
+                    moveTo(w * .15f, h * .37f); quadTo(w * .18f, h * .08f, w * .52f, h * .09f)
+                    quadTo(w * .79f, h * .08f, w * .86f, h * .37f); quadTo(w * .66f, h * .32f, w * .58f, h * .18f)
+                    quadTo(w * .49f, h * .37f, w * .15f, h * .41f); close()
+                }
+                "curtain" -> {
+                    moveTo(w * .15f, h * .37f); quadTo(w * .19f, h * .08f, w * .50f, h * .09f)
+                    quadTo(w * .81f, h * .08f, w * .85f, h * .37f); quadTo(w * .70f, h * .31f, w * .58f, h * .34f)
+                    quadTo(w * .54f, h * .49f, w * .50f, h * .48f); quadTo(w * .46f, h * .35f, w * .41f, h * .34f)
+                    quadTo(w * .27f, h * .31f, w * .15f, h * .41f); close()
+                }
+                "comma" -> {
+                    moveTo(w * .16f, h * .38f); quadTo(w * .18f, h * .09f, w * .51f, h * .09f)
+                    quadTo(w * .83f, h * .10f, w * .85f, h * .39f); quadTo(w * .72f, h * .29f, w * .64f, h * .34f)
+                    quadTo(w * .62f, h * .48f, w * .49f, h * .46f); quadTo(w * .61f, h * .34f, w * .50f, h * .28f)
+                    quadTo(w * .32f, h * .23f, w * .16f, h * .42f); close()
+                }
+                "textured-crop", "micro-fringe" -> {
+                    moveTo(w * .16f, h * .38f); quadTo(w * .20f, h * .09f, w * .50f, h * .09f)
+                    quadTo(w * .81f, h * .09f, w * .85f, h * .38f); quadTo(w * .74f, h * .29f, w * .65f, h * .36f)
+                    lineTo(w * .57f, h * .28f); lineTo(w * .50f, h * .36f); lineTo(w * .42f, h * .28f)
+                    lineTo(w * .34f, h * .37f); quadTo(w * .25f, h * .30f, w * .16f, h * .41f); close()
+                }
+                else -> {
+                    moveTo(w * .16f, h * .34f); quadTo(w * .25f, h * .13f, w * .43f, h * .25f)
+                    quadTo(w * .51f, h * .13f, w * .62f, h * .25f); quadTo(w * .76f, h * .16f, w * .84f, h * .36f)
+                    quadTo(w * .68f, h * .29f, w * .58f, h * .37f); quadTo(w * .44f, h * .29f, w * .33f, h * .38f)
+                    close()
+                }
+            }
         }
         canvas.drawPath(fringe, paint)
         if (hairStyle in setOf("bob","short-bob","hime")) {
