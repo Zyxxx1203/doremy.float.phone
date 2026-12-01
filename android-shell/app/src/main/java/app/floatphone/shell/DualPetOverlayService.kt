@@ -59,7 +59,7 @@ class DualPetOverlayService : Service() {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val current = runCatching { JSONObject(prefs.getString(KEY_CONFIG, "{}") ?: "{}") }.getOrDefault(JSONObject())
             val incoming = runCatching { JSONObject(json.take(1_500_000)) }.getOrNull() ?: return
-            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData")
+            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData", "userAppearance", "roleAppearance")
             var changed = false
             visualKeys.forEach { key ->
                 if (current.opt(key)?.toString() != incoming.opt(key)?.toString()) changed = true
@@ -178,7 +178,7 @@ class DualPetOverlayService : Service() {
         val interacting = phase in setOf("approach", "interaction", "holding", "resisting")
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels; val height = metrics.heightPixels
-        val petWidth = dp(76f * scale); val petHeight = dp(92f * scale)
+        val petWidth = dp(92f * scale); val petHeight = dp(92f * scale)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val userX: Int; val roleX: Int; val userY: Int; val roleY: Int
         if (interacting) {
@@ -196,11 +196,11 @@ class DualPetOverlayService : Service() {
             userY = prefs.getInt("user_y", roleY).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
         val roleLp = createParams(petWidth, petHeight, roleX, roleY); roleParams = roleLp
-        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", ""), phase, config.optString("action", "")).also { view ->
+        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", ""), config.optJSONObject("roleAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
         val userLp = createParams(petWidth, petHeight, userX, userY); userParams = userLp
-        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", ""), phase, config.optString("action", "")).also { view ->
+        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", ""), config.optJSONObject("userAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
     }
@@ -210,7 +210,7 @@ class DualPetOverlayService : Service() {
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
-    private fun createPetView(who: String, mood: String, label: String, avatarData: String, phase: String, action: String) = PetAvatarView(this, who, mood, label, avatarData, opacity, phase, action).apply {
+    private fun createPetView(who: String, mood: String, label: String, avatarData: String, appearance: JSONObject, phase: String, action: String) = PetAvatarView(this, who, mood, label, avatarData, appearance, opacity, phase, action).apply {
         setOnTouchListener { target, event -> handleTouch(target, event, who); true }
     }
 
@@ -498,6 +498,7 @@ private class PetAvatarView(
     private var mood: String,
     private val label: String,
     avatarData: String,
+    private val appearance: JSONObject,
     private val opacity: Float,
     private val petPhase: String,
     private val action: String,
@@ -557,6 +558,145 @@ private class PetAvatarView(
 
     private fun drawHeart(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Int) {
         text(canvas, "♥", x, y, size, 0xFFE88EAE.toInt(), alpha)
+    }
+
+    private fun color(key: String, fallback: Int): Int = runCatching {
+        Color.parseColor(appearance.optString(key, ""))
+    }.getOrDefault(fallback)
+
+    /** Big-head, tiny-body native chibi renderer. Face parts are drawn independently. */
+    private fun drawChibi(canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float, elapsed: Float, armLift: Float, blush: Boolean) {
+        val skin = color("skinColor", skinColor)
+        val hair = color("hairColor", accentColor)
+        val outfit = color("topColor", bodyColor)
+        val pants = color("bottomColor", 0xFF596783.toInt())
+        val eyes = color("eyeColor", 0xFF493B38.toInt())
+        val shoes = color("shoeColor", 0xFFF5EEE5.toInt())
+        val hairStyle = appearance.optString("hair", "short")
+        val accessory = appearance.optString("accessory", "none")
+        val eyeStyle = appearance.optString("eye", "round")
+        val bodySave = canvas.save()
+        // Small body occupies only the lower quarter of the square avatar.
+        paint.reset(); paint.isAntiAlias = true; paint.color = outfit
+        canvas.drawRoundRect(RectF(w * .39f, h * .69f, w * .61f, h * .91f), w * .10f, w * .10f, paint)
+        if (appearance.optString("top") == "hoodie") {
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.4f * density; paint.color = 0x99FFFFFF.toInt()
+            canvas.drawArc(RectF(w * .42f, h * .67f, w * .58f, h * .78f), 180f, 180f, false, paint)
+        }
+        paint.reset(); paint.isAntiAlias = true; paint.color = pants
+        canvas.drawRoundRect(RectF(w * .40f, h * .86f, w * .49f, h * .95f), w * .035f, w * .035f, paint)
+        canvas.drawRoundRect(RectF(w * .51f, h * .86f, w * .60f, h * .95f), w * .035f, w * .035f, paint)
+        paint.color = shoes
+        canvas.drawRoundRect(RectF(w * .37f, h * .93f, w * .49f, h * .975f), w * .025f, w * .025f, paint)
+        canvas.drawRoundRect(RectF(w * .51f, h * .93f, w * .63f, h * .975f), w * .025f, w * .025f, paint)
+        paint.color = skin
+        paint.strokeWidth = 4.5f * density; paint.strokeCap = Paint.Cap.ROUND; paint.style = Paint.Style.STROKE
+        canvas.drawLine(w * .40f, h * .74f, w * (.33f - .04f * armLift), h * (.83f - .10f * armLift), paint)
+        canvas.drawLine(w * .60f, h * .74f, w * (.67f + .04f * armLift), h * (.83f - .10f * armLift), paint)
+        paint.style = Paint.Style.FILL
+        canvas.restoreToCount(bodySave)
+
+        // Head has its own transform: tilt/anticipation no longer rotates the whole character.
+        val headSave = canvas.save()
+        val tilt = when (petPhase) {
+            "apology" -> if (who == "role") 9f else -4f
+            "interaction" -> if (action == "kiss") -6f else 0f
+            "holding" -> if (who == "role") -2.5f else 2.5f
+            "resisting" -> if (who == "role") -10f else 10f
+            else -> kotlin.math.sin(elapsed * 1.4f) * 1.2f
+        }
+        canvas.rotate(tilt, cx, h * .42f)
+        paint.reset(); paint.isAntiAlias = true; paint.color = hair
+        when (hairStyle) {
+            "long" -> {
+                canvas.drawRoundRect(RectF(w * .14f, h * .27f, w * .30f, h * .83f), w * .08f, w * .08f, paint)
+                canvas.drawRoundRect(RectF(w * .70f, h * .27f, w * .86f, h * .83f), w * .08f, w * .08f, paint)
+            }
+            "twin" -> {
+                canvas.drawCircle(w * .13f, h * .35f, w * .105f, paint)
+                canvas.drawCircle(w * .87f, h * .35f, w * .105f, paint)
+            }
+            "bun" -> canvas.drawCircle(w * .72f, h * .10f, w * .13f, paint)
+            "curly" -> {
+                for (i in 0..6) canvas.drawCircle(w * (.23f + i * .09f), h * .20f + if (i % 2 == 0) -w * .035f else 0f, w * .10f, paint)
+            }
+        }
+        // Oversized rounded face.
+        paint.color = skin
+        canvas.drawOval(RectF(w * .15f, h * .12f, w * .85f, h * .77f), paint)
+        // Hair cap and separated fringe silhouette.
+        paint.color = hair
+        canvas.drawOval(RectF(w * .13f, h * .07f, w * .87f, h * .43f), paint)
+        val fringe = Path().apply {
+            moveTo(w * .16f, h * .34f); quadTo(w * .25f, h * .13f, w * .43f, h * .25f)
+            quadTo(w * .51f, h * .13f, w * .62f, h * .25f); quadTo(w * .76f, h * .16f, w * .84f, h * .36f)
+            quadTo(w * .68f, h * .29f, w * .58f, h * .37f); quadTo(w * .44f, h * .29f, w * .33f, h * .38f)
+            close()
+        }
+        canvas.drawPath(fringe, paint)
+        if (hairStyle == "bob") {
+            canvas.drawRoundRect(RectF(w * .14f, h * .32f, w * .25f, h * .63f), w * .06f, w * .06f, paint)
+            canvas.drawRoundRect(RectF(w * .75f, h * .32f, w * .86f, h * .63f), w * .06f, w * .06f, paint)
+        }
+        // Brows.
+        paint.reset(); paint.isAntiAlias = true; paint.color = hair; paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.8f * density; paint.strokeCap = Paint.Cap.ROUND
+        val angry = mood == "angry"; val sad = mood == "sad" || mood == "hurt"
+        val browY = h * .355f
+        if (angry) {
+            canvas.drawLine(w * .30f, browY, w * .43f, browY + w * .035f, paint)
+            canvas.drawLine(w * .57f, browY + w * .035f, w * .70f, browY, paint)
+        } else {
+            canvas.drawLine(w * .30f, browY + if (sad) w * .025f else 0f, w * .43f, browY, paint)
+            canvas.drawLine(w * .57f, browY, w * .70f, browY + if (sad) w * .025f else 0f, paint)
+        }
+        // Iris, pupil and catchlights.
+        paint.style = Paint.Style.FILL
+        val blink = mood == "tired" || mood == "sad" || petPhase == "apology" || (elapsed % 4.1f) > 3.96f
+        for (x in listOf(w * .37f, w * .63f)) {
+            if (blink) {
+                paint.color = eyes; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f * density
+                canvas.drawArc(RectF(x - w * .065f, h * .39f, x + w * .065f, h * .48f), 10f, 160f, false, paint)
+                paint.style = Paint.Style.FILL
+            } else {
+                paint.color = Color.WHITE
+                canvas.drawOval(RectF(x - w * .065f, h * .385f, x + w * .065f, h * .51f), paint)
+                paint.color = eyes
+                val irisW = if (eyeStyle == "cat") w * .035f else w * .045f
+                canvas.drawOval(RectF(x - irisW, h * .405f, x + irisW, h * .50f), paint)
+                paint.color = 0xFF211D25.toInt()
+                canvas.drawOval(RectF(x - w * .018f, h * .415f, x + w * .018f, h * .49f), paint)
+                paint.color = Color.WHITE
+                canvas.drawCircle(x - w * .018f, h * .42f, w * .018f, paint)
+                if (eyeStyle == "sparkle") canvas.drawCircle(x + w * .025f, h * .46f, w * .012f, paint)
+            }
+        }
+        // Cheeks and mouth.
+        paint.color = 0x99EF929C.toInt()
+        canvas.drawOval(RectF(w * .22f, h * .52f, w * .36f, h * .58f), paint)
+        canvas.drawOval(RectF(w * .64f, h * .52f, w * .78f, h * .58f), paint)
+        paint.color = 0xFFA85E67.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f * density
+        val mouth = Path().apply {
+            when {
+                angry -> { moveTo(w * .44f, h * .63f); lineTo(w * .56f, h * .61f) }
+                sad -> { moveTo(w * .44f, h * .64f); quadTo(w * .50f, h * .57f, w * .56f, h * .64f) }
+                mood == "happy" || mood == "shy" -> { moveTo(w * .43f, h * .60f); quadTo(w * .50f, h * .69f, w * .57f, h * .60f) }
+                else -> { moveTo(w * .46f, h * .62f); quadTo(w * .50f, h * .66f, w * .54f, h * .62f) }
+            }
+        }
+        canvas.drawPath(mouth, paint)
+        if (accessory == "glasses") {
+            paint.color = 0xFF49352F.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.6f * density
+            canvas.drawCircle(w * .37f, h * .45f, w * .095f, paint); canvas.drawCircle(w * .63f, h * .45f, w * .095f, paint)
+            canvas.drawLine(w * .465f, h * .45f, w * .535f, h * .45f, paint)
+        } else if (accessory == "hairpin") {
+            paint.color = 0xFFF4C86A.toInt(); paint.strokeWidth = 3f * density
+            canvas.drawLine(w * .67f, h * .22f, w * .77f, h * .25f, paint)
+        } else if (accessory == "cap") {
+            paint.color = outfit; paint.style = Paint.Style.FILL
+            canvas.drawArc(RectF(w * .13f, h * .02f, w * .87f, h * .31f), 180f, 180f, true, paint)
+        }
+        canvas.restoreToCount(headSave)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -663,53 +803,7 @@ private class PetAvatarView(
                 canvas.drawCircle(cx + w * .19f, h * .43f, 4.5f * density, paint)
             }
         } else {
-            // Soft chibi fallback with separately animated arms, body and face.
-            paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
-            paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 7f * density; paint.color = bodyColor
-            canvas.drawLine(w * .31f, h * .59f, w * (.16f + .08f * armLift), h * (.76f - .12f * armLift), paint)
-            canvas.drawLine(w * .69f, h * .59f, w * (.84f - .08f * armLift), h * (.76f - .12f * armLift), paint)
-            paint.strokeWidth = 5.5f * density
-            val shoulderX = cx + facing * w * .20f
-            val handX = cx + facing * w * (.35f + .17f * armLift)
-            val shoulderY = h * .59f
-            val handY = h * (.70f - .13f * armLift)
-            canvas.drawLine(shoulderX, shoulderY, handX, handY, paint)
-            paint.style = Paint.Style.FILL; paint.color = skinColor
-            canvas.drawCircle(handX, handY, 4.2f * density, paint)
-            canvas.drawLine(w * .42f, h * .78f, w * .37f, h * .88f, paint)
-            canvas.drawLine(w * .58f, h * .78f, w * .63f, h * .88f, paint)
-            paint.style = Paint.Style.FILL; paint.color = bodyColor
-            canvas.drawRoundRect(RectF(w * .25f, h * .48f, w * .75f, h * .83f), w * .22f, w * .22f, paint)
-            paint.color = skinColor
-            canvas.drawCircle(cx, h * .30f, w * .29f, paint)
-            paint.color = accentColor
-            canvas.drawCircle(cx - w * .19f, h * .11f, w * .09f, paint)
-            canvas.drawCircle(cx + w * .19f, h * .11f, w * .09f, paint)
-            paint.color = Color.rgb(70, 55, 67); paint.strokeWidth = 2.2f * density
-            val blink = (elapsed % 4.4f) > 4.27f
-            if (!blink) {
-                canvas.drawCircle(cx - w * .105f, h * .30f, w * .025f, paint)
-                canvas.drawCircle(cx + w * .105f, h * .30f, w * .025f, paint)
-            } else {
-                canvas.drawLine(cx - w * .14f, h * .30f, cx - w * .07f, h * .30f, paint)
-                canvas.drawLine(cx + w * .07f, h * .30f, cx + w * .14f, h * .30f, paint)
-            }
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.8f * density
-            when (mood) {
-                "happy" -> canvas.drawArc(RectF(cx - w * .07f, h * .32f, cx + w * .07f, h * .43f), 10f, 160f, false, paint)
-                "sad", "hurt" -> canvas.drawArc(RectF(cx - w * .06f, h * .37f, cx + w * .06f, h * .45f), 190f, 160f, false, paint)
-                "angry" -> {
-                    canvas.drawLine(cx - w * .17f, h * .23f, cx - w * .05f, h * .28f, paint)
-                    canvas.drawLine(cx + w * .05f, h * .28f, cx + w * .17f, h * .23f, paint)
-                    canvas.drawCircle(cx, h * .39f, w * .025f, paint)
-                }
-                else -> canvas.drawCircle(cx, h * .38f, w * .025f, paint)
-            }
-            if (blush) {
-                paint.style = Paint.Style.FILL; paint.color = 0x88F18DA8.toInt()
-                canvas.drawCircle(cx - w * .18f, h * .37f, w * .055f, paint)
-                canvas.drawCircle(cx + w * .18f, h * .37f, w * .055f, paint)
-            }
+            drawChibi(canvas, cx, cy, w, h, elapsed, armLift, blush)
         }
         canvas.restoreToCount(save)
 
