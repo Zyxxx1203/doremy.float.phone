@@ -242,7 +242,7 @@ export function DualPetFloat() {
     }, 400);
   };
   useEffect(() => {
-    type NativePetBridge = { getDualPetConfigJson?: () => string };
+    type NativePetBridge = { getDualPetConfigJson?: () => string; consumeDualPetEvents?: () => string };
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
     if (!bridge?.getDualPetConfigJson) return;
     const sync = () => {
