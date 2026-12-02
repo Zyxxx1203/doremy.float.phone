@@ -59,7 +59,7 @@ class DualPetOverlayService : Service() {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val current = runCatching { JSONObject(prefs.getString(KEY_CONFIG, "{}") ?: "{}") }.getOrDefault(JSONObject())
             val incoming = runCatching { JSONObject(json.take(1_500_000)) }.getOrNull() ?: return
-            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "userMood", "roleMood", "affection", "phase", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData", "userAppearance", "roleAppearance")
+            val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "collapseActionEnabled", "collapsed", "userMood", "roleMood", "affection", "phase", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData", "userAppearance", "roleAppearance")
             var changed = false
             visualKeys.forEach { key ->
                 if (current.opt(key)?.toString() != incoming.opt(key)?.toString()) changed = true
@@ -114,6 +114,7 @@ class DualPetOverlayService : Service() {
     private var userParams: WindowManager.LayoutParams? = null
     private var roleParams: WindowManager.LayoutParams? = null
     private var menuView: FrameLayout? = null
+    private var recallOrb: TextView? = null
     private var scale = 1f
     private var opacity = 1f
     private var dragOwner: String? = null
@@ -166,12 +167,64 @@ class DualPetOverlayService : Service() {
         userView?.let { runCatching { wm.removeView(it) } }
         roleView?.let { runCatching { wm.removeView(it) } }
         menuView?.let { runCatching { wm.removeView(it) } }
-        menuView = null; userView = null; roleView = null; userParams = null; roleParams = null
+        recallOrb?.let { runCatching { wm.removeView(it) } }
+        recallOrb = null; menuView = null; userView = null; roleView = null; userParams = null; roleParams = null
+    }
+
+    private fun showRecallOrb() {
+        if (recallOrb != null || !Settings.canDrawOverlays(this)) return
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val orb = TextView(this).apply {
+            text = "♡"; gravity = Gravity.CENTER; textSize = 25f
+            setTextColor(0xFFD77DA5.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x66FFBFD8); setStroke(dp(1f), 0x99F4BFD4.toInt())
+            }
+            elevation = dp(6f).toFloat()
+            var downX = 0f; var downY = 0f
+            var longTask: Runnable? = null
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        longTask = Runnable {
+                            val config = readConfig().put("collapsed", false)
+                            saveConfig(config)
+                            recallOrb?.let { runCatching { wm.removeView(it) } }
+                            recallOrb = null
+                            showPets()
+                        }.also { main.postDelayed(it, 650L) }
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (abs(event.rawX - downX) + abs(event.rawY - downY) > dp(8f)) {
+                            longTask?.let(main::removeCallbacks); longTask = null
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        longTask?.let(main::removeCallbacks); longTask = null
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        val lp = WindowManager.LayoutParams(dp(46f), dp(46f), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = prefs.getInt("orb_x", dp(12f)).coerceIn(0, (resources.displayMetrics.widthPixels - dp(46f)).coerceAtLeast(0))
+            y = prefs.getInt("orb_y", resources.displayMetrics.heightPixels - dp(220f))
+        }
+        runCatching { wm.addView(orb, lp); recallOrb = orb }
     }
 
     private fun showPets() {
         if (userView != null || roleView != null || !Settings.canDrawOverlays(this)) return
         val config = readConfig()
+        if (config.optBoolean("collapsed", false)) { showRecallOrb(); return }
         scale = config.optDouble("scale", 1.0).toFloat().coerceIn(.75f, 1.35f)
         opacity = config.optDouble("opacity", 1.0).toFloat().coerceIn(.35f, 1f)
         val phase = config.optString("phase", "idle")
@@ -196,11 +249,11 @@ class DualPetOverlayService : Service() {
             userY = prefs.getInt("user_y", roleY).coerceIn(0, (height - petHeight).coerceAtLeast(0))
         }
         val roleLp = createParams(petWidth, petHeight, roleX, roleY); roleParams = roleLp
-        roleView = createPetView("role", config.optString("roleMood", "neutral"), config.optString("roleLabel", "TA"), config.optString("roleAvatarData", ""), config.optJSONObject("roleAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
+        roleView = createPetView("role", config.optString("roleMood", "neutral"), "", config.optString("roleAvatarData", ""), config.optJSONObject("roleAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, roleLp) }.onFailure { roleView = null }
         }
         val userLp = createParams(petWidth, petHeight, userX, userY); userParams = userLp
-        userView = createPetView("user", config.optString("userMood", "neutral"), config.optString("userLabel", "我"), config.optString("userAvatarData", ""), config.optJSONObject("userAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
+        userView = createPetView("user", config.optString("userMood", "neutral"), "", config.optString("userAvatarData", ""), config.optJSONObject("userAppearance") ?: JSONObject(), phase, config.optString("action", "")).also { view ->
             runCatching { wm.addView(view, userLp) }.onFailure { userView = null }
         }
     }
@@ -374,7 +427,7 @@ class DualPetOverlayService : Service() {
             who == "role" -> listOf(
                 Triple("🫱", "牵手", "hand"), Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"),
                 Triple("🫳", "摸头", "pat"), Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
-            )
+            ) + if (readConfig().optBoolean("collapseActionEnabled", true)) listOf(Triple("♡", "收起桌宠", "collapse")) else emptyList()
             isApology -> listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
             else -> listOf(
                 Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
@@ -422,6 +475,13 @@ class DualPetOverlayService : Service() {
 
     private fun applyChoice(who: String, choice: String) {
         val config = readConfig()
+        if (who == "role" && choice == "collapse") {
+            config.put("collapsed", true)
+            saveConfig(config)
+            removePets()
+            showRecallOrb()
+            return
+        }
         if (who == "user") {
             when (choice) {
                 "accept" -> config.put("phase", "holding").put("action", "hand").put("roleMood", "happy")
