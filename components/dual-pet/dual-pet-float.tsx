@@ -494,18 +494,27 @@ export function DualPetFloat() {
     later(() => setPet(current => { const done = { ...current, phase: "holding" as Phase, action: "hand" as Action }; kvSet(STATE_KEY, JSON.stringify(done)); return done; }), 1700);
   };
   const onPetPointerDown = (who: "user" | "role", event: React.PointerEvent<HTMLButtonElement>) => {
+    dragStart.current = { x: event.clientX, y: event.clientY };
     if (pet.phase !== "holding") {
       longPressed.current = false;
+      if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
       longPressTimer.current = window.setTimeout(() => { longPressed.current = true; setMenu(who); }, 520);
       event.currentTarget.setPointerCapture(event.pointerId);
       return;
     }
-    dragStart.current = { x: event.clientX, y: event.clientY };
     setDragging(who);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const onPetPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!dragging || !dragStart.current) return;
+    if (!dragStart.current) return;
+    if (!dragging) {
+      const moved = Math.hypot(event.clientX - dragStart.current.x, event.clientY - dragStart.current.y);
+      if (moved > 8 && longPressTimer.current !== null) {
+        window.clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+      return;
+    }
     const delta = event.clientX - dragStart.current.x;
     const distance = dragging === "user" ? Math.max(0, delta) : Math.max(0, -delta);
     if (Math.abs(delta) > 8) movedDuringDrag.current = true;
