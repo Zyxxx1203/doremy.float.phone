@@ -134,23 +134,34 @@ export function DualPetFloat() {
       image.onerror = () => reject(new Error(src));
       image.src = src;
     });
-    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }) => {
+    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }, hairColor: string) => {
       const canvas = document.createElement("canvas");
       canvas.width = 384;
       canvas.height = 384;
       const context = canvas.getContext("2d");
       if (!context) return "";
-      for (const src of partSources(palette, parts)) {
+      for (const key of PART_ORDER) {
+        const src = partSrc(palette, key, parts[key]);
+        if (!src) continue;
         const image = await loadImage(src);
         context.drawImage(image, 0, 0, 384, 384);
+        if (key === "hair") {
+          // Multiply tints only the non-transparent hair pixels and preserves the original shading.
+          context.globalCompositeOperation = "multiply";
+          context.fillStyle = hairColor;
+          context.fillRect(0, 0, 384, 384);
+          context.globalCompositeOperation = "destination-in";
+          context.drawImage(image, 0, 0, 384, 384);
+          context.globalCompositeOperation = "source-over";
+        }
       }
       return canvas.toDataURL("image/png");
     };
-    Promise.all([compose(settings.userPalette, settings.userParts), compose(settings.rolePalette, settings.roleParts)])
+    Promise.all([compose(settings.userPalette, settings.userParts, settings.userHairColor), compose(settings.rolePalette, settings.roleParts, settings.roleHairColor)])
       .then(([user, role]) => { if (!cancelled) setAvatarData({ user, role }); })
       .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "" }); });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey]);
+  }, [userPartKey, rolePartKey, settings.userHairColor, settings.roleHairColor]);
   useEffect(() => {
     if (pendingInteraction.current) return;
     try {
