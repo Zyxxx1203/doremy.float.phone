@@ -972,20 +972,47 @@ private class PetAvatarView(
             // arm during contact so idle has no duplicate arm.
             if (armLift > .05f) {
                 paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
-                paint.strokeCap = Paint.Cap.ROUND; paint.strokeWidth = 5.5f * density
-                paint.color = bodyColor; paint.alpha = (235 * opacity).roundToInt()
-                val shoulderX = cx + facing * w * .20f
-                val handX = cx + facing * w * (.35f + .17f * armLift)
-                val shoulderY = h * .59f
-                val handY = h * (.70f - .13f * armLift)
-                val armPath = Path().apply {
-                    moveTo(shoulderX, shoulderY)
-                    cubicTo(shoulderX + facing * w * .13f, shoulderY + 2f * density, handX - facing * w * .04f, handY, handX, handY)
+                paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeWidth = 5.5f * density
+                paint.color = color("skinColor", skinColor); paint.alpha = (245 * opacity).roundToInt()
+                val shoulderY = h * .61f
+                if (petPhase == "interaction" && action == "hug") {
+                    // Both arms wrap around the partner-facing side and across the
+                    // front of the tiny torso; hands land on the far side, not in mid-air.
+                    val nearX = cx + facing * w * .19f
+                    val farX = cx - facing * w * .19f
+                    val wrap = Path().apply {
+                        moveTo(nearX, shoulderY)
+                        cubicTo(cx + facing * w * .43f, h * .62f, cx + facing * w * .43f, h * .78f, cx + facing * w * .18f, h * .79f)
+                    }
+                    val counterWrap = Path().apply {
+                        moveTo(farX, shoulderY)
+                        cubicTo(cx - facing * w * .36f, h * .66f, cx - facing * w * .30f, h * .80f, cx + facing * w * .08f, h * .77f)
+                    }
+                    canvas.drawPath(wrap, paint); canvas.drawPath(counterWrap, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(cx + facing * w * .18f, h * .79f, 4.2f * density, paint)
+                    canvas.drawCircle(cx + facing * w * .08f, h * .77f, 4.2f * density, paint)
+                } else if (petPhase == "argument" && action == "bonk" && who == "role") {
+                    // Defensive bonk pose: both forearms rise beside the head.
+                    val left = Path().apply { moveTo(cx - w * .18f, shoulderY); cubicTo(cx - w * .34f, h * .56f, cx - w * .30f, h * .37f, cx - w * .18f, h * .31f) }
+                    val right = Path().apply { moveTo(cx + w * .18f, shoulderY); cubicTo(cx + w * .34f, h * .56f, cx + w * .30f, h * .37f, cx + w * .18f, h * .31f) }
+                    canvas.drawPath(left, paint); canvas.drawPath(right, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(cx - w * .18f, h * .31f, 4.2f * density, paint)
+                    canvas.drawCircle(cx + w * .18f, h * .31f, 4.2f * density, paint)
+                } else {
+                    val shoulderX = cx + facing * w * .20f
+                    val handX = cx + facing * w * (.35f + .17f * armLift)
+                    val handY = h * (.70f - .13f * armLift)
+                    val armPath = Path().apply {
+                        moveTo(shoulderX, shoulderY)
+                        cubicTo(shoulderX + facing * w * .13f, shoulderY + 2f * density, handX - facing * w * .04f, handY, handX, handY)
+                    }
+                    canvas.drawPath(armPath, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(handX, handY, 4.2f * density, paint)
                 }
-                canvas.drawPath(armPath, paint)
-                paint.style = Paint.Style.FILL
-                paint.color = skinColor
-                canvas.drawCircle(handX, handY, 4.2f * density, paint)
             }
             // A soft cheek tint makes shy/kiss reactions readable even with uploaded art.
             if (blush) {
