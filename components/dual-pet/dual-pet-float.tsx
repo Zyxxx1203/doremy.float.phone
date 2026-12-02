@@ -573,7 +573,7 @@ export function DualPetFloat() {
   const userLeft = inContact ? `calc(50% + ${gap / 2}px)` : "calc(100% - 106px)";
   const separated = separatedAt > 0;
   const showHeartLink = separated || pet.phase === "holding" || pet.phase === "resisting";
-  const heartWidth = separated ? "min(58vw, 260px)" : `${Math.max(20, 18 + pull * 1.65)}px`;
+  const heartWidth = separated ? "min(58vw, 260px)" : `${Math.max(20, 18 + Math.abs(pull) * 1.65)}px`;
   if (collapsed) return <div className="dual-pet-root collapsed-orb-root"><button className="dual-pet-recall-orb" aria-label="长按召回桌宠" onPointerDown={onRecallDown} onPointerUp={onRecallEnd} onPointerCancel={onRecallEnd}><span>♡</span></button></div>;
   return (
     <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${inContact && interactionTop ? "interaction-top" : "interaction-bottom"} ${showHeartLink ? "has-heart-link" : ""} ${separated ? "separated" : ""}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` } as React.CSSProperties}>
@@ -616,8 +616,8 @@ export function DualPetFloat() {
       {!separated && pet.phase === "argument" && <div className="dual-pet-action-label">哼！才不理你</div>}
       {!separated && pet.phase === "apology" && <div className="dual-pet-action-label">滑跪求和中…</div>}
       {!separated && pet.phase === "interaction" && <div className="dual-pet-action-label">{pet.action === "kiss" ? "啵啵！" : pet.action === "hug" ? "抱紧紧" : pet.action === "pat" ? "摸摸头" : pet.action === "makeup" ? "疯狂求和…" : "互动中"}</div>}
-      {!separated && pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{pull > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
-      {!separated && pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{pull >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
+      {!separated && pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{Math.abs(pull) > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
+      {!separated && pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{Math.abs(pull) >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
       <span className="dual-pet-sparkle"><Sparkles size={12}/></span>
     </div>
   );
