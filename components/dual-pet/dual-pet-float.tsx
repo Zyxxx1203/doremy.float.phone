@@ -24,6 +24,14 @@ const PET_SPRITE = 96;
 type PartKey = "hair" | "features" | "clothing" | "accessory";
 const PART_ORDER: PartKey[] = ["hair", "features", "clothing", "accessory"];
 const PART_PREFIX: Record<PartKey, string> = { hair: "hair", features: "feat", clothing: "cloth", accessory: "acc" };
+const EXPRESSION_ATLAS = "/dual-pet/expressions/expressions-atlas.svg";
+function expressionTiles(mood: Mood): number[] {
+  if (mood === "shy") return [0];
+  if (mood === "angry") return [1];
+  if (mood === "sad" || mood === "hurt") return [2, 3, 4];
+  if (mood === "happy") return [5, 6, 7];
+  return [];
+}
 function partSrc(palette: string, key: PartKey, id: string): string | null {
   if (key === "accessory" && id === "00") return null;
   return `/dual-pet/parts/${palette}/${PART_PREFIX[key]}-${id}.png`;
@@ -134,7 +142,10 @@ export function DualPetFloat() {
       image.onerror = () => reject(new Error(src));
       image.src = src;
     });
-    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }, hairColor: string) => {
+    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }, hairColor: string, mood: Mood) => {
+      const variants = expressionTiles(mood);
+      const expressionIndex = variants.length ? variants[Math.floor(Math.random() * variants.length)] : -1;
+      const expressionAtlas = expressionIndex >= 0 ? await loadImage(EXPRESSION_ATLAS) : null;
       const canvas = document.createElement("canvas");
       canvas.width = 384;
       canvas.height = 384;
@@ -147,6 +158,12 @@ export function DualPetFloat() {
         if (!src) continue;
         const image = await loadImage(src);
         context.drawImage(image, 0, 0, 384, 384);
+        // PSD expression layers are transparent face overlays. Draw them after
+        // the facial base and before clothing/accessories; Android receives this
+        // same composed PNG, so the two renderers stay visually consistent.
+        if (key === "features" && expressionAtlas && expressionIndex >= 0) {
+          context.drawImage(expressionAtlas, (expressionIndex % 4) * 384, Math.floor(expressionIndex / 4) * 384, 384, 384, 0, 0, 384, 384);
+        }
         if (key === "hair") {
           hairContext.drawImage(image, 0, 0, 384, 384);
           const hex = hairColor.replace("#", "");
@@ -167,11 +184,11 @@ export function DualPetFloat() {
       }
       return { avatar: canvas.toDataURL("image/png"), hair: hairCanvas.toDataURL("image/png") };
     };
-    Promise.all([compose(settings.userPalette, settings.userParts, settings.userHairColor), compose(settings.rolePalette, settings.roleParts, settings.roleHairColor)])
+    Promise.all([compose(settings.userPalette, settings.userParts, settings.userHairColor, pet.userMood), compose(settings.rolePalette, settings.roleParts, settings.roleHairColor, pet.roleMood)])
       .then(([user, role]) => { if (!cancelled) setAvatarData({ user: user.avatar, role: role.avatar, userHair: user.hair, roleHair: role.hair }); })
       .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "", userHair: "", roleHair: "" }); });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey, settings.userHairColor, settings.roleHairColor]);
+  }, [userPartKey, rolePartKey, settings.userHairColor, settings.roleHairColor, pet.userMood, pet.roleMood]);
   useEffect(() => {
     if (pendingInteraction.current) return;
     try {
