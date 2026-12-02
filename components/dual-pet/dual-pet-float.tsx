@@ -145,7 +145,7 @@ export function DualPetFloat() {
     const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }, hairColor: string, mood: Mood) => {
       const variants = expressionTiles(mood);
       const expressionIndex = variants.length ? variants[Math.floor(Math.random() * variants.length)] : -1;
-      const expressionAtlas = expressionIndex >= 0 ? await loadImage(EXPRESSION_ATLAS) : null;
+      const expressionAtlas = expressionIndex >= 0 ? await loadImage(EXPRESSION_ATLAS).catch(() => null) : null;
       const canvas = document.createElement("canvas");
       canvas.width = 384;
       canvas.height = 384;
