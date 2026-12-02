@@ -204,7 +204,7 @@ export function DualPetFloat() {
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
     if (!settings.enabled || !bridge?.setDualPetConfigJson) return;
     bridge.setDualPetConfigJson(JSON.stringify({
-      userLabel: settings.userLabel, roleLabel: settings.roleLabel,
+      userLabel: "", roleLabel: "", collapseActionEnabled: settings.collapseActionEnabled,
       scale: settings.scale, opacity: settings.opacity,
       userMood: pet.userMood, roleMood: pet.roleMood, affection: pet.affection,
       phase: pet.phase, interactionPosition: settings.interactionPosition,
@@ -561,7 +561,6 @@ export function DualPetFloat() {
       </button>
       {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}{settings.collapseActionEnabled && <button onClick={() => { setMenu(null); setCollapsed(true); }}><span>♡</span><span>收起桌宠</span></button>}</div></>}
       {menu === "user" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel user-wheel" onPointerDown={event => event.stopPropagation()}>{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={16}/><span>{moodText[mood]}</span></button>)}</div></>}
-      {roleBubble && <div className="dual-pet-speech-bubble">{roleBubble}<i /></div>}
       {separated && <div className="dual-pet-action-label sad">不要分开嘛…</div>}
       {!separated && pet.phase === "argument" && <div className="dual-pet-action-label">哼！才不理你</div>}
       {!separated && pet.phase === "apology" && <div className="dual-pet-action-label">滑跪求和中…</div>}
