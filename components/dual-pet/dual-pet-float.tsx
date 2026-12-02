@@ -68,7 +68,7 @@ export function DualPetFloat() {
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
   const [separatedAt, setSeparatedAt] = useState(0);
-  const [avatarData, setAvatarData] = useState({ user: "", role: "" });
+  const [avatarData, setAvatarData] = useState({ user: "", role: "", userHair: "", roleHair: "" });
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const movedDuringDrag = useRef(false);
   const longPressTimer = useRef<number | null>(null);
@@ -139,27 +139,31 @@ export function DualPetFloat() {
       canvas.width = 384;
       canvas.height = 384;
       const context = canvas.getContext("2d");
-      if (!context) return "";
+      const hairCanvas = document.createElement("canvas"); hairCanvas.width = 384; hairCanvas.height = 384;
+      const hairContext = hairCanvas.getContext("2d");
+      if (!context || !hairContext) return { avatar: "", hair: "" };
       for (const key of PART_ORDER) {
         const src = partSrc(palette, key, parts[key]);
         if (!src) continue;
         const image = await loadImage(src);
         context.drawImage(image, 0, 0, 384, 384);
         if (key === "hair") {
-          // Multiply tints only the non-transparent hair pixels and preserves the original shading.
-          context.globalCompositeOperation = "multiply";
-          context.fillStyle = hairColor;
-          context.fillRect(0, 0, 384, 384);
-          context.globalCompositeOperation = "destination-in";
-          context.drawImage(image, 0, 0, 384, 384);
-          context.globalCompositeOperation = "source-over";
+          hairContext.drawImage(image, 0, 0, 384, 384);
+          for (const target of [context, hairContext]) {
+            target.globalCompositeOperation = "multiply";
+            target.fillStyle = hairColor;
+            target.fillRect(0, 0, 384, 384);
+            target.globalCompositeOperation = "destination-in";
+            target.drawImage(image, 0, 0, 384, 384);
+            target.globalCompositeOperation = "source-over";
+          }
         }
       }
-      return canvas.toDataURL("image/png");
+      return { avatar: canvas.toDataURL("image/png"), hair: hairCanvas.toDataURL("image/png") };
     };
     Promise.all([compose(settings.userPalette, settings.userParts, settings.userHairColor), compose(settings.rolePalette, settings.roleParts, settings.roleHairColor)])
-      .then(([user, role]) => { if (!cancelled) setAvatarData({ user, role }); })
-      .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "" }); });
+      .then(([user, role]) => { if (!cancelled) setAvatarData({ user: user.avatar, role: role.avatar, userHair: user.hair, roleHair: role.hair }); })
+      .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "", userHair: "", roleHair: "" }); });
     return () => { cancelled = true; };
   }, [userPartKey, rolePartKey, settings.userHairColor, settings.roleHairColor]);
   useEffect(() => {
@@ -556,7 +560,7 @@ export function DualPetFloat() {
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: userLeft, right: "auto", translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
         <div className="dual-pet-layers">
           <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.userPalette, "clothing", settings.userParts.clothing)!} alt="" draggable={false}/></div>
-          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = partSrc(settings.userPalette, key, settings.userParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
+          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.userHair || partSrc(settings.userPalette, key, settings.userParts[key])) : partSrc(settings.userPalette, key, settings.userParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
             <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
             <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
@@ -568,7 +572,7 @@ export function DualPetFloat() {
       <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: roleLeft, right: "auto", translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <div className="dual-pet-layers">
           <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.rolePalette, "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/></div>
-          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = partSrc(settings.rolePalette, key, settings.roleParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
+          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.roleHair || partSrc(settings.rolePalette, key, settings.roleParts[key])) : partSrc(settings.rolePalette, key, settings.roleParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
             <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
             <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
