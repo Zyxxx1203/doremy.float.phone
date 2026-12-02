@@ -156,6 +156,8 @@
 /* Split the PSD composite into a tilting head group and a steady body group. */
 .dual-pet-body-layer,.dual-pet-head-layer{position:absolute;inset:0;pointer-events:none}
 .dual-pet-head-layer{transform-origin:50% 68%;will-change:transform}
+.dual-pet-part-stack{display:contents}
+.dual-pet-expression{z-index:2;pointer-events:none}
 .dual-pet-arm-overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:0}
 .dual-pet-person.user .dual-pet-arm-overlay{transform:scaleX(-1)}
 .dual-pet-arm-overlay path{fill:none;stroke:#33283a;stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
