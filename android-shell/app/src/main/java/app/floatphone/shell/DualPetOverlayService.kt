@@ -115,6 +115,8 @@ class DualPetOverlayService : Service() {
     private var roleParams: WindowManager.LayoutParams? = null
     private var menuView: FrameLayout? = null
     private var recallOrb: TextView? = null
+    private var speechView: FrameLayout? = null
+    private var speechHideTask: Runnable? = null
     private var recallOrb: TextView? = null
     private var scale = 1f
     private var opacity = 1f
@@ -169,9 +171,46 @@ class DualPetOverlayService : Service() {
         roleView?.let { runCatching { wm.removeView(it) } }
         menuView?.let { runCatching { wm.removeView(it) } }
         recallOrb?.let { runCatching { wm.removeView(it) } }
-        recallOrb = null; menuView = null; userView = null; roleView = null; userParams = null; roleParams = null
+        speechHideTask?.let(main::removeCallbacks); speechHideTask = null
+        speechView?.let { runCatching { wm.removeView(it) } }
+        speechView = null; recallOrb = null; menuView = null; userView = null; roleView = null; userParams = null; roleParams = null
     }
 
+    private fun showRoleSpeechBubble() {
+        val role = roleParams ?: return
+        speechHideTask?.let(main::removeCallbacks)
+        speechView?.let { runCatching { wm.removeView(it) } }
+        val mood = readConfig().optString("roleMood", "neutral")
+        val lines = when (mood) {
+            "happy" -> listOf("嘿嘿，喜欢你。", "今天也想黏着你。", "再陪我一会儿嘛。")
+            "sad" -> listOf("我有一点点难过。", "可以抱抱我吗？")
+            "angry" -> listOf("哼，我还没消气呢。", "你先听我说嘛。")
+            "shy" -> listOf("别一直看我啦……", "你这样我会害羞的。")
+            "tired" -> listOf("今天有点累，想靠着你。", "让我歇一会儿嘛。")
+            "hurt" -> listOf("我其实有点委屈。", "你还愿意理我吗？")
+            else -> listOf("嗯？怎么啦？", "我在呢。", "要不要过来陪我？")
+        }
+        val root = FrameLayout(this)
+        val bubble = TextView(this).apply {
+            text = lines.random(); gravity = Gravity.CENTER; textSize = 12f
+            setTextColor(0xFF755365.toInt()); setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF9FFFAFD.toInt()); cornerRadius = dp(15f).toFloat(); setStroke(dp(1f), 0xFFF2C5D8.toInt())
+            }
+        }
+        root.addView(bubble, FrameLayout.LayoutParams(dp(184f), dp(48f)))
+        val tail = TextView(this).apply { text = "▼"; textSize = 10f; gravity = Gravity.CENTER; setTextColor(0xFFF2C5D8.toInt()) }
+        root.addView(tail, FrameLayout.LayoutParams(dp(18f), dp(12f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        val width = dp(184f); val height = dp(60f); val screen = resources.displayMetrics
+        val x = (role.x + role.width / 2 - width / 2).coerceIn(0, (screen.widthPixels - width).coerceAtLeast(0))
+        val y = (role.y - height - dp(4f)).coerceAtLeast(0)
+        val lp = WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+            .apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
+        runCatching { wm.addView(root, lp); speechView = root }
+        speechHideTask = Runnable { speechView?.let { runCatching { wm.removeView(it) } }; speechView = null; speechHideTask = null }
+            .also { main.postDelayed(it, 3200L) }
+    }
     private fun showRecallOrb() {
         if (recallOrb != null || !Settings.canDrawOverlays(this)) return
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -385,12 +424,8 @@ class DualPetOverlayService : Service() {
                     }
                 } else if (!longPressed) {
                     if (who == "role") {
-                        val config = readConfig()
-                        val characterId = config.optString("roleCharacterId", "")
-                        val name = config.optString("roleLabel", "TA")
-                        val avatar = config.optString("roleAvatarData", "")
-                        if (characterId.isNotBlank()) CheckInService.show(this, characterId, name, avatar, CheckInService.SOURCE_USER)
-                        else emitEvent("role", "tap")
+                        showRoleSpeechBubble()
+                        emitEvent("role", "tap")
                     } else {
                         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         runCatching { startActivity(intent) }
