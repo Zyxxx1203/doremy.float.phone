@@ -502,7 +502,7 @@ class DualPetOverlayService : Service() {
             who == "role" -> listOf(
                 Triple("🫱", "牵手", "hand"), Triple("💋", "亲亲", "kiss"), Triple("🤗", "抱抱", "hug"),
                 Triple("🫳", "摸头", "pat"), Triple("👊", "爆锤", "bonk"), Triple("👎", "谴责", "scold"),
-            ) + if (readConfig().optBoolean("collapseActionEnabled", true)) listOf(Triple("♡", "收起桌宠", "collapse")) else emptyList() + if (readConfig().optBoolean("collapseActionEnabled", true)) listOf(Triple("♡", "收起桌宠", "collapse")) else emptyList()
+            ) + if (readConfig().optBoolean("collapseActionEnabled", true)) listOf(Triple("♡", "收起桌宠", "collapse")) else emptyList()
             isApology -> listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
             else -> listOf(
                 Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
@@ -976,7 +976,8 @@ private class PetAvatarView(
             }
             "argument" -> {
                 if (who == "user") { rotation = fast * 8f; sx = 1.035f; effect = "anger" }
-                else { dx = -facing * (4f + abs(fast) * 3f) * density; rotation = -facing * 9f; sx = .93f; sy = 1.05f; effect = "impact" }
+                else if (action == "bonk") { dy += 5f * density; rotation = facing * 7f; sx = .90f; sy = 1.10f; armLift = 1f; effect = "sweat" }
+                else { dy += 3f * density; rotation = -facing * 5f; sx = .96f; sy = 1.04f; effect = "sweat" }
             }
             "apology" -> {
                 if (who == "role") { dy += 7f * density + abs(wave) * 2f * density; rotation = facing * 3f; sx = 1.06f; sy = .82f; armLift = .45f; effect = "sweat" }
