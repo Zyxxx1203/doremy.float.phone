@@ -591,10 +591,10 @@ export function DualPetFloat() {
           <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.userPalette, "clothing", settings.userParts.clothing)!} alt="" draggable={false}/></div>
           <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.userHair || partSrc(settings.userPalette, key, settings.userParts[key])) : partSrc(settings.userPalette, key, settings.userParts[key]); return <span key={key} className="dual-pet-part-stack">{src ? <img className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null}{key === "features" && avatarData.userExpression ? <img className="dual-pet-layer dual-pet-expression" src={avatarData.userExpression} alt="" draggable={false}/> : null}</span>; })}</div>
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
-            <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
-            <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
-            <circle className="pet-hand-inward" cx="91" cy="78" r="4"/>
-            <circle className="pet-hand-outer" cx="9" cy="80" r="4"/>
+            <path className="pet-arm-inward" d={pet.phase === "interaction" && pet.action === "hug" ? "M67 66 C82 67 84 82 68 83 C57 84 52 78 47 75" : "M67 66 C75 66 83 70 91 78"}/>
+            <path className="pet-arm-outer" d={pet.phase === "interaction" && pet.action === "hug" ? "M29 66 C14 67 12 82 28 83 C39 84 44 78 49 75" : "M29 66 C21 68 15 73 9 80"}/>
+            <circle className="pet-hand-inward" cx={pet.phase === "interaction" && pet.action === "hug" ? 47 : 91} cy={pet.phase === "interaction" && pet.action === "hug" ? 75 : 78} r="4"/>
+            <circle className="pet-hand-outer" cx={pet.phase === "interaction" && pet.action === "hug" ? 49 : 9} cy={pet.phase === "interaction" && pet.action === "hug" ? 75 : 80} r="4"/>
           </svg>
         </div>
       </button>
@@ -603,10 +603,10 @@ export function DualPetFloat() {
           <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.rolePalette, "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/></div>
           <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.roleHair || partSrc(settings.rolePalette, key, settings.roleParts[key])) : partSrc(settings.rolePalette, key, settings.roleParts[key]); return <span key={key} className="dual-pet-part-stack">{src ? <img className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null}{key === "features" && avatarData.roleExpression ? <img className="dual-pet-layer dual-pet-expression" src={avatarData.roleExpression} alt="" draggable={false}/> : null}</span>; })}</div>
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
-            <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
-            <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
-            <circle className="pet-hand-inward" cx="91" cy="78" r="4"/>
-            <circle className="pet-hand-outer" cx="9" cy="80" r="4"/>
+            <path className="pet-arm-inward" d={pet.phase === "interaction" && pet.action === "hug" ? "M67 66 C82 67 84 82 68 83 C57 84 52 78 47 75" : "M67 66 C75 66 83 70 91 78"}/>
+            <path className="pet-arm-outer" d={pet.phase === "interaction" && pet.action === "hug" ? "M29 66 C14 67 12 82 28 83 C39 84 44 78 49 75" : "M29 66 C21 68 15 73 9 80"}/>
+            <circle className="pet-hand-inward" cx={pet.phase === "interaction" && pet.action === "hug" ? 47 : 91} cy={pet.phase === "interaction" && pet.action === "hug" ? 75 : 78} r="4"/>
+            <circle className="pet-hand-outer" cx={pet.phase === "interaction" && pet.action === "hug" ? 49 : 9} cy={pet.phase === "interaction" && pet.action === "hug" ? 75 : 80} r="4"/>
           </svg>
         </div>{roleBubble && <div className="dual-pet-speech-bubble">{roleBubble}<i /></div>}
       </button>
