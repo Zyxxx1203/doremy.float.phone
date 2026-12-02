@@ -41,10 +41,6 @@
 
 .dual-pet-person.idle .dual-pet-layers{animation:pet-sprite-idle 3.4s ease-in-out infinite}
 .dual-pet-person.approach .dual-pet-layers{animation:pet-sprite-approach .55s cubic-bezier(.18,.8,.25,1) both}
-.dual-pet-person.interaction.kiss.role .dual-pet-layers{animation:pet-sprite-kiss-role .8s ease-in-out infinite alternate}
-.dual-pet-person.interaction.kiss.user .dual-pet-layers{animation:pet-sprite-kiss-user .8s ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug.role .dual-pet-layers{animation:pet-sprite-hug-role .72s ease-in-out infinite alternate}
-.dual-pet-person.interaction.hug.user .dual-pet-layers{animation:pet-sprite-hug-user .72s ease-in-out infinite alternate}
 .dual-pet-person.interaction.pat .dual-pet-layers{animation:pet-sprite-pat .58s ease-in-out infinite alternate}
 .dual-pet-person.interaction.bonk .dual-pet-layers{animation:pet-sprite-hit .4s cubic-bezier(.2,.8,.3,1) 2}
 .dual-pet-person.interaction.scold .dual-pet-layers{animation:pet-sprite-scold .3s ease-in-out 3}
@@ -154,30 +150,32 @@
 .dual-pet-recall-orb span{line-height:1}
 
 /* Split the PSD composite into a tilting head group and a steady body group. */
-.dual-pet-body-layer,.dual-pet-head-layer{position:absolute;inset:0;pointer-events:none}
-.dual-pet-head-layer{transform-origin:50% 68%;will-change:transform}
-.dual-pet-part-stack{display:contents}
-.dual-pet-expression{z-index:2;pointer-events:none}
-.dual-pet-arm-overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:0}
+.dual-pet-hair-part{z-index:1}
+.dual-pet-features-part{z-index:2}
+.dual-pet-expression{z-index:3;pointer-events:none}
+.dual-pet-clothing-part{z-index:4}
+.dual-pet-accessory-part{z-index:6}
+.dual-pet-head-part{transform-origin:50% 68%;will-change:transform}
+.dual-pet-arm-overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;opacity:0;z-index:5}
 .dual-pet-person.user .dual-pet-arm-overlay{transform:scaleX(-1)}
 .dual-pet-arm-overlay path{fill:none;stroke:#33283a;stroke-width:4.4;stroke-linecap:round;stroke-linejoin:round}
 .dual-pet-arm-overlay .pet-arm-inward{stroke:#f7d9c4;stroke-width:6.5}
 .dual-pet-arm-overlay .pet-arm-outer{stroke:#f7d9c4;stroke-width:6.5}
 .dual-pet-arm-overlay circle{fill:#ffe4d5;stroke:#33283a;stroke-width:1.8}
-.dual-pet-person.holding .dual-pet-arm-overlay,.dual-pet-person.resisting .dual-pet-arm-overlay,.dual-pet-person.interaction .dual-pet-arm-overlay{opacity:1}
+.dual-pet-person.interaction.hug .dual-pet-arm-overlay{opacity:1}
 .dual-pet-person.holding .pet-arm-outer,.dual-pet-person.resisting .pet-arm-outer{opacity:0}
 .dual-pet-person.interaction.hug .pet-arm-outer{opacity:1}
 .dual-pet-person.interaction.hug .pet-arm-inward{transform:translateY(5px) scaleX(.92)}
 .dual-pet-person.interaction.hug .pet-hand-inward{transform:translateY(5px)}
-.dual-pet-person.interaction.kiss .dual-pet-head-layer{animation:dual-pet-head-kiss .62s ease-in-out both}
-.dual-pet-person.interaction.kiss.user .dual-pet-head-layer{animation-name:dual-pet-head-kiss-user}
-.dual-pet-person.interaction.hug .dual-pet-head-layer{animation:dual-pet-head-hug .7s ease-in-out both}
-.dual-pet-person.interaction.pat.role .dual-pet-head-layer{animation:dual-pet-head-pat .6s ease-in-out both}
-.dual-pet-person.argument.bonk.role .dual-pet-head-layer{animation:dual-pet-head-duck .38s ease-in-out 2}
+.dual-pet-person.interaction.kiss .dual-pet-head-part{animation:dual-pet-head-kiss .62s ease-in-out both}
+.dual-pet-person.interaction.kiss.user .dual-pet-head-part{animation-name:dual-pet-head-kiss-user}
+.dual-pet-person.interaction.hug .dual-pet-head-part{animation:dual-pet-head-hug .7s ease-in-out both}
+.dual-pet-person.interaction.pat.role .dual-pet-head-part{animation:dual-pet-head-pat .6s ease-in-out both}
+.dual-pet-person.argument.bonk.role .dual-pet-head-part{animation:dual-pet-head-duck .38s ease-in-out 2}
 .dual-pet-person.argument.bonk.role .dual-pet-arm-overlay{opacity:1}
 .dual-pet-person.argument.bonk.role .pet-arm-inward,.dual-pet-person.argument.bonk.role .pet-arm-outer{transform:translateY(-10px) rotate(-18deg)}
-.dual-pet-person.apology.role .dual-pet-head-layer{animation:dual-pet-head-sad .9s ease-in-out infinite alternate}
-.dual-pet-person.approach .dual-pet-body-layer{animation:dual-pet-body-approach .5s ease-out both}
+.dual-pet-person.apology.role .dual-pet-head-part{animation:dual-pet-head-sad .9s ease-in-out infinite alternate}
+.dual-pet-person.approach .dual-pet-clothing-part{animation:dual-pet-body-approach .5s ease-out both}
 @keyframes dual-pet-head-kiss{to{transform:translate(7px,5px) rotate(9deg)}}
 @keyframes dual-pet-head-kiss-user{to{transform:translate(-7px,5px) rotate(-9deg)}}
 @keyframes dual-pet-head-hug{50%{transform:translateY(3px) rotate(4deg)}}

@@ -5,6 +5,7 @@ import { Heart, Hand, Angry, ThumbsDown, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, pushChatMessage, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
+import { composePet } from "@/lib/dual-pet-compositor";
 import "./dual-pet.css";
 
 type Mood = "neutral" | "happy" | "sad" | "angry" | "shy" | "tired" | "hurt";
@@ -24,17 +25,9 @@ const PET_SPRITE = 96;
 type PartKey = "hair" | "features" | "clothing" | "accessory";
 const PART_ORDER: PartKey[] = ["hair", "features", "clothing", "accessory"];
 const PART_PREFIX: Record<PartKey, string> = { hair: "hair", features: "feat", clothing: "cloth", accessory: "acc" };
-const EXPRESSION_ATLAS = "/dual-pet/expressions/expressions-atlas.webp";
-function expressionTiles(mood: Mood): number[] {
-  if (mood === "shy") return [0];
-  if (mood === "angry") return [1];
-  if (mood === "sad" || mood === "hurt") return [2, 3, 4];
-  if (mood === "happy") return [5, 6, 7];
-  return [];
-}
-function partSrc(palette: string, key: PartKey, id: string): string | null {
+function partSrc(_palette: string, key: PartKey, id: string): string | null {
   if (key === "accessory" && id === "00") return null;
-  return `/dual-pet/parts/${palette}/${PART_PREFIX[key]}-${id}.png`;
+  return `/dual-pet/parts/a/${PART_PREFIX[key]}-${id}.png`;
 }
 function partSources(palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }): string[] {
   return PART_ORDER.map(key => partSrc(palette, key, parts[key])).filter((src): src is string => Boolean(src));
@@ -77,7 +70,7 @@ export function DualPetFloat() {
   const [petOffsets, setPetOffsets] = useState({ user: 0, role: 0 });
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
   const [separatedAt, setSeparatedAt] = useState(0);
-  const [avatarData, setAvatarData] = useState({ user: "", role: "", userHair: "", roleHair: "", userExpression: "", roleExpression: "" });
+  const [avatarData, setAvatarData] = useState({ user: "", role: "", userHair: "", roleHair: "", userFeatures: "", roleFeatures: "", userClothing: "", roleClothing: "", userAccessory: "", roleAccessory: "", userExpression: "", roleExpression: "" });
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const movedDuringDrag = useRef(false);
   const longPressTimer = useRef<number | null>(null);
@@ -133,65 +126,30 @@ export function DualPetFloat() {
     kvSet(PENDING_INTERACTION_KEY, JSON.stringify({ sessionId, action, count: 1 }));
   }, [flushInteraction]);
   useEffect(() => subscribeDualPetSettings(() => setSettings(loadDualPetSettings())), []);
-  const userPartKey = `${settings.userPalette}:${settings.userParts.hair}:${settings.userParts.features}:${settings.userParts.clothing}:${settings.userParts.accessory}`;
-  const rolePartKey = `${settings.rolePalette}:${settings.roleParts.hair}:${settings.roleParts.features}:${settings.roleParts.clothing}:${settings.roleParts.accessory}`;
+  const userPartKey = `${settings.userParts.hair}:${settings.userParts.features}:${settings.userParts.clothing}:${settings.userParts.accessory}`;
+  const rolePartKey = `${settings.roleParts.hair}:${settings.roleParts.features}:${settings.roleParts.clothing}:${settings.roleParts.accessory}`;
+  const userColorKey = JSON.stringify(settings.userColors);
+  const roleColorKey = JSON.stringify(settings.roleColors);
   useEffect(() => {
     let cancelled = false;
-    const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error(src));
-      image.src = src;
+    Promise.all([
+      composePet(settings.userPalette, settings.userParts, settings.userColors, pet.userMood),
+      composePet(settings.rolePalette, settings.roleParts, settings.roleColors, pet.roleMood),
+    ]).then(([user, role]) => {
+      if (cancelled) return;
+      setAvatarData({
+        user: user.avatar, role: role.avatar,
+        userHair: user.hair, roleHair: role.hair,
+        userFeatures: user.features, roleFeatures: role.features,
+        userClothing: user.clothing, roleClothing: role.clothing,
+        userAccessory: user.accessory, roleAccessory: role.accessory,
+        userExpression: user.expression, roleExpression: role.expression,
+      });
+    }).catch(() => {
+      if (!cancelled) setAvatarData({ user: "", role: "", userHair: "", roleHair: "", userFeatures: "", roleFeatures: "", userClothing: "", roleClothing: "", userAccessory: "", roleAccessory: "", userExpression: "", roleExpression: "" });
     });
-    const compose = async (palette: string, parts: { hair: string; features: string; clothing: string; accessory: string }, hairColor: string, mood: Mood) => {
-      const variants = expressionTiles(mood);
-      const expressionIndex = variants.length ? variants[Math.floor(Math.random() * variants.length)] : -1;
-      const expressionAtlas = expressionIndex >= 0 ? await loadImage(EXPRESSION_ATLAS).catch(() => null) : null;
-      const canvas = document.createElement("canvas");
-      canvas.width = 384;
-      canvas.height = 384;
-      const context = canvas.getContext("2d");
-      const hairCanvas = document.createElement("canvas"); hairCanvas.width = 384; hairCanvas.height = 384;
-      const hairContext = hairCanvas.getContext("2d");
-      if (!context || !hairContext) return { avatar: "", hair: "", expression: "" };
-      const expressionCanvas = document.createElement("canvas"); expressionCanvas.width = 384; expressionCanvas.height = 384;
-      const expressionContext = expressionCanvas.getContext("2d");
-      for (const key of PART_ORDER) {
-        const src = partSrc(palette, key, parts[key]);
-        if (!src) continue;
-        const image = await loadImage(src);
-        context.drawImage(image, 0, 0, 384, 384);
-        // PSD expression layers are transparent face overlays. Draw them after
-        // the facial base and before clothing/accessories; Android receives this
-        // same composed PNG, so the two renderers stay visually consistent.
-        if (key === "features" && expressionAtlas && expressionIndex >= 0) {
-          if (expressionContext) expressionContext.drawImage(expressionAtlas, (expressionIndex % 4) * (expressionAtlas.naturalWidth / 4), Math.floor(expressionIndex / 4) * (expressionAtlas.naturalHeight / 2), expressionAtlas.naturalWidth / 4, expressionAtlas.naturalHeight / 2, 0, 0, 384, 384);
-        }
-        if (key === "hair") {
-          hairContext.drawImage(image, 0, 0, 384, 384);
-          const hex = hairColor.replace("#", "");
-          const tintRgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
-          for (const target of [context, hairContext]) {
-            const frame = target.getImageData(0, 0, 384, 384);
-            const pixels = frame.data;
-            for (let index = 0; index < pixels.length; index += 4) {
-              if (pixels[index + 3] === 0) continue;
-              const luminance = (pixels[index] * 0.2126 + pixels[index + 1] * 0.7152 + pixels[index + 2] * 0.0722) / 255;
-              pixels[index] = tintRgb[0] * luminance;
-              pixels[index + 1] = tintRgb[1] * luminance;
-              pixels[index + 2] = tintRgb[2] * luminance;
-            }
-            target.putImageData(frame, 0, 0);
-          }
-        }
-      }
-      return { avatar: canvas.toDataURL("image/png"), hair: hairCanvas.toDataURL("image/png"), expression: expressionContext && expressionIndex >= 0 ? expressionCanvas.toDataURL("image/png") : "" };
-    };
-    Promise.all([compose(settings.userPalette, settings.userParts, settings.userHairColor, pet.userMood), compose(settings.rolePalette, settings.roleParts, settings.roleHairColor, pet.roleMood)])
-      .then(([user, role]) => { if (!cancelled) setAvatarData({ user: user.avatar, role: role.avatar, userHair: user.hair, roleHair: role.hair, userExpression: user.expression, roleExpression: role.expression }); })
-      .catch(() => { if (!cancelled) setAvatarData({ user: "", role: "", userHair: "", roleHair: "", userExpression: "", roleExpression: "" }); });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey, settings.userHairColor, settings.roleHairColor, pet.userMood, pet.roleMood]);
+  }, [userPartKey, rolePartKey, userColorKey, roleColorKey, pet.userMood, pet.roleMood]);
   useEffect(() => {
     if (pendingInteraction.current) return;
     try {
@@ -588,8 +546,11 @@ export function DualPetFloat() {
       </div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: userLeft, right: "auto", translate: `${petOffsets.user + (dragging === "user" ? pull : 0)}px 0` }} onClick={event => tapPet("user", event)} aria-label="我的小人">
         <div className="dual-pet-layers">
-          <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.userPalette, "clothing", settings.userParts.clothing)!} alt="" draggable={false}/></div>
-          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.userHair || partSrc(settings.userPalette, key, settings.userParts[key])) : partSrc(settings.userPalette, key, settings.userParts[key]); return <span key={key} className="dual-pet-part-stack">{src ? <img className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null}{key === "features" && avatarData.userExpression ? <img className="dual-pet-layer dual-pet-expression" src={avatarData.userExpression} alt="" draggable={false}/> : null}</span>; })}</div>
+          <img className="dual-pet-layer dual-pet-hair-part dual-pet-head-part" src={avatarData.userHair || partSrc("a", "hair", settings.userParts.hair)!} alt="" draggable={false}/>
+          <img className="dual-pet-layer dual-pet-features-part dual-pet-head-part" src={avatarData.userFeatures || partSrc("a", "features", settings.userParts.features)!} alt="" draggable={false}/>
+          {avatarData.userExpression ? <img className="dual-pet-layer dual-pet-expression dual-pet-head-part" src={avatarData.userExpression} alt="" draggable={false}/> : null}
+          <img className="dual-pet-layer dual-pet-clothing-part" src={avatarData.userClothing || partSrc("a", "clothing", settings.userParts.clothing)!} alt="" draggable={false}/>
+          {(avatarData.userAccessory || partSrc("a", "accessory", settings.userParts.accessory)) ? <img className="dual-pet-layer dual-pet-accessory-part dual-pet-head-part" src={avatarData.userAccessory || partSrc("a", "accessory", settings.userParts.accessory)!} alt="" draggable={false}/> : null}
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
             <path className="pet-arm-inward" d={pet.phase === "interaction" && pet.action === "hug" ? "M67 66 C82 67 84 82 68 83 C57 84 52 78 47 75" : pet.phase === "argument" && pet.action === "bonk" && pet.userMood === "sad" ? "M67 66 C83 58 81 39 68 29" : "M67 66 C75 66 83 70 91 78"}/>
             <path className="pet-arm-outer" d={pet.phase === "interaction" && pet.action === "hug" ? "M29 66 C14 67 12 82 28 83 C39 84 44 78 49 75" : pet.phase === "argument" && pet.action === "bonk" && pet.userMood === "sad" ? "M29 66 C13 58 15 39 28 29" : "M29 66 C21 68 15 73 9 80"}/>
@@ -600,8 +561,11 @@ export function DualPetFloat() {
       </button>
       <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: roleLeft, right: "auto", translate: `${petOffsets.role + (dragging === "role" ? pull : 0)}px 0` }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <div className="dual-pet-layers">
-          <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.rolePalette, "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/></div>
-          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = key === "hair" ? (avatarData.roleHair || partSrc(settings.rolePalette, key, settings.roleParts[key])) : partSrc(settings.rolePalette, key, settings.roleParts[key]); return <span key={key} className="dual-pet-part-stack">{src ? <img className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null}{key === "features" && avatarData.roleExpression ? <img className="dual-pet-layer dual-pet-expression" src={avatarData.roleExpression} alt="" draggable={false}/> : null}</span>; })}</div>
+          <img className="dual-pet-layer dual-pet-hair-part dual-pet-head-part" src={avatarData.roleHair || partSrc("a", "hair", settings.roleParts.hair)!} alt="" draggable={false}/>
+          <img className="dual-pet-layer dual-pet-features-part dual-pet-head-part" src={avatarData.roleFeatures || partSrc("a", "features", settings.roleParts.features)!} alt="" draggable={false}/>
+          {avatarData.roleExpression ? <img className="dual-pet-layer dual-pet-expression dual-pet-head-part" src={avatarData.roleExpression} alt="" draggable={false}/> : null}
+          <img className="dual-pet-layer dual-pet-clothing-part" src={avatarData.roleClothing || partSrc("a", "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/>
+          {(avatarData.roleAccessory || partSrc("a", "accessory", settings.roleParts.accessory)) ? <img className="dual-pet-layer dual-pet-accessory-part dual-pet-head-part" src={avatarData.roleAccessory || partSrc("a", "accessory", settings.roleParts.accessory)!} alt="" draggable={false}/> : null}
           <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
             <path className="pet-arm-inward" d={pet.phase === "interaction" && pet.action === "hug" ? "M67 66 C82 67 84 82 68 83 C57 84 52 78 47 75" : "M67 66 C75 66 83 70 91 78"}/>
             <path className="pet-arm-outer" d={pet.phase === "interaction" && pet.action === "hug" ? "M29 66 C14 67 12 82 28 83 C39 84 44 78 49 75" : "M29 66 C21 68 15 73 9 80"}/>

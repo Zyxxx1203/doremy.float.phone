@@ -970,7 +970,7 @@ private class PetAvatarView(
             canvas.drawBitmap(avatar, null, dst, paint)
             // The sprite already has resting arms; only draw the native reaching
             // arm during contact so idle has no duplicate arm.
-            if (armLift > .05f) {
+            if (armLift > .05f && action != "hand" && petPhase != "holding" && petPhase != "resisting") {
                 paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE
                 paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
                 paint.strokeWidth = 5.5f * density
