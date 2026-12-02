@@ -6,7 +6,7 @@ import { DEFAULT_PET_APPEARANCE, type PetAppearance } from "@/lib/dual-pet-avata
 export type PetParts = { hair: string; features: string; clothing: string; accessory: string };
 export type PetPalette = "a" | "b";
 export type DualPetSettings = {
-  enabled: boolean; scale: number; opacity: number; showAffection: boolean;
+  enabled: boolean; scale: number; opacity: number; showAffection: boolean; collapseActionEnabled: boolean; userHairColor: string; roleHairColor: string;
   interactionPosition: "auto" | "top" | "bottom"; userLabel: string; roleLabel: string;
   userAppearance: PetAppearance; roleAppearance: PetAppearance; userAvatarRef?: string; roleAvatarRef?: string;
   userParts: PetParts; roleParts: PetParts; userPalette: PetPalette; rolePalette: PetPalette;
@@ -17,7 +17,7 @@ export const DEFAULT_USER_PARTS: PetParts = { hair: "01", features: "04", clothi
 export const DEFAULT_ROLE_PARTS: PetParts = { hair: "05", features: "02", clothing: "03", accessory: "02" };
 const KEY = "ai_phone_dual_pet_settings_v1";
 export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
-  enabled: false, scale: 1, opacity: 1, showAffection: true, interactionPosition: "auto",
+  enabled: false, scale: 1, opacity: 1, showAffection: false, collapseActionEnabled: true, userHairColor: "#5b4638", roleHairColor: "#35435c", interactionPosition: "auto",
   userLabel: "我", roleLabel: "TA", userAppearance: { ...DEFAULT_PET_APPEARANCE },
   roleAppearance: { ...DEFAULT_PET_APPEARANCE, hair: "long", hairColor: "#2f3548", top: "shirt", topColor: "#8da88b" },
   userParts: { ...DEFAULT_USER_PARTS }, roleParts: { ...DEFAULT_ROLE_PARTS },
@@ -83,7 +83,10 @@ export function loadDualPetSettings(): DualPetSettings {
       roleParts: normalizeParts(value.roleParts, DEFAULT_DUAL_PET_SETTINGS.roleParts),
       userPalette: normalizePalette(value.userPalette, DEFAULT_DUAL_PET_SETTINGS.userPalette),
       rolePalette: normalizePalette(value.rolePalette, DEFAULT_DUAL_PET_SETTINGS.rolePalette),
-      showAffection: value.showAffection !== false,
+      showAffection: false,
+      collapseActionEnabled: value.collapseActionEnabled !== false,
+      userHairColor: typeof value.userHairColor === "string" && /^#[0-9a-f]{6}$/i.test(value.userHairColor) ? value.userHairColor : DEFAULT_DUAL_PET_SETTINGS.userHairColor,
+      roleHairColor: typeof value.roleHairColor === "string" && /^#[0-9a-f]{6}$/i.test(value.roleHairColor) ? value.roleHairColor : DEFAULT_DUAL_PET_SETTINGS.roleHairColor,
       interactionPosition: ["auto","top","bottom"].includes(String(value.interactionPosition)) ? value.interactionPosition as DualPetSettings["interactionPosition"] : "auto",
       scale: Math.max(.75,Math.min(1.35,Number(value.scale)||1)), opacity: Math.max(.35,Math.min(1,Number(value.opacity)||1)),
       interactionFrequency: ["low","normal","high"].includes(String(value.interactionFrequency)) ? value.interactionFrequency as DualPetSettings["interactionFrequency"] : "normal",

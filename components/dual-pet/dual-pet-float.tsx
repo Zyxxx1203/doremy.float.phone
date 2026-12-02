@@ -62,6 +62,9 @@ export function DualPetFloat() {
   const [pet, setPet] = useState<PetState>(readState);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const [roleBubble, setRoleBubble] = useState("");
+  const bubbleTimer = useRef<number | null>(null);
+  const recallTimer = useRef<number | null>(null);
   const [pull, setPull] = useState(0);
   const [dragging, setDragging] = useState<"user" | "role" | null>(null);
   const [separatedAt, setSeparatedAt] = useState(0);
@@ -73,6 +76,11 @@ export function DualPetFloat() {
   const timers = useRef<number[]>([]);
   const pendingInteraction = useRef<{ sessionId: string; action: Action; count: number; timer: number } | null>(null);
   const persist = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
+  const speakAsRole = useCallback(() => {
+    const lines: Record<Mood,string[]> = { neutral:["嗯？怎么啦？","我在呢。","要不要过来陪我？"], happy:["嘿嘿，喜欢你。","今天也想黏着你。","再陪我一会儿嘛。"], sad:["是不是我哪里做得不好？","我有一点点难过。","可以抱抱我吗？"], angry:["哼，我还没消气呢。","你先听我说嘛。"], shy:["别一直看我啦……","你这样我会害羞的。","再靠近一点点？"], tired:["今天有点累，想靠着你。","让我歇一会儿嘛。"], hurt:["我其实有点委屈。","你还愿意理我吗？"] };
+    const choices=lines[pet.roleMood]||lines.neutral; setRoleBubble(choices[Math.floor(Math.random()*choices.length)]);
+    if(bubbleTimer.current!==null) window.clearTimeout(bubbleTimer.current); bubbleTimer.current=window.setTimeout(()=>setRoleBubble(""),3200);
+  },[pet.roleMood]);
   const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
   useEffect(() => {
     if (!separatedAt) return;
@@ -488,9 +496,10 @@ export function DualPetFloat() {
   if (!settings.enabled || nativeOverlayActive) return null;
   const interactionTop = settings.interactionPosition === "top" || (settings.interactionPosition === "auto" && typeof window !== "undefined" && window.innerWidth < 700);
   const tapPet = (who: "user" | "role", event: React.MouseEvent<HTMLButtonElement>) => {
-    if (collapsed) { setCollapsed(false); return; }
+    if (collapsed) return;
     if (movedDuringDrag.current) { movedDuringDrag.current = false; return; }
     if (longPressed.current) { longPressed.current = false; return; }
+    if (who === "role") speakAsRole();
     const rect = event.currentTarget.getBoundingClientRect();
     const touchedHead = event.clientY < rect.top + rect.height * 0.68;
     setPet(current => {
@@ -501,6 +510,8 @@ export function DualPetFloat() {
       return next;
     });
   };
+  const onRecallDown = (event: React.PointerEvent<HTMLButtonElement>) => { event.currentTarget.setPointerCapture(event.pointerId); recallTimer.current=window.setTimeout(()=>setCollapsed(false),650); };
+  const onRecallEnd = () => { if(recallTimer.current!==null){window.clearTimeout(recallTimer.current);recallTimer.current=null;} };
   const sharedProps = (who: "user" | "role") => ({
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => onPetPointerDown(who, event),
     onPointerMove: onPetPointerMove,
@@ -519,9 +530,9 @@ export function DualPetFloat() {
   const separated = separatedAt > 0;
   const showHeartLink = separated || pet.phase === "holding" || pet.phase === "resisting";
   const heartWidth = separated ? "min(58vw, 260px)" : `${Math.max(20, 18 + pull * 1.65)}px`;
+  if (collapsed) return <div className="dual-pet-root collapsed-orb-root"><button className="dual-pet-recall-orb" aria-label="长按召回桌宠" onPointerDown={onRecallDown} onPointerUp={onRecallEnd} onPointerCancel={onRecallEnd}><span>♡</span></button></div>;
   return (
     <div className={`dual-pet-root ${collapsed ? "collapsed" : ""} ${inContact && interactionTop ? "interaction-top" : "interaction-bottom"} ${showHeartLink ? "has-heart-link" : ""} ${separated ? "separated" : ""}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` } as React.CSSProperties}>
-      {settings.showAffection && <div className="dual-pet-affection"><Heart size={12} fill="currentColor" /> {pet.affection}<span>{pet.affection < 20 ? "冷淡" : pet.affection < 40 ? "别扭" : pet.affection < 60 ? "日常" : pet.affection < 80 ? "亲近" : "黏人"}</span></div>}
       {pet.showApology && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={() => persist({ ...pet, phase: "idle", action: null, showApology: false })}>再等等</button></div>}
       {showHeartLink && <div className={`dual-pet-heart-link ${separated ? "broken" : pet.phase === "resisting" ? "stretching" : "holding"}`} style={{ width: heartWidth }} aria-hidden="true">
         <svg viewBox="0 0 100 46" preserveAspectRatio="none">
@@ -532,20 +543,20 @@ export function DualPetFloat() {
         <span className="dual-pet-heart-link-heart">♥</span>
       </div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: userLeft, right: "auto", translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
-        <div className="dual-pet-layers">{partSources(settings.userPalette, settings.userParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div><span className="dual-pet-caption">{settings.userLabel}</span>
+        <div className="dual-pet-layers">{partSources(settings.userPalette, settings.userParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div>
       </button>
       <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: roleLeft, right: "auto", translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
-        <div className="dual-pet-layers">{partSources(settings.rolePalette, settings.roleParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div><span className="dual-pet-caption">{settings.roleLabel}</span>
+        <div className="dual-pet-layers">{partSources(settings.rolePalette, settings.roleParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div>
       </button>
-      {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}</div></>}
+      {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}{settings.collapseActionEnabled && <button onClick={() => { setMenu(null); setCollapsed(true); }}><span>♡</span><span>收起桌宠</span></button>}</div></>}
       {menu === "user" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel user-wheel" onPointerDown={event => event.stopPropagation()}>{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={16}/><span>{moodText[mood]}</span></button>)}</div></>}
+      {roleBubble && <div className="dual-pet-speech-bubble">{roleBubble}<i /></div>}
       {separated && <div className="dual-pet-action-label sad">不要分开嘛…</div>}
       {!separated && pet.phase === "argument" && <div className="dual-pet-action-label">哼！才不理你</div>}
       {!separated && pet.phase === "apology" && <div className="dual-pet-action-label">滑跪求和中…</div>}
       {!separated && pet.phase === "interaction" && <div className="dual-pet-action-label">{pet.action === "kiss" ? "啵啵！" : pet.action === "hug" ? "抱紧紧" : pet.action === "pat" ? "摸摸头" : pet.action === "makeup" ? "疯狂求和…" : "互动中"}</div>}
       {!separated && pet.phase === "holding" && <div className="dual-pet-pull-zone"><span style={{ transform: `scaleX(${1 + pull / 65})` }}>♡</span><small>{pull > 8 ? "再用力一点…" : "牵着手，不想放开"}</small></div>}
       {!separated && pet.phase === "resisting" && <div className="dual-pet-pull-zone resisting"><span style={{ transform: `scaleX(${1 + pull / 45})` }}>♡</span><small>{pull >= 82 ? "快分开了！" : "TA 正拉着你的手…"}</small></div>}
-      <button className="dual-pet-collapse" onClick={() => setCollapsed(value => !value)}>{collapsed ? "展开" : "收纳"}</button>
       <span className="dual-pet-sparkle"><Sparkles size={12}/></span>
     </div>
   );
