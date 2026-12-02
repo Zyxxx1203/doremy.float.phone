@@ -554,10 +554,28 @@ export function DualPetFloat() {
         <span className="dual-pet-heart-link-heart">♥</span>
       </div>}
       <button {...sharedProps("user")} className={`dual-pet-person user ${pet.userMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: userLeft, right: "auto", translate: dragging === "user" ? `${pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("user", event)} aria-label="我的小人">
-        <div className="dual-pet-layers">{partSources(settings.userPalette, settings.userParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div>
+        <div className="dual-pet-layers">
+          <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.userPalette, "clothing", settings.userParts.clothing)!} alt="" draggable={false}/></div>
+          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = partSrc(settings.userPalette, key, settings.userParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
+          <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
+            <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
+            <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
+            <circle className="pet-hand-inward" cx="91" cy="78" r="4"/>
+            <circle className="pet-hand-outer" cx="9" cy="80" r="4"/>
+          </svg>
+        </div>
       </button>
       <button {...sharedProps("role")} className={`dual-pet-person role ${pet.roleMood} ${pet.phase} ${pet.action ?? ""} ${collapsed ? "collapsed" : ""}`} style={{ left: roleLeft, right: "auto", translate: dragging === "role" ? `${-pull * 0.55}px 0` : "0 0" }} onClick={event => tapPet("role", event)} aria-label="角色小人">
-        <div className="dual-pet-layers">{partSources(settings.rolePalette, settings.roleParts).map(src => <img key={src} className="dual-pet-layer" src={src} alt="" draggable={false} />)}</div>{roleBubble && <div className="dual-pet-speech-bubble">{roleBubble}<i /></div>}
+        <div className="dual-pet-layers">
+          <div className="dual-pet-body-layer"><img className="dual-pet-layer" src={partSrc(settings.rolePalette, "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/></div>
+          <div className="dual-pet-head-layer">{(["hair", "features", "accessory"] as const).map(key => { const src = partSrc(settings.rolePalette, key, settings.roleParts[key]); return src ? <img key={key} className={`dual-pet-layer part-${key}`} src={src} alt="" draggable={false}/> : null; })}</div>
+          <svg className="dual-pet-arm-overlay" viewBox="0 0 96 96" aria-hidden="true">
+            <path className="pet-arm-inward" d="M67 66 C75 66 83 70 91 78"/>
+            <path className="pet-arm-outer" d="M29 66 C21 68 15 73 9 80"/>
+            <circle className="pet-hand-inward" cx="91" cy="78" r="4"/>
+            <circle className="pet-hand-outer" cx="9" cy="80" r="4"/>
+          </svg>
+        </div>{roleBubble && <div className="dual-pet-speech-bubble">{roleBubble}<i /></div>}
       </button>
       {menu === "role" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel role-wheel" onPointerDown={event => event.stopPropagation()}>{ACTIONS.map(({ id: actionId, label, icon: Icon }) => <button key={actionId} onClick={() => runAction(actionId)}><Icon size={17}/><span>{label}</span></button>)}{settings.collapseActionEnabled && <button onClick={() => { setMenu(null); setCollapsed(true); }}><span>♡</span><span>收起桌宠</span></button>}</div></>}
       {menu === "user" && <><button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} /><div className="dual-pet-wheel user-wheel" onPointerDown={event => event.stopPropagation()}>{MOODS.map(mood => <button key={mood} onClick={() => setMood(mood)}><Smile size={16}/><span>{moodText[mood]}</span></button>)}</div></>}
