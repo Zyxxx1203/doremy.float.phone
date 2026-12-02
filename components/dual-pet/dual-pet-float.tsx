@@ -512,14 +512,15 @@ export function DualPetFloat() {
     if (Math.hypot(dx, dy) > 8) { movedDuringDrag.current = true; if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; } }
     if (pet.phase === "holding" || pet.phase === "resisting") {
       const outward = dragging === "user" ? Math.max(0, dx) : Math.max(0, -dx);
-      setPull(Math.min(120, outward));
+      setPull(dx);
       if (outward > 8 && pet.phase === "holding") setPet(current => { if (current.phase !== "holding") return current; const next = { ...current, phase: "resisting" as Phase }; kvSet(STATE_KEY, JSON.stringify(next)); return next; });
     } else setPull(dx);
   };
   const onPetPointerUp = (who: "user" | "role", event: React.PointerEvent<HTMLButtonElement>) => {
     if (longPressTimer.current !== null) { window.clearTimeout(longPressTimer.current); longPressTimer.current = null; }
     if (pet.phase === "holding" || pet.phase === "resisting") {
-      if (pull >= 82) { recordInteraction("separate"); setSeparatedAt(Date.now()); persist({ ...pet, phase: "idle", action: null, roleMood: "sad", userMood: "angry", showApology: false, lastInteractionAt: Date.now() }); setMenu(null); }
+      const outward = who === "user" ? Math.max(0, pull) : Math.max(0, -pull);
+      if (outward >= 82) { recordInteraction("separate"); setSeparatedAt(Date.now()); persist({ ...pet, phase: "idle", action: null, roleMood: "sad", userMood: "angry", showApology: false, lastInteractionAt: Date.now() }); setMenu(null); }
       else if (pet.phase === "resisting") persist({ ...pet, phase: "holding", action: "hand" });
     } else if (movedDuringDrag.current && !longPressed.current) {
       const selector = who === "user" ? ".dual-pet-person.role" : ".dual-pet-person.user";
@@ -529,7 +530,6 @@ export function DualPetFloat() {
       if (touching) { recordInteraction("hand"); persist({ ...pet, phase: "holding", action: "hand", lastInteractionAt: Date.now() }); setPetOffsets({ user: 0, role: 0 }); }
       else setPetOffsets(current => ({ ...current, [who]: Math.max(-window.innerWidth + 106, Math.min(window.innerWidth - 106, current[who] + pull)) }));
     }
-    if (longPressed.current) longPressed.current = false;
     dragStart.current = null; setDragging(null); setPull(0);
   };
   const onPetPointerCancel = () => {
