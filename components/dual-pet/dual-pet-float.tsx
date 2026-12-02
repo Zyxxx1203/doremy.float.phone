@@ -149,13 +149,19 @@ export function DualPetFloat() {
         context.drawImage(image, 0, 0, 384, 384);
         if (key === "hair") {
           hairContext.drawImage(image, 0, 0, 384, 384);
+          const hex = hairColor.replace("#", "");
+          const tintRgb = [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
           for (const target of [context, hairContext]) {
-            target.globalCompositeOperation = "multiply";
-            target.fillStyle = hairColor;
-            target.fillRect(0, 0, 384, 384);
-            target.globalCompositeOperation = "destination-in";
-            target.drawImage(image, 0, 0, 384, 384);
-            target.globalCompositeOperation = "source-over";
+            const frame = target.getImageData(0, 0, 384, 384);
+            const pixels = frame.data;
+            for (let index = 0; index < pixels.length; index += 4) {
+              if (pixels[index + 3] === 0) continue;
+              const luminance = (pixels[index] * 0.2126 + pixels[index + 1] * 0.7152 + pixels[index + 2] * 0.0722) / 255;
+              pixels[index] = tintRgb[0] * luminance;
+              pixels[index + 1] = tintRgb[1] * luminance;
+              pixels[index + 2] = tintRgb[2] * luminance;
+            }
+            target.putImageData(frame, 0, 0);
           }
         }
       }
