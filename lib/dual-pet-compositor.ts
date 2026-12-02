@@ -136,7 +136,7 @@ async function composeFeatures(src: string, colors: PetColors): Promise<string> 
     const p = index / 4;
     const x = p % 384;
     const y = Math.floor(p / 384);
-    const inEyes = (x > 75 && x < 160 && y > 175 && y < 270) || (x > 224 && x < 309 && y > 175 && y < 270);
+    const inEyes = (x > 78 && x < 168 && y > 175 && y < 270) || (x > 180 && x < 270 && y > 175 && y < 270);
     if (!inEyes) continue;
     const r = pixels[index], g = pixels[index + 1], b = pixels[index + 2];
     const saturation = Math.max(r, g, b) - Math.min(r, g, b);
