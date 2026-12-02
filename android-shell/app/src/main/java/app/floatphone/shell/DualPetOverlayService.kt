@@ -425,7 +425,7 @@ class DualPetOverlayService : Service() {
                 } else if (!longPressed) {
                     if (who == "role") {
                         showRoleSpeechBubble()
-                        emitEvent("role", "tap")
+                        emitEvent("native", "tap")
                     } else {
                         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         runCatching { startActivity(intent) }
