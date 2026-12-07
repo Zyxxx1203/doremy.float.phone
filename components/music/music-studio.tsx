@@ -14,12 +14,33 @@ export default function MusicStudio() {
   const [events, setEvents] = useState<StudioNoteEvent[]>([]);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState(false);\n  const [loaded, setLoaded] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("点按琴键即可开始演奏");
   const startedAt = useRef(0);
-  const activeKeys = useRef(new Map<number, string>());\n  const recordingStarts = useRef(new Map<string, number>());
+  const activeKeys = useRef(new Map<number, string>());
+  const recordingStarts = useRef(new Map<string, number>());
+  const recordingStarts = useRef(new Map<string, number>());
 
-  useEffect(() => {\n    try {\n      const raw = kvGet("music-studio-project-v1");\n      if (raw) {\n        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[] };\n        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);\n        if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));\n        if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));\n      }\n    } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }\n    setLoaded(true);\n  }, []);\n\n  useEffect(() => () => engine.dispose(), [engine]);\n\n  useEffect(() => {\n    if (!loaded) return;\n    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events }));\n  }, [bpm, events, instrument, loaded]);
+  useEffect(() => {
+    try {
+      const raw = kvGet("music-studio-project-v1");
+      if (raw) {
+        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[] };
+        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);
+        if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
+        if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));
+      }
+    } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events }));
+  }, [bpm, events, instrument, loaded]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -42,7 +63,9 @@ export default function MusicStudio() {
     if (recording) {
       const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
       const beat = elapsed * bpm / 60;
-      setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat: Math.round(beat * 4) / 4, durationBeats: instrument === "drums" ? 0.25 : 0.5 }]);
+      const startBeat = Math.round(beat * 4) / 4;
+      recordingStarts.current.set(id, startBeat);
+      setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125 }]);
     }
   }, [bpm, engine, ensureAudio, instrument, playing, ready, recording]);
 
@@ -50,12 +73,21 @@ export default function MusicStudio() {
     const id = activeKeys.current.get(pitch);
     if (!id) return;
     engine.stop(id);
+    const startBeat = recordingStarts.current.get(id);
+    if (startBeat !== undefined && recording) {
+      const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
+      const endBeat = elapsed * bpm / 60;
+      const durationBeats = Math.max(0.125, Math.ceil((endBeat - startBeat) * 4) / 4);
+      setEvents((prev) => prev.map((event) => event.id === id ? { ...event, durationBeats } : event));
+      recordingStarts.current.delete(id);
+    }
     activeKeys.current.delete(pitch);
-  }, [engine]);
+  }, [bpm, engine, recording]);
 
   const startRecording = async () => {
     if (!(await ensureAudio())) return;
     engine.stopAll();
+    recordingStarts.current.clear();
     setEvents([]);
     startedAt.current = performance.now();
     setRecording(true);
@@ -65,8 +97,8 @@ export default function MusicStudio() {
 
   const stopRecording = () => {
     setRecording(false);
-    activeKeys.current.forEach((id) => engine.stop(id));
-    activeKeys.current.clear();
+    for (const pitch of Array.from(activeKeys.current.keys())) noteOff(pitch);
+    recordingStarts.current.clear();
     setMessage(events.length ? `已录下 ${events.length} 个音符` : "录制结束，还没有音符");
   };
 
