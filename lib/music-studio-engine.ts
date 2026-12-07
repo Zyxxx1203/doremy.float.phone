@@ -64,7 +64,7 @@ export class MusicStudioEngine {
     gain.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.22, now + 0.012);
     gain.connect(this.master!);
     const nodes: AudioNode[] = [gain];
-    let stop = () => undefined;
+    let stop: () => void = () => {};
 
     if (instrument === "drums") {
       const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.22), ctx.sampleRate);
