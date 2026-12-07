@@ -188,7 +188,7 @@ export default function MusicStudio() {
         <div className="ms-toolbar">
           {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
-          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setMessage("已清空这段练习"); }}>清空</button>
+          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空这段练习"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
           <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
         </div>
