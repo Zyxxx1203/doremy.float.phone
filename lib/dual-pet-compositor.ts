@@ -2,13 +2,6 @@
 
 import type { PetColors, PetParts } from "@/lib/dual-pet-settings";
 
-const EXPRESSION_ATLAS = "/dual-pet/expressions/expressions-atlas.png";
-const HAIR_REFS = [[255, 177, 188], [232, 93, 117]] as const;
-const SKIN_REFS = [[253, 245, 243], [247, 217, 196]] as const;
-const LINE_REF = [17, 7, 23] as const;
-const WHITE_REF = [255, 255, 255] as const;
-const HAIR_ACCENT_REF = [224, 168, 78] as const;
-const CLOTH_SKIN = [247, 217, 196] as const;
 function hexToRgb(hex: string): [number, number, number] {
   const value = hex.replace("#", "");
   return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
@@ -45,45 +38,29 @@ function canvasOfSize(width: number, height: number): [HTMLCanvasElement, Canvas
 function dataUrl(canvas: HTMLCanvasElement): string {
   return canvas.toDataURL("image/png");
 }
-function expressionTiles(mood: string): number[] {
-  if (mood === "shy") return [0];
-  if (mood === "angry") return [1];
-  if (mood === "sad" || mood === "hurt") return [2, 3, 4];
-  if (mood === "happy") return [5, 6, 7];
-  return [];
-}
-
-/** Recolor the hair fill and skin fill independently; the line art and white
- *  highlights remain on top so dark hair does not lose its detail. */
-async function composeHair(src: string, colors: PetColors): Promise<string> {
-  const image = await loadImage(src);
+/** Hair is a line layer over a colour block, like the clothes and the features:
+ *  the block takes the hair palette (hair, skin showing through, hair tie) and
+ *  the line art is drawn after it, so the outline and highlights stay crisp. */
+const HAIR_TINTS: KissTintEntry[] = [
+  { ref: [232, 93, 117], color: "hair" },
+  { ref: [247, 217, 196], color: "skin" },
+  { ref: [224, 168, 78], color: "hairAccessory" },
+  { ref: [252, 251, 247], color: null },
+  { ref: [0, 0, 0], color: null },
+];
+async function composeHair(lineSrc: string, colorSrc: string, colors: PetColors): Promise<string> {
+  const [line, mask] = await Promise.all([loadImage(lineSrc), loadImage(colorSrc).catch(() => null)]);
   const [canvas, context] = canvasOf();
-  context.drawImage(image, 0, 0, 384, 384);
-  const frame = context.getImageData(0, 0, 384, 384);
-  const pixels = frame.data;
-  const hair = hexToRgb(colors.hair);
-  const skin = hexToRgb(colors.skin);
-  for (let index = 0; index < pixels.length; index += 4) {
-    if (pixels[index + 3] === 0) continue;
-    const rgb = [pixels[index], pixels[index + 1], pixels[index + 2]] as const;
-    const hairRef = HAIR_REFS.reduce((best, ref) => dist(rgb, ref) < dist(rgb, best) ? ref : best, HAIR_REFS[0]);
-    const skinRef = SKIN_REFS.reduce((best, ref) => dist(rgb, ref) < dist(rgb, best) ? ref : best, SKIN_REFS[0]);
-    const dHair = dist(rgb, hairRef);
-    const dSkin = dist(rgb, skinRef);
-    const dLine = dist(rgb, LINE_REF);
-    const dWhite = dist(rgb, WHITE_REF);
-    const dAccent = dist(rgb, HAIR_ACCENT_REF);
-    const min = Math.min(dHair, dSkin, dLine, dWhite, dAccent);
-    let next: [number, number, number];
-    if (min === dLine) next = [43, 39, 51];
-    else if (min === dHair) next = tint(hair, rgb, hairRef);
-    else if (min === dSkin) next = tint(skin, rgb, skinRef);
-    else if (min === dAccent) next = tint(hexToRgb(colors.hairAccessory), rgb, HAIR_ACCENT_REF);
-    else next = [255, 250, 252];
-    pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2];
+  if (mask) {
+    const block = await composeKissLayer(colorSrc, HAIR_TINTS, colors);
+    context.drawImage(await loadImage(block), 0, 0, 384, 384);
   }
-  context.putImageData(frame, 0, 0);
+  context.drawImage(line, 0, 0, 384, 384);
   return dataUrl(canvas);
+}
+/** The long-hair back is a flat colour block (no line art of its own). */
+async function composeHairBack(colorSrc: string, colors: PetColors): Promise<string> {
+  return composeKissLayer(colorSrc, HAIR_TINTS, colors);
 }
 
 /** Clothing is composed from a clean line layer and four fill masks. The
@@ -121,35 +98,80 @@ async function composeClothing(id: string, colors: PetColors): Promise<string> {
 
 /** Tint only the iris mask for the selected feature. The mask is generated
  *  offline per feature, so the mouth, eyeliner and catchlights are untouched. */
-async function composeFeatures(src: string, id: string, colors: PetColors): Promise<string> {
-  const image = await loadImage(src);
+/** Iris colour comes from its own flat block under the line art. The block is
+ *  recoloured to the eye colour, keeping its own shading steps, so the pupil,
+ *  catchlights and lashes stay on the line layer untouched. */
+async function composeIris(maskSrc: string, eyeColor: string): Promise<string | null> {
+  const image = await loadImage(maskSrc).catch(() => null);
+  if (!image) return null;
   const [canvas, context] = canvasOf();
   context.drawImage(image, 0, 0, 384, 384);
-  const mask = await loadImage(`/dual-pet/parts/a/feat-${id}-iris.png`).catch(() => null);
-  if (!mask) return dataUrl(canvas);
-  const [maskCanvas, maskContext] = canvasOf();
-  maskContext.drawImage(mask, 0, 0, 384, 384);
-  const maskPixels = maskContext.getImageData(0, 0, 384, 384).data;
   const frame = context.getImageData(0, 0, 384, 384);
   const pixels = frame.data;
-  const eye = hexToRgb(colors.eyes);
+  // The mask's dominant colour is its base fill; shading is a fraction of it.
+  const counts = new Map<number, number>();
   for (let index = 0; index < pixels.length; index += 4) {
-    if (maskPixels[index + 3] < 20 || pixels[index + 3] === 0) continue;
-    pixels[index] = eye[0]; pixels[index + 1] = eye[1]; pixels[index + 2] = eye[2];
+    if (pixels[index + 3] < 20) continue;
+    const key = (pixels[index] << 16) | (pixels[index + 1] << 8) | pixels[index + 2];
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  let ref: [number, number, number] = [157, 41, 51];
+  let best = 0;
+  for (const [key, count] of counts) {
+    if (count > best) {
+      best = count;
+      ref = [(key >> 16) & 255, (key >> 8) & 255, key & 255];
+    }
+  }
+  const eye = hexToRgb(eyeColor);
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3] === 0) continue;
+    const next = tint(eye, [pixels[index], pixels[index + 1], pixels[index + 2]], ref);
+    pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2];
   }
   context.putImageData(frame, 0, 0);
   return dataUrl(canvas);
 }
 
-async function composeExpression(mood: string): Promise<string> {
-  const tiles = expressionTiles(mood);
-  if (!tiles.length) return "";
-  const index = tiles[Math.floor(Math.random() * tiles.length)];
-  const atlas = await loadImage(EXPRESSION_ATLAS);
+async function composeFeatures(src: string, id: string, colors: PetColors): Promise<string> {
+  const [line, iris] = await Promise.all([
+    loadImage(src),
+    composeIris(`/dual-pet/parts/a/feat-${id}-iris.png`, colors.eyes),
+  ]);
   const [canvas, context] = canvasOf();
-  const tileWidth = atlas.naturalWidth / 4;
-  const tileHeight = atlas.naturalHeight / 2;
-  context.drawImage(atlas, (index % 4) * tileWidth, Math.floor(index / 4) * tileHeight, tileWidth, tileHeight, 0, 0, 384, 384);
+  if (iris) context.drawImage(await loadImage(iris), 0, 0, 384, 384);
+  context.drawImage(line, 0, 0, 384, 384);
+  return dataUrl(canvas);
+}
+
+/** Expression variants per mood, with the ones that have their own iris block.
+ *  Closed-eye and heart-pupil variants are complete as line art and carry no
+ *  mask. */
+const EXPRESSION_SETS: Record<string, { file: string; iris?: string }[]> = {
+  happy: [{ file: "happy-01", iris: "happy-01-iris" }, { file: "happy-02" }, { file: "happy-03" }],
+  sad: [{ file: "sad-01", iris: "sad-01-iris" }, { file: "sad-02" }, { file: "sad-03" }],
+  angry: [{ file: "angry-01", iris: "angry-01-iris" }, { file: "angry-02", iris: "angry-02-iris" }],
+  shy: [{ file: "shy-01", iris: "shy-01-iris" }, { file: "shy-02", iris: "shy-02-iris" }, { file: "shy-03" }],
+};
+function expressionSet(mood: string) {
+  if (mood === "happy") return EXPRESSION_SETS.happy;
+  if (mood === "sad" || mood === "hurt") return EXPRESSION_SETS.sad;
+  if (mood === "angry") return EXPRESSION_SETS.angry;
+  if (mood === "shy") return EXPRESSION_SETS.shy;
+  return null;
+}
+
+async function composeExpression(mood: string, colors: PetColors): Promise<string> {
+  const set = expressionSet(mood);
+  if (!set?.length) return "";
+  const pick = set[Math.floor(Math.random() * set.length)];
+  const [line, iris] = await Promise.all([
+    loadImage(`/dual-pet/expressions/${pick.file}.png`),
+    pick.iris ? composeIris(`/dual-pet/expressions/${pick.iris}.png`, colors.eyes) : Promise.resolve(null),
+  ]);
+  const [canvas, context] = canvasOf();
+  if (iris) context.drawImage(await loadImage(iris), 0, 0, 384, 384);
+  context.drawImage(line, 0, 0, 384, 384);
   return dataUrl(canvas);
 }
 
@@ -359,12 +381,12 @@ export async function composePet(palette: string, parts: PetParts, colors: PetCo
     key === "accessory" && parts.accessory === "00" ? null : `/dual-pet/parts/a/${key === "hair" ? "hair" : key === "features" ? "feat" : key === "clothing" ? "cloth" : "acc"}-${parts[key]}.png`;
   const hairBackSrc = ["10", "11", "15", "20"].includes(parts.hair) ? `/dual-pet/parts/a/hair-${parts.hair}-back.png` : "";
   const [hair, hairBack, features, clothing, accessory, expression, hammer] = await Promise.all([
-    composeHair(src("hair")!, colors),
-    hairBackSrc ? composeHair(hairBackSrc, colors) : Promise.resolve(""),
+    composeHair(src("hair")!, `/dual-pet/parts/a/hair-${parts.hair}-color.png`, colors),
+    hairBackSrc ? composeHairBack(hairBackSrc, colors) : Promise.resolve(""),
     composeFeatures(src("features")!, parts.features, colors),
     composeClothing(parts.clothing, colors),
     composeAccessory(src("accessory")),
-    composeExpression(mood),
+    composeExpression(mood, colors),
     composeHammer(colors.prop),
   ]);
   const [canvas, context] = canvasOf();
