@@ -10,7 +10,7 @@ const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
-type StudioView = "play" | "arrange" | "lyrics" | "character";
+type StudioView = "play" | "arrange" | "lyrics" | "character" | "vocal";
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
 const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, solo: false, volume: 100 }));
 
@@ -38,6 +38,8 @@ export default function MusicStudio() {
   const [lyrics, setLyrics] = useState("");
   const [creationPrompt, setCreationPrompt] = useState("");
   const [creationNote, setCreationNote] = useState("描述你想写的歌，先生成一份可试听、可继续修改的示例编曲。");
+  const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
+  const [vocalFileName, setVocalFileName] = useState("");
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
   const activeNoteMeta = useRef(new Map<number, { id: string; instrument: StudioInstrument; trackId: StudioInstrument; recorded: boolean; startBeat: number }>());
@@ -68,6 +70,7 @@ export default function MusicStudio() {
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
 
   useEffect(() => () => engine.dispose(), [engine]);
+  useEffect(() => () => { if (vocalPreviewUrl) URL.revokeObjectURL(vocalPreviewUrl); }, [vocalPreviewUrl]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -189,6 +192,18 @@ export default function MusicStudio() {
     setView("arrange");
   };
 
+  const exportProject = () => {
+    const payload = { schemaVersion: 1, title: songTitle, bpm, timeSignature: { numerator: 4, denominator: 4 }, tracks, drumPattern, lyrics, creationPrompt, exportedAt: new Date().toISOString() };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${(songTitle || "music-project").replace(/[\\/:*?"<>|]/g, "_")}.music.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setMessage("工程文件已导出");
+  };
+
   const totalNotes = tracks.reduce((sum, track) => sum + track.events.length, 0);
   const maxBeat = Math.max(16, ...tracks.flatMap((track) => track.events.map((event) => event.startBeat + event.durationBeats)));
 
@@ -241,15 +256,15 @@ export default function MusicStudio() {
         <div className="ms-status">{recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
       </div>
       <div className="ms-panel" style={{ padding: 7 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 5 }}>
-          {([{ id: "play", label: "演奏" }, { id: "arrange", label: "编曲" }, { id: "lyrics", label: "歌词" }, { id: "character", label: "角色创作" }] as const).map((item) => <button key={item.id} type="button" className="ms-btn" aria-pressed={view === item.id} onClick={() => setView(item.id)} style={{ padding: "10px 3px", background: view === item.id ? "#8d6b9b" : "#eee7f1", color: view === item.id ? "#fff" : "#72567f" }}>{item.label}</button>)}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 4 }}>
+          {([{ id: "play", label: "演奏" }, { id: "arrange", label: "编曲" }, { id: "lyrics", label: "歌词" }, { id: "character", label: "角色创作" }, { id: "vocal", label: "演唱" }] as const).map((item) => <button key={item.id} type="button" className="ms-btn" aria-pressed={view === item.id} onClick={() => setView(item.id)} style={{ padding: "10px 3px", background: view === item.id ? "#8d6b9b" : "#eee7f1", color: view === item.id ? "#fff" : "#72567f" }}>{item.label}</button>)}
         </div>
       </div>
       {view === "arrange" && <>
         <div className="ms-panel">
           <div className="ms-label">作品信息</div>
           <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
-          <div className="ms-toolbar" style={{ marginTop: 12 }}><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
+          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
         </div>
         <div className="ms-panel">
           <div className="ms-label">多轨时间轴 · 点击音符块可删除</div>
@@ -270,6 +285,20 @@ export default function MusicStudio() {
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>{["主歌", "预副歌", "副歌", "桥段"].map((section) => <button key={section} className="ms-btn" onClick={() => setLyrics((previous) => previous ? previous + `\n\n[${section}]\n` : `[${section}]\n`)}>{section}</button>)}</div>
         <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} placeholder={"[主歌]\n把想说的话写在这里……\n\n[副歌]\n让旋律替你表达。"} rows={13} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.8 }} />
         <div className="ms-sub" style={{ marginTop: 9 }}>已输入 {lyrics.length} 个字符 · 自动保存到当前工程</div>
+      </div>}
+      {view === "vocal" && <div className="ms-panel">
+        <div className="ms-kicker">VOCAL WORKSPACE</div>
+        <div className="ms-title" style={{ fontSize: 20 }}>让旋律拥有声音</div>
+        <div className="ms-sub" style={{ marginBottom: 14 }}>这里是角色演唱工作区。真正的 AI 歌声生成服务还没有接入，不会把普通语音朗读冒充成演唱。</div>
+        <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, marginBottom: 13 }}>
+          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>歌声引擎 · 尚未连接</strong>
+          后续将通过独立 Provider 接入具备授权的歌声生成服务，并把歌词、旋律、音色与伴奏对齐。角色声音克隆必须有明确授权。
+        </div>
+        <div className="ms-label">当前歌词</div>
+        <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里准备演唱。"}</div>
+        <label className="ms-btn" style={{ display: "inline-flex", marginTop: 12, cursor: "pointer" }}>试听已有演唱音频<input type="file" accept="audio/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) { setVocalPreviewUrl(URL.createObjectURL(file)); setVocalFileName(file.name); } event.currentTarget.value = ""; }} /></label>
+        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /></div>}
+        <div className="ms-toolbar" style={{ marginTop: 14 }}><button className="ms-btn" onClick={() => setView("lyrics")}>编辑歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>返回编曲</button></div>
       </div>}
       {view === "character" && <div className="ms-panel">
         <div className="ms-kicker">WRITE A SONG WITH YOUR CHARACTER</div>
