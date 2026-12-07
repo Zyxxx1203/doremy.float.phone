@@ -205,7 +205,7 @@ export default function MusicStudio() {
   };
 
   const totalNotes = tracks.reduce((sum, track) => sum + track.events.length, 0);
-  const maxBeat = Math.max(16, ...tracks.flatMap((track) => track.events.map((event) => event.startBeat + event.durationBeats)));
+  const maxBeat = tracks.reduce((max, track) => track.events.reduce((trackMax, event) => Math.max(trackMax, event.startBeat + event.durationBeats), max), 16);
 
   const drumPads = [
     { pitch: 36, label: "底鼓", symbol: "●" },
@@ -267,7 +267,7 @@ export default function MusicStudio() {
           <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
         </div>
         <div className="ms-panel">
-          <div className="ms-label">多轨时间轴 · 点击音符块可删除</div>
+          <div className="ms-toolbar"><div className="ms-label" style={{ margin: 0, flex: 1 }}>多轨时间轴 · 点击音符块可删除</div><button className="ms-btn primary" onClick={() => { setView("play"); void playTake(); }}>▶ 试听编曲</button></div>
           <div style={{ display: "grid", gridTemplateColumns: "58px repeat(4,minmax(0,1fr))", gap: 4, marginBottom: 8 }}>{Array.from({ length: 4 }, (_, bar) => <React.Fragment key={bar}>{bar === 0 && <span className="ms-step-label">小节</span>}<span className="ms-step-label">{bar + 1}</span></React.Fragment>)}</div>
           {tracks.map((track) => <div key={track.id} style={{ display: "grid", gridTemplateColumns: "58px minmax(0,1fr)", gap: 7, alignItems: "center", borderTop: "1px solid #f0eaf2", padding: "9px 0" }}>
             <button className="ms-btn" onClick={() => { setSelectedTrackId(track.instrument); setInstrument(track.instrument); setView("play"); }} style={{ padding: "7px 4px", fontSize: 10 }}>{track.name}</button>
