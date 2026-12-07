@@ -17,7 +17,7 @@ export default function MusicStudio() {
   const [ready, setReady] = useState(false);\n  const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("点按琴键即可开始演奏");
   const startedAt = useRef(0);
-  const activeKeys = useRef(new Map<number, string>());
+  const activeKeys = useRef(new Map<number, string>());\n  const recordingStarts = useRef(new Map<string, number>());
 
   useEffect(() => {\n    try {\n      const raw = kvGet("music-studio-project-v1");\n      if (raw) {\n        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[] };\n        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);\n        if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));\n        if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));\n      }\n    } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }\n    setLoaded(true);\n  }, []);\n\n  useEffect(() => () => engine.dispose(), [engine]);\n\n  useEffect(() => {\n    if (!loaded) return;\n    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events }));\n  }, [bpm, events, instrument, loaded]);
 
@@ -142,7 +142,7 @@ export default function MusicStudio() {
           {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setMessage("已清空这段练习"); }}>清空</button>
-          <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
+          <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
         </div>
       </div>
 
