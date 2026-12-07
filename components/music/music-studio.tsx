@@ -20,7 +20,6 @@ export default function MusicStudio() {
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
   const recordingStarts = useRef(new Map<string, number>());
-  const recordingStarts = useRef(new Map<string, number>());
 
   useEffect(() => {
     try {
