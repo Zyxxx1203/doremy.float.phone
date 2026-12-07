@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
+import { kvGet, kvSet } from "@/lib/kv-db";
 
 const PITCHES = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
 const KEY_NAMES = ["C", "D", "E", "F", "G", "A", "B"];
@@ -13,12 +14,12 @@ export default function MusicStudio() {
   const [events, setEvents] = useState<StudioNoteEvent[]>([]);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false);\n  const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("点按琴键即可开始演奏");
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
 
-  useEffect(() => () => engine.dispose(), [engine]);
+  useEffect(() => {\n    try {\n      const raw = kvGet("music-studio-project-v1");\n      if (raw) {\n        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[] };\n        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);\n        if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));\n        if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));\n      }\n    } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }\n    setLoaded(true);\n  }, []);\n\n  useEffect(() => () => engine.dispose(), [engine]);\n\n  useEffect(() => {\n    if (!loaded) return;\n    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events }));\n  }, [bpm, events, instrument, loaded]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -163,7 +164,7 @@ export default function MusicStudio() {
       </div>
 
       <div className="ms-panel">
-        <div className="ms-take"><span>本段演奏</span><strong>{events.length} 个音符事件</strong></div>
+        <div className="ms-take"><span>本段演奏 · 自动保存</span><strong>{events.length} 个音符事件</strong></div>
         <div className="ms-wave" aria-label={`已录制 ${events.length} 个音符`}>
           {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
         </div>
