@@ -90,12 +90,12 @@ export const StudioCompositionDraftSchema = z.object({
     }
   }
 
-  const maxBeat = Math.max(
-    ...draft.sections.map((section) => section.startBeat + section.lengthBeats),
-    ...draft.chords.map((chord) => chord.startBeat + chord.durationBeats),
-    ...draft.tracks.flatMap((track) => track.events.map((event) => event.startBeat + event.durationBeats)),
-    0,
-  );
+  let maxBeat = 0;
+  for (const section of draft.sections) maxBeat = Math.max(maxBeat, section.startBeat + section.lengthBeats);
+  for (const chord of draft.chords) maxBeat = Math.max(maxBeat, chord.startBeat + chord.durationBeats);
+  for (const track of draft.tracks) {
+    for (const event of track.events) maxBeat = Math.max(maxBeat, event.startBeat + event.durationBeats);
+  }
   for (let index = 0; index < draft.lyrics.length; index += 1) {
     const line = draft.lyrics[index];
     if (line.sectionId && !sectionIds.has(line.sectionId)) {
