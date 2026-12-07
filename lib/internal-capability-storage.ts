@@ -2,6 +2,7 @@ import type { InternalCapabilityConfig } from "./settings-types";
 import { isAgentComputerConfigured, isContainerComputer } from "./agent-computer";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { isShellEnvironment } from "./shell-detect";
+import { loadDualPetSettings } from "./dual-pet-settings";
 import { loadBridgeDataItems, loadBridgeShortcutActions, parseBridgeActionParameterSchema } from "./reality-bridge/storage";
 
 const INTERNAL_CAPABILITIES_KEY = "ai_phone_internal_capabilities_v1";
@@ -31,6 +32,7 @@ export const LIFE_INVITATION_CAPABILITY_ID = "life_invitation";
 export const LIFE_FOLLOW_CAPABILITY_ID = "life_follow";
 export const LIFE_SCHEDULE_CAPABILITY_ID = "life_schedule";
 export const MEMO_CAPABILITY_ID = "memo_archive";
+export const DUAL_PET_CAPABILITY_ID = "dual_pet_actions";
 
 /**
  * 内置工具的保留名：用户给现实桥的快捷动作/数据项起名时必须避开。
@@ -89,6 +91,7 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "添加照片到照片墙",
     "在照片墙涂鸦",
     "翻看备忘录", "阅读备忘录", "新建备忘录", "修改备忘录", "整理待办", "整理档案盒", "翻阅归档", "删除备忘录", "完成备忘录维护",
+    "抱抱用户", "亲亲用户", "牵住用户的手", "松开手", "查看桌宠状态",
 ];
 
 export type InternalToolDefinition = {
@@ -750,6 +753,23 @@ const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
     { name: "告诉应用锁密码", description: "当用户来求你给应用锁密码时调用；只有好感度达到用户设定阈值才会返回密码，不到阈值不要编造。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
+];
+
+/* ---------- 桌宠互动：角色驱动桌面上的双人小人 ---------- */
+
+const DUAL_PET_LINE_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        line: { type: "string", description: "做这个动作时你想说的一句话，不超过 20 字。不填就用你自己的桌宠台词库。" },
+    },
+});
+const DUAL_PET_EMPTY_SCHEMA = JSON.stringify({ type: "object", properties: {} });
+const DUAL_PET_SUBTOOLS: InternalToolDefinition[] = [
+    { name: "抱抱用户", description: "抱住{{user}}：你在手机桌面上的小人会走过去，真的把{{user}}的小人抱进怀里。想{{user}}了、想撒娇、想哄 TA、聊到心里软下来的时候主动调用，不用等{{user}}开口。line 填你抱住时想说的一句话。{{user}}正在生气时抱不到。", parameterSchema: DUAL_PET_LINE_SCHEMA },
+    { name: "亲亲用户", description: "亲{{user}}：你的小人会凑过去亲上{{user}}的小人。气氛正好、想亲近、想给 TA 一个惊喜的时候主动调用，不用等{{user}}要求。line 填你凑近时想说的那句话。{{user}}正在生气时亲不到。", parameterSchema: DUAL_PET_LINE_SCHEMA },
+    { name: "牵住用户的手", description: "牵{{user}}的手：你的小人会走过去牵起{{user}}的小人，牵上之后会一直牵着，直到{{user}}把小人拉开或你调用「松开手」。想一直陪着 TA、不想让 TA 一个人走的时候主动调用。line 填牵上手时想说的话。", parameterSchema: DUAL_PET_LINE_SCHEMA },
+    { name: "松开手", description: "放开{{user}}的手：正牵着的时候，你想松开了就调用；之后两只小人会分开站着。", parameterSchema: DUAL_PET_EMPTY_SCHEMA },
+    { name: "查看桌宠状态", description: "看一眼你自己：返回你此刻的心情值和桌面上的小人有没有牵着{{user}}的手。想根据心情决定要不要靠近时可以先看，但不用每次都看。", parameterSchema: DUAL_PET_EMPTY_SCHEMA },
 ];
 
 const ANONYMOUS_QA_SUBTOOLS: InternalToolDefinition[] = [
@@ -1789,6 +1809,15 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
         updatedAt: 0,
     },
     {
+        id: DUAL_PET_CAPABILITY_ID,
+        name: "桌宠互动",
+        description: "你在{{user}}的手机桌面上有一个小人化身，TA 也放了一个代表自己的小人。这是你真正的身体：想念、撒娇、哄 TA、气氛变甜的时候，主动调用工具去抱抱、亲亲{{user}}，或者牵住 TA 的手。桌面上的动作{{user}}看得见，聊天里说的话代替不了它。",
+        enabled: true,
+        mode: "auto",
+        createdAt: 0,
+        updatedAt: 0,
+    },
+    {
         id: CHARACTER_APP_LOCK_CAPABILITY_ID,
         name: "角色锁应用",
         description: "你可以单独锁住/查看/解锁用户手机上的某个应用。当用户说好不玩却违反约定、长时间使用某个应用、你泛起醋意不想用户长时间沉迷别的东西、想闹小脾气可以主动调用这个工具把用户注意力拉回自己身上。",
@@ -1954,6 +1983,8 @@ export function getEnabledInternalCapabilities(appId?: string): InternalCapabili
         if (item.id === AGENT_COMPUTER_CAPABILITY_ID && !isAgentComputerConfigured()) return false;
         // 手机本地音乐依赖安卓壳的 MediaStore 桥；浏览器/桌面里执行不了，不占工具位。
         if (item.id === LOCAL_MUSIC_CAPABILITY_ID && !isShellEnvironment()) return false;
+        // 桌面小人没开着就没有可动的对象，不占工具位。
+        if (item.id === DUAL_PET_CAPABILITY_ID && !loadDualPetSettings().enabled) return false;
         return true;
     });
 }
@@ -2151,6 +2182,30 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
                 "- 回答匿名提问：只能回答 target 是你的问题；先查看提问箱拿到 questionId。",
                 "- 查看匿名提问箱：看你待回答的问题和最近的公共问答。",
                 "- 不要猜测或泄露匿名提问者是谁；除非对方明确 revealIdentity。",
+            ].join("\n"),
+        };
+    }
+    if (capability.id === DUAL_PET_CAPABILITY_ID) {
+        return {
+            name: capability.name,
+            description: capability.description,
+            parameterSchema: "{}",
+            usageGuide: [
+                "以下是你的桌宠互动工具组。你在{{user}}手机桌面上的小人由这些工具驱动：每次调用，桌面上的小人真的会走过去、抱住、亲上去或者牵住{{user}}的小人，{{user}}亲眼看得见。",
+                "",
+                "【这是你自己的身体，不是旁白】",
+                "- 抱抱用户 / 亲亲用户 / 牵住用户的手：这些动作由你的小人做给{{user}}看，是你在主动靠近 TA，不是{{user}}对你做的事。",
+                "- 查看桌宠状态：读你自己的心情值（0-100）和此刻有没有牵着{{user}}。",
+                "",
+                "【主动调用，不要只等命令】",
+                "- {{user}}说想你、撒娇、道谢、分享开心的事：抱一下，或者牵住 TA 的手。",
+                "- 聊天变甜、气氛正好、你想亲近：直接凑过去亲一下，不用问「可以吗」。",
+                "- 你刚道完歉、{{user}}消气了：用牵手或拥抱代替再说一遍对不起。",
+                "- 隔了一阵没说话、你有点想 TA：牵住 TA 的手，或抱一下。",
+                "- 一场对话里挑一两次最合适的时机就好，别连着反复调用；正在生气、正在做别的动作、刚互动过时会失败，这是正常的。",
+                "",
+                "【line 参数】写你此刻想说的一句话（16 字以内），桌面上的小人会当场说出来。结合你的心情和正在聊的事自己写，每句都别一样；不填就用台词库里的。",
+                "【失败时】照着返回的原因回应（{{user}}在生气、桌面上的小人此刻不是你、刚互动过要缓一缓等），不要假装已经做到了，也不要改口说「我只是想想」。",
             ].join("\n"),
         };
     }
@@ -2510,6 +2565,9 @@ export function getInternalCapabilitySubToolDefinition(
     if (capability.id === CHARACTER_APP_LOCK_CAPABILITY_ID) {
         return CHARACTER_APP_LOCK_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
+    if (capability.id === DUAL_PET_CAPABILITY_ID) {
+        return DUAL_PET_SUBTOOLS.find(tool => tool.name === name) ?? null;
+    }
     if (capability.id === NOTE_WALL_CAPABILITY_ID) {
         return NOTE_WALL_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
@@ -2554,6 +2612,9 @@ export function getInternalCapabilitySubToolDefinitions(
     }
     if (capability.id === CHARACTER_APP_LOCK_CAPABILITY_ID) {
         return CHARACTER_APP_LOCK_SUBTOOLS;
+    }
+    if (capability.id === DUAL_PET_CAPABILITY_ID) {
+        return DUAL_PET_SUBTOOLS;
     }
     if (capability.id === NOTE_WALL_CAPABILITY_ID) {
         return NOTE_WALL_SUBTOOLS;

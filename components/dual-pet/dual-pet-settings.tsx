@@ -1,37 +1,166 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, OUTFIT_COLOR_PRESETS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
+import { loadCustomActionCgs, saveCustomActionCgs, subscribeCustomActionCgs, fileToActionCg, type CustomActionCgs, type CustomActionKey } from "@/lib/dual-pet-custom";
+import { CHARACTERS_UPDATED_EVENT, loadCharacters } from "@/lib/character-storage";
+import { MOOD_IDLE_DECAY, resolvePetCharacterId, settlePetMood } from "@/lib/dual-pet-mood";
+import { PET_LINE_GROUPS, loadPetLines, normalizePetLineList, resetPetLines, savePetLines, subscribePetLines, type PetLineCategory, type PetLines } from "@/lib/dual-pet-lines";
+import type { GeneratedPetLines } from "@/lib/dual-pet-lines-ai";
 type PartKey=keyof PetParts;
 const LABELS:Record<PartKey,string>={hair:"发型",features:"五官",clothing:"服装",accessory:"配饰"};
-const COLOR_LABELS: Record<keyof PetColors,string> = { skin:"皮肤", hair:"头发", eyes:"眼睛", outfitMain:"衣服主色", outfitSecondary:"衣服副色", outfitAccent:"衣服点缀" };
+const COLOR_LABELS: Record<keyof PetColors,string> = { skin:"皮肤", hair:"头发", eyes:"眼睛", outfitMain:"衣服主色", outfitSecondary:"衣服副色", outfitAccent:"衣服点缀", outfitExtra:"衣服第四色", hairAccessory:"发饰", prop:"道具颜色" };
 function PersonParts({target,settings,update}:{target:"user"|"role";settings:DualPetSettings;update:(p:Partial<DualPetSettings>)=>void}){
  const parts=target==="user"?settings.userParts:settings.roleParts,colors=target==="user"?settings.userColors:settings.roleColors;
  const patch=(k:PartKey,v:string)=>update(target==="user"?{userParts:{...settings.userParts,[k]:v}}:{roleParts:{...settings.roleParts,[k]:v}});
  const patchColor=(k:keyof PetColors,v:string)=>update(target==="user"?{userColors:{...settings.userColors,[k]:v}}:{roleColors:{...settings.roleColors,[k]:v}});
+ const patchOutfitPreset=(preset:typeof OUTFIT_COLOR_PRESETS[number])=>update(target==="user"?{userColors:{...settings.userColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.userColors.outfitExtra}}:{roleColors:{...settings.roleColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.roleColors.outfitExtra}});
  return <div style={{display:"grid",gap:10,padding:12,border:"1px solid var(--c-border,#e5dce6)",borderRadius:16}}>
   <div className="card-featured-label">{target==="user"?"我的小人":"角色小人"}</div>
   {(Object.keys(LABELS) as PartKey[]).map(k=><label key={k} style={{display:"grid",gap:4}}><span className="card-featured-label">{LABELS[k]}</span><select className="input" value={parts[k]} onChange={e=>patch(k,e.target.value)}>{k==="accessory"&&<option value="00">无</option>}{Array.from({length:PET_PART_LIMITS[k]},(_,i)=>String(i+1).padStart(2,"0")).map(id=><option key={id} value={id}>{LABELS[k]} {id}</option>)}</select></label>)}
   <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
    {(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><label key={k} style={{display:"grid",gap:3}}><span className="card-featured-label">{COLOR_LABELS[k]}</span><input aria-label={COLOR_LABELS[k]} type="color" value={colors[k]} onChange={e=>patchColor(k,e.target.value)} style={{width:"100%",height:34,border:0,background:"transparent"}}/></label>)}
   </div>
+  <div style={{display:"grid",gap:4}}>
+   <span className="card-featured-label">服装推荐配色</span>
+   <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+    {OUTFIT_COLOR_PRESETS.map(preset=><button key={preset.id} type="button" onClick={()=>patchOutfitPreset(preset)} style={{border:0,borderRadius:10,padding:"5px 8px",fontSize:11,color:"#66576b",background:"#f6edf4"}}>{preset.label}</button>)}
+   </div>
+  </div>
  </div>;
+}
+const MOOD_BAND_TEXT: Record<string, string> = { happy: "开心", neutral: "平静", tired: "疲惫", sad: "伤心", angry: "生气" };
+const chipButton: React.CSSProperties = { border: 0, borderRadius: 10, padding: "6px 9px", fontSize: 11, color: "#7a5b70", background: "#f6edf4", whiteSpace: "nowrap" };
+function MoodCard({ settings, update }: { settings: DualPetSettings; update: (p: Partial<DualPetSettings>) => void }) {
+ const [mood, setMood] = useState(() => settlePetMood(resolvePetCharacterId(settings.roleCharacterId)).record);
+ const [, setCharactersTick] = useState(0);
+ useEffect(() => {
+  const refresh = () => setCharactersTick(tick => tick + 1);
+  window.addEventListener(CHARACTERS_UPDATED_EVENT, refresh);
+  return () => window.removeEventListener(CHARACTERS_UPDATED_EVENT, refresh);
+ }, []);
+ const boundId = resolvePetCharacterId(settings.roleCharacterId);
+ useEffect(() => {
+  setMood(settlePetMood(boundId).record);
+  const timer = window.setInterval(() => setMood(settlePetMood(resolvePetCharacterId(settings.roleCharacterId)).record), 30000);
+  return () => window.clearInterval(timer);
+ }, [boundId, settings.roleCharacterId]);
+ const boundName = boundId ? loadCharacters().find(character => character.id === boundId)?.name ?? "已删除的角色" : "自动（跟随聊天）";
+ const decayText = MOOD_IDLE_DECAY.map(([minutes, loss]) => `${minutes < 60 ? `${minutes} 分钟` : `${minutes / 60} 小时`} −${loss}`).join("，");
+ return <section className="app-card" style={{ padding: 16, display: "grid", gap: 12 }}>
+  <div><div className="card-featured-label">心情值</div><div className="card-featured-desc">每个角色各有一份，起始 50。聊天时以角色本轮回复里状态栏的「心情值」为准（默认提示词每轮都会输出）；不聊天时按时间递减：{decayText}。70 以上开心，45 以上平静，低于 45 疲惫，低于 30 伤心，低于 15 生气，降档时弹出台词库里对应的气泡。</div></div>
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 10px", borderRadius: 12, background: "#faf5f8", fontSize: 12, color: "#66576b" }}>
+   <span>当前代表：{boundName}</span>
+   <span style={{ color: "#c2678f", fontWeight: 700 }}>{mood.value} · {MOOD_BAND_TEXT[mood.band]}</span>
+  </div>
+  <label style={{ display: "grid", gap: 4 }}><span className="card-featured-label">角色绑定</span><select className="input" value={settings.roleCharacterId} onChange={event => update({ roleCharacterId: event.target.value })}><option value="">自动（跟随当前或最近私聊的角色）</option>{loadCharacters().map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select></label>
+  <label style={{ display: "grid", gap: 4 }}><span className="card-featured-label">对话里读取的状态栏字段</span><input className="input" value={settings.moodStateNames} onChange={event => update({ moodStateNames: event.target.value })} placeholder="心情值,心情,好感度"/><span className="card-featured-desc">按优先级用逗号隔开，取角色本轮回复里第一个出现的字段。默认提示词已经带「心情值」；用自己的预设或状态栏时，把它的字段名写在这里。</span></label>
+  <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">互动留痕写进聊天室</div><div className="card-featured-desc">戳、亲、抱、牵手、和好等每一次互动，都以系统条目记进该角色的私聊，角色会把它当近期事件记住；连着做同一个动作会并成一条。关掉就不留记录。</div></div><Toggle checked={settings.recordInteractions} onChange={recordInteractions=>update({recordInteractions})}/></div>
+ </section>;
+}
+function LineLibrary({ settings, update }: { settings: DualPetSettings; update: (p: Partial<DualPetSettings>) => void }) {
+ const [lines, setLines] = useState<PetLines>(loadPetLines);
+ const [open, setOpen] = useState<PetLineCategory | null>(PET_LINE_GROUPS[0].key);
+ const [draft, setDraft] = useState<GeneratedPetLines | null>(null);
+ const [draftFrom, setDraftFrom] = useState("");
+ const [generating, setGenerating] = useState(false);
+ const [generateError, setGenerateError] = useState("");
+ useEffect(() => subscribePetLines(() => setLines(loadPetLines())), []);
+ const saveCategory = (key: PetLineCategory, text: string) => setLines(savePetLines({ ...lines, [key]: text.split("\n").map(line => line.trim()).filter(Boolean) }));
+ // The pet follows the open private chat until a character is bound explicitly.
+ const authorId = resolvePetCharacterId(settings.roleCharacterId);
+ const authorName = authorId ? loadCharacters().find(character => character.id === authorId)?.name ?? "已删除的角色" : "";
+ // Writing lines needs the chat engine, which is only loaded when asked for.
+ const generate = async () => {
+  if (!authorId || generating) return;
+  setGenerating(true); setGenerateError(""); setDraft(null);
+  try {
+   const { generatePetLinesWithCharacter } = await import("@/lib/dual-pet-lines-ai");
+   const result = await generatePetLinesWithCharacter({ characterId: authorId, hint: settings.lineAiHint });
+   if (!Object.keys(result.lines).length) throw new Error("AI 没有按要求写出台词，再试一次");
+   setDraft(result.lines); setDraftFrom(`${result.characterName} · ${result.modelName}`);
+  } catch (error) { setGenerateError(error instanceof Error ? error.message : "生成失败，请重试"); }
+  finally { setGenerating(false); }
+ };
+ const adoptDraft = (replace: boolean) => {
+  if (!draft) return;
+  const next = { ...lines };
+  for (const [key, value] of Object.entries(draft)) next[key as PetLineCategory] = replace ? value : normalizePetLineList([...next[key as PetLineCategory], ...value]);
+  setLines(savePetLines(next)); setDraft(null);
+ };
+ return <section className="app-card" style={{ padding: 16, display: "grid", gap: 12 }}>
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">台词库</div><div className="card-featured-desc">角色小人会说的每一句都在这里：一行一句，加一行就是加一句，触发时随机抽。改完立即生效，原生悬浮窗用的也是这份；清空某一类就回到该类的默认台词。「被点一下 · 平静」最常听到，默认就给了最多几句。</div></div><button type="button" onClick={() => setLines(resetPetLines())} style={chipButton}>全部恢复默认</button></div>
+  <div style={{ display: "grid", gap: 8, padding: 12, borderRadius: 14, background: "#faf5f8" }}>
+   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">让角色自己写</div><div className="card-featured-desc">{authorId ? <>调用 {authorName} 聊天绑定的模型和人设，一次请求写完全部情况（每类 5 句，「被点一下 · 平静」10 句）；生成后可以先改，再追加或替换。</> : <>先在「心情值」里绑定角色，或者打开一次私聊。</>}</div></div><button type="button" onClick={generate} disabled={!authorId || generating} style={{ ...chipButton, opacity: authorId && !generating ? 1 : .5 }}>{generating ? "正在写…" : "生成台词"}</button></div>
+   <input className="input" aria-label="生成要求" value={settings.lineAiHint} onChange={event => update({ lineAiHint: event.target.value })} placeholder="额外要求（可不填），例如：带点口头禅、语气更黏人"/>
+   {generateError && <div role="alert" style={{ fontSize: 11, color: "#b4546f" }}>{generateError}</div>}
+  </div>
+  {draft && <div data-testid="pet-lines-draft" style={{ display: "grid", gap: 8, padding: 12, border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14 }}>
+   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="card-featured-label">{draftFrom} 写的台词</span><span style={{ display: "flex", gap: 6 }}>
+    <button type="button" onClick={() => setDraft(null)} style={chipButton}>放弃</button>
+    <button type="button" onClick={() => adoptDraft(false)} style={chipButton}>追加到台词库</button>
+    <button type="button" onClick={() => adoptDraft(true)} style={{ ...chipButton, color: "#fff", background: "#c2678f" }}>替换这些分类</button>
+   </span></div>
+   {PET_LINE_GROUPS.filter(({ key }) => draft[key]).map(({ key, label }) => <label key={key} style={{ display: "grid", gap: 4 }}>
+    <span className="card-featured-label">{label}</span>
+    <textarea className="input" aria-label={`AI 写的台词：${label}`} rows={Math.min(9, Math.max(3, draft[key]!.length + 1))} value={draft[key]!.join("\n")} onChange={event => setDraft({ ...draft, [key]: event.target.value.split("\n") })} style={{ fontSize: 12, lineHeight: 1.6 }}/>
+   </label>)}
+  </div>}
+  <div style={{ display: "grid", gap: 8 }}>
+   {PET_LINE_GROUPS.map(({ key, label, hint }) => <div key={key} style={{ border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14, padding: 10, display: "grid", gap: 8 }}>
+    <button type="button" onClick={() => setOpen(open === key ? null : key)} style={{ border: 0, background: "transparent", padding: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}><span className="card-featured-label">{label}<span className="card-featured-desc" style={{ display: "block", fontWeight: 400 }}>{hint}</span></span><span className="card-featured-desc">{lines[key].length} 句 · {open === key ? "收起" : "点开加一句"}</span></button>
+    {open === key && <textarea className="input" aria-label={label} rows={Math.min(12, Math.max(4, lines[key].length + 1))} value={lines[key].join("\n")} onChange={event => saveCategory(key, event.target.value)} style={{ fontSize: 12, lineHeight: 1.6 }}/>}
+   </div>)}
+  </div>
+ </section>;
 }
 export function DualPetSettingsPanel(){
  const [settings,setSettings]=useState<DualPetSettings>(loadDualPetSettings);
+ const [customCgs,setCustomCgs]=useState<CustomActionCgs>(loadCustomActionCgs);
+ const [uploadError,setUploadError]=useState("");
  useEffect(()=>subscribeDualPetSettings(()=>setSettings(loadDualPetSettings())),[]);
- const update=(patch:Partial<DualPetSettings>)=>setSettings(current=>saveDualPetSettings({...current,...patch}));
+ useEffect(()=>subscribeCustomActionCgs(()=>setCustomCgs(loadCustomActionCgs())),[]);
+ const uploadCg=async(key:CustomActionKey,file:File|undefined)=>{
+  if(!file) return;
+  setUploadError("");
+  try { const data=await fileToActionCg(file); setCustomCgs(saveCustomActionCgs({...customCgs,[key]:data})); }
+  catch { setUploadError("这张图读不出来，换一张 PNG/JPG/WebP 试试。"); }
+ };
+ const clearCg=(key:CustomActionKey)=>{ const next={...customCgs}; delete next[key]; setCustomCgs(saveCustomActionCgs(next)); };
+ const update=(patch:Partial<DualPetSettings>)=>{
+  const next=saveDualPetSettings({...loadDualPetSettings(),...patch});
+  setSettings(next);
+ };
+ const swapLooks=()=>update({ userParts: settings.roleParts, roleParts: settings.userParts, userColors: settings.roleColors, roleColors: settings.userColors });
  return <div style={{display:"grid",gap:16}}>
   <section className="app-card card-featured settings-toggle-card"><div className="card-featured-body"><div className="card-featured-label">启用双人桌宠</div><div className="card-featured-desc">Android 版使用独立悬浮窗；首次开启需授予悬浮窗权限。</div></div><Toggle checked={settings.enabled} onChange={enabled=>update({enabled})} className="settings-toggle-control"/></section>
   <section className="app-card" style={{padding:16,display:"grid",gap:14}}>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">菜单中的收起动作</div><div className="card-featured-desc">长按角色小人，在菜单中收起为一个透明粉色悬浮球。</div></div><Toggle checked={settings.collapseActionEnabled} onChange={collapseActionEnabled=>update({collapseActionEnabled})}/></div>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">互动位置</div></div><select value={settings.interactionPosition} onChange={e=>update({interactionPosition:e.target.value as DualPetSettings["interactionPosition"]})} className="input"><option value="auto">自动避让</option><option value="top">屏幕顶部</option><option value="bottom">屏幕底部</option></select></div>
    <label><div className="card-featured-label">桌宠大小</div><input type="range" min=".75" max="1.35" step=".05" value={settings.scale} onChange={e=>update({scale:Number(e.target.value)})} style={{width:"100%"}}/></label>
-   <label><div className="card-featured-label">显示透明度</div><input type="range" min=".35" max="1" step=".05" value={settings.opacity} onChange={e=>update({opacity:Number(e.target.value)})} style={{width:"100%"}}/></label>
+   <label><div className="card-featured-label">不透明度 · {Math.round(settings.opacity*100)}%</div><input type="range" min=".35" max="1" step=".05" value={settings.opacity} onChange={e=>update({opacity:Number(e.target.value)})} style={{width:"100%"}}/><div className="card-featured-desc">100% 就是完全不透明，后面的内容不会透出来。</div></label>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">角色主动互动</div><div className="card-featured-desc">角色偶尔主动靠近、拥抱或安慰。</div></div><Toggle checked={settings.allowAutonomousInteractions} onChange={allowAutonomousInteractions=>update({allowAutonomousInteractions})}/></div>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">主动互动频率</div></div><select value={settings.interactionFrequency} onChange={e=>update({interactionFrequency:e.target.value as DualPetSettings["interactionFrequency"]})} className="input"><option value="low">少一些</option><option value="normal">正常</option><option value="high">多一些</option></select></div>
   </section>
-  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div><div className="card-featured-label">自由组合</div><div className="card-featured-desc">图层顺序：配饰 ＞ 服装 ＞ 表情 ＞ 五官 ＞ 发型。两只小人可以分别自定义皮肤、头发、眼睛和衣服三色。</div></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
-  <p style={{color:"var(--c-text-muted)",fontSize:12,lineHeight:1.6}}>桌宠只在本机显示，默认关闭。单击角色小人会出现台词气泡；长按小人打开互动菜单。亲密互动后可以持续牵手，向外拖动小人才能分开。</p>
+  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><div><div className="card-featured-label">自由组合</div><div className="card-featured-desc">图层顺序：配饰 ＞ 服装 ＞ 表情 ＞ 五官 ＞ 发型。两只小人可以分别自定义皮肤、头发、眼睛和衣服颜色。桌面上正显示的两个小人就是预览，改哪一项都会立刻跟着变。</div></div><button type="button" onClick={swapLooks} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4",whiteSpace:"nowrap"}}>交换两人外观</button></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
+  <MoodCard settings={settings} update={update}/>
+  <LineLibrary settings={settings} update={update}/>
+  <section className="app-card" style={{padding:16,display:"grid",gap:12}}>
+   <div><div className="card-featured-label">内置双人动作造型</div><div className="card-featured-desc">亲亲（角色 A / 用户 B）和抱抱（角色 C / 用户 D）都用同一套编号：选 A01/C01 就是同一个造型序号。A、B 两侧各自独立换色；动作过程中可以拖动小人分开。</div></div>
+   <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
+    <label style={{display:"grid",gap:4}}><span className="card-featured-label">角色 A / C 造型</span><select className="input" value={settings.kissRoleVariant} onChange={e=>update({kissRoleVariant:e.target.value as DualPetSettings["kissRoleVariant"]})}>{"01,02,03".split(",").map(v=><option key={v} value={v}>A{v}</option>)}</select></label>
+    <label style={{display:"grid",gap:4}}><span className="card-featured-label">用户 B / D 造型</span><select className="input" value={settings.kissUserVariant} onChange={e=>update({kissUserVariant:e.target.value as DualPetSettings["kissUserVariant"]})}>{"01,02,03".split(",").map(v=><option key={v} value={v}>B{v}</option>)}</select></label>
+   </div>
+   <div><div className="card-featured-label">自定义双人动作图</div><div className="card-featured-desc">只覆盖动作瞬间，平时仍是可换装的拼装小人。每张画两个人，透明背景；横图、方图都可以，动作结束自动回拼装。图片只存本机。</div></div>
+   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}>
+    {([["kiss","亲亲"],["hug","抱抱"],["bonk","爆锤"]] as [CustomActionKey,string][]).map(([key,label])=><div key={key} style={{display:"grid",gap:6,padding:9,border:"1px solid var(--c-border,#e5dce6)",borderRadius:14}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6}}><span className="card-featured-label">{label}</span>{customCgs[key]&&<button type="button" onClick={()=>clearCg(key)} style={{border:0,borderRadius:9,padding:"3px 7px",fontSize:10,color:"#9b6079",background:"#f8edf3"}}>删除</button>}</div>
+      {customCgs[key]?<img src={customCgs[key]} alt={`${label}双人动作`} style={{width:"100%",aspectRatio:"2 / 1",objectFit:"contain",borderRadius:9,background:"#faf6f8"}}/>:<div style={{width:"100%",aspectRatio:"2 / 1",display:"grid",placeItems:"center",borderRadius:9,background:"#faf6f8",color:"#b7a7b4",fontSize:10}}>未上传</div>}
+      <label style={{textAlign:"center",borderRadius:10,padding:"5px 7px",fontSize:11,color:"#66576b",background:"#f6edf4",cursor:"pointer"}}>{customCgs[key]?"替换图片":"上传双人图"}<input type="file" accept="image/png,image/jpeg,image/webp" style={{display:"none"}} onChange={event=>{void uploadCg(key,event.target.files?.[0]);event.currentTarget.value="";}}/></label>
+    </div>)}
+   </div>
+   {uploadError&&<div style={{fontSize:11,color:"#b4546f"}}>{uploadError}</div>}
+  </section>
+  <p style={{color:"var(--c-text-muted)",fontSize:12,lineHeight:1.6}}>桌宠只在本机显示，默认关闭。单击角色小人会出现台词气泡；长按小人打开互动菜单。亲密互动后可以持续牵手，向外拖动小人才能分开。互动时两只小人的表情都会临时变化，结束后各自回到基础表情：角色的基础表情由心情值决定，你的只由「我的表情」决定；你选了生气，角色会来道歉。角色在聊天里也能用「桌宠互动」工具主动来抱你、亲你或牵你的手。</p>
  </div>;
 }

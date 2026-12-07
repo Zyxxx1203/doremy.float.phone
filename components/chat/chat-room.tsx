@@ -122,6 +122,9 @@ function canCarryFoldedPanel(part: { content?: string; mediaType?: ChatMessage["
     if (part.mediaType === "poke" || part.mediaType === "group_admin_notice") return false;
     return !CALL_SYS_RE.test(part.content || "");
 }
+/** 连续这么多条系统条目就折叠成一条，聊天流不至于被留痕刷屏。 */
+const SYSTEM_NOTE_FOLD_MIN = 3;
+
 function uiRole(msg: ChatMessage): string {
     if (msg.role === "system" || ACTION_MEDIA_TYPES.has(msg.mediaType || "")) return "system";
     if (isCallSysMsg(msg)) return "system";
@@ -1590,6 +1593,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     const [editingResponseContent, setEditingResponseContent] = useState("");
     const [expandedVoiceCallIds, setExpandedVoiceCallIds] = useState<Set<string>>(new Set());
     const [expandedBlacklistEventIds, setExpandedBlacklistEventIds] = useState<Set<string>>(new Set());
+    const [expandedSystemNoteIds, setExpandedSystemNoteIds] = useState<Set<string>>(new Set());
     const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
     const [hasMore, setHasMore] = useState(false);
     const INITIAL_LOAD = CHAT_INITIAL_VISIBLE_MESSAGE_COUNT;
@@ -5864,6 +5868,33 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     // 的「发起语音通话」留痕早被挤出窗口。只扫窗口时找不到起点，整段折不起来，
     // 连「N条消息」都看不到——用户实报的就是这个（手动往上翻把起点加载进来就正常了，
     // 正是窗口截断的铁证）。
+    // ── 连续系统条目折叠 ──
+    // 桌宠互动、换头像这类系统留痕会一条条堆在聊天流里。连续 SYSTEM_NOTE_FOLD_MIN
+    // 条以上折成一条横条：默认收起，点开后每条仍按原来的小横条显示。
+    const systemNoteGroups = useMemo(() => {
+        type NoteGroup = { startIdx: number; memberIndices: number[]; startId: string };
+        const groups: NoteGroup[] = [];
+        const memberSet = new Set<number>();
+        // 多选模式下每条都要能单独勾，所以不折。
+        const foldable = (message: RenderChatMessage) => !isMultiSelectMode
+            && uiRole(message) === "system" && isSystemInstructionMessage(message) && message.mediaData?.compactSystemInstruction === true;
+        let run: number[] = [];
+        const close = () => {
+            if (run.length >= SYSTEM_NOTE_FOLD_MIN) {
+                groups.push({ startIdx: run[0], memberIndices: run, startId: projectedMessages[run[0]].id });
+                run.forEach(index => memberSet.add(index));
+            }
+            run = [];
+        };
+        projectedMessages.forEach((message, index) => {
+            if (foldable(message)) run.push(index);
+            else close();
+        });
+        close();
+        const startIdxToGroup = new Map(groups.map(group => [group.startIdx, group] as const));
+        return { memberSet, startIdxToGroup };
+    }, [projectedMessages, isMultiSelectMode]);
+
     const voiceCallGroups = useMemo(() => {
         type CallRange = {
             startMsgId: string;
@@ -6656,6 +6687,67 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
 
                     // Skip messages that belong to a voice call group (rendered above)
                     if (voiceCallGroups.memberSet.has(idx)) return null;
+
+                    // ── Consecutive system entries: one collapsed bar ──
+                    // 连续的系统条目只在第一条的位置画一个「N 条系统记录」横条，点开后逐条列出；
+                    // 组内其余位置不单独渲染。
+                    const noteGroup = systemNoteGroups.startIdxToGroup.get(idx);
+                    if (noteGroup || systemNoteGroups.memberSet.has(idx)) {
+                        if (!noteGroup) return null;
+                        const noteMembers = noteGroup.memberIndices
+                            .map(i => projectedMessages[i])
+                            .filter(Boolean) as RenderChatMessage[];
+                        // 被搜索跳转/右键点中的那条如果藏在折叠里，就先替用户展开。
+                        const noteExpanded = expandedSystemNoteIds.has(noteGroup.startId)
+                            || noteMembers.some(m => m.id === highlightMessageId || m.id === activeMessageId);
+                        const latestNote = noteMembers[noteMembers.length - 1];
+                        const latestNoteText = latestNote ? getSystemInstructionDisplayContent(latestNote.content) : "";
+                        return (
+                            <div key={`sysnotes-${noteGroup.startId}`} className="flex flex-col gap-1">
+                                <button
+                                    type="button"
+                                    aria-expanded={noteExpanded}
+                                    onClick={() => {
+                                        setExpandedSystemNoteIds(prev => {
+                                            const next = new Set(prev);
+                                            if (next.has(noteGroup.startId)) next.delete(noteGroup.startId);
+                                            else next.add(noteGroup.startId);
+                                            return next;
+                                        });
+                                    }}
+                                    className="chat-sys-msg chat-system-notes-toggle mx-auto"
+                                >
+                                    <span>{noteMembers.length} 条系统记录</span>
+                                    {!noteExpanded && latestNoteText && (
+                                        <span className="chat-system-notes-preview">最近：{latestNoteText}</span>
+                                    )}
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                                        className="ui-chevron-down-flip shrink-0" {...(noteExpanded ? { "data-open": "" } : {})}>
+                                        <polyline points="6 9 12 15 18 9" />
+                                    </svg>
+                                </button>
+                                {noteExpanded && (
+                                    <div className="chat-system-notes-members">
+                                        {noteMembers.map((noteMsg) => (
+                                            <div
+                                                key={noteMsg.id}
+                                                onPointerDown={(e) => { e.stopPropagation(); handleMessagePointerDown(e, noteMsg.id); }}
+                                                onPointerUp={(e) => handleMessagePointerUp(e)}
+                                                onPointerCancel={handleMessagePointerCancel}
+                                                onPointerLeave={handleMessagePointerCancel}
+                                                onContextMenu={(e) => { e.preventDefault(); openMessageContextMenu(noteMsg.id, { x: e.clientX, y: e.clientY }); }}
+                                                className="chat-sys-msg break-all max-w-[90%] relative cursor-pointer text-left"
+                                                {...(activeMessageId === noteMsg.id ? { "data-active": "" } : {})}
+                                            >
+                                                <span>{getSystemInstructionDisplayContent(noteMsg.content)}</span>
+                                                {activeMessageId === noteMsg.id && renderDeleteOnlyContextMenu(() => handleDeleteMessage(getStoredActionMessageId(noteMsg)))}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    }
 
                     const renderMsg = msg;
                     const isSystemInstruction = isSystemInstructionMessage(renderMsg);

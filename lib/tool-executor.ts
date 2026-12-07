@@ -26,7 +26,8 @@ import { executeCustomAppToolCall } from "./custom-app-tool-runtime";
 import { executeLifeToolCall, isLifeToolName } from "./life/life-tools";
 import { appendLifeTimelineEntry, loadVirtualLifeState, saveVirtualLifeState } from "./life/life-storage";
 import { characterWorkspace, agentComputerRequest, isAgentComputerConfigured } from "./agent-computer";
-import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, LOCAL_MUSIC_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
+import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, DUAL_PET_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, LOCAL_MUSIC_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
+import { petUserName, requestPetToolAction, type PetToolAction } from "./dual-pet-chat-log";
 import { createPhotoWallId, loadPhotoWallState, savePhotoWallState, type PhotoWallDoodle, type PhotoWallCreationRecord, type PhotoWallPhoto } from "./photo-wall-storage";
 import { generateImageFromConfiguredApi } from "./image-generation-service";
 import {
@@ -172,6 +173,9 @@ export type ToolResult = {
     continueConversation?: boolean;
     persistToHistory?: boolean;
     userNotice?: string;
+    /** The result already has its own record in the chat (a pet interaction);
+     *  no separate tool-notice line is added. */
+    quiet?: boolean;
     pendingApproval?: boolean;
     pendingRequest?: MemoryWriteRequest;
     mediaAttachments?: MediaAttachment[];
@@ -1000,6 +1004,7 @@ async function executeInternalTool(call: ToolCall, context?: ToolExecutionContex
     if (isCharacterEconomyToolName(call.name)) return executeCharacterEconomyTool(call, context);
     if (isAnonymousQaToolName(call.name)) return executeAnonymousQaTool(call, context);
     if (isAppLockToolName(call.name)) return executeAppLockTool(call, context);
+    if (isDualPetToolName(call.name)) return executeDualPetTool(call, context);
     if (isNoteWallToolName(call.name)) return executeNoteWallTool(call, context);
     if (isPhotoWallToolName(call.name)) return executePhotoWallTool(call, context);
     if (isMusicControlToolName(call.name)) return executeMusicControlTool(call, context);
@@ -2677,6 +2682,49 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }
+}
+
+const DUAL_PET_TOOL_ACTIONS: Record<string, PetToolAction> = {
+    "抱抱用户": "hug", "亲亲用户": "kiss", "牵住用户的手": "hand", "松开手": "release", "查看桌宠状态": "status",
+};
+function isDualPetToolName(name: string): boolean {
+    return Object.prototype.hasOwnProperty.call(DUAL_PET_TOOL_ACTIONS, name);
+}
+
+/** 桌宠互动：角色想让桌面上的小人做什么，交给正在运行的桌宠去做。
+ *  小人没动时要让角色知道为什么，它才能自然地接话，而不是假装已经抱到了。 */
+const DUAL_PET_BAND_TEXT: Record<string, string> = { happy: "开心", neutral: "平静", tired: "疲惫", sad: "伤心", angry: "生气" };
+async function executeDualPetTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
+    const capability = getInternalCapability(DUAL_PET_CAPABILITY_ID);
+    if (!capability || !capability.enabled || capability.mode === "off") {
+        return { name: call.name, success: false, error: "桌宠互动能力未启用", continueConversation: false, persistToHistory: false, userNotice: "桌宠互动能力未启用" };
+    }
+    if (!isSupportedChatToolContext(context)) {
+        return { name: call.name, success: false, error: "桌宠互动只能在聊天里使用", continueConversation: false, persistToHistory: false };
+    }
+    const characterId = context.characterId;
+    const action = DUAL_PET_TOOL_ACTIONS[call.name];
+    const line = typeof call.args?.line === "string" ? call.args.line : "";
+    const result = requestPetToolAction({ action, characterId, line });
+    const userName = petUserName(characterId);
+    const status = result.status;
+    const moodNote = `你的心情值现在是 ${status.moodValue}（${DUAL_PET_BAND_TEXT[status.moodBand] ?? status.moodBand}）`;
+    if (!result.ok) {
+        // The pet refusing (switched off, the user angry, another character on
+        // screen) is still an answered call: the reason is what the role learns.
+        return { name: call.name, success: true, data: `${result.reason}${status.enabled ? `${moodNote}。` : ""}`, userNotice: "桌面上的小人没有动" };
+    }
+    const said = result.said ? `你的小人当场说：「${result.said}」` : "";
+    const data = action === "status"
+        ? `桌面上的小人此刻${status.holdingHands ? `正和${userName}牵着手` : "没有牵着手"}；${moodNote}。`
+        : action === "release" ? `你松开了${userName}的手。`
+        : action === "hug" ? `你走过去抱住了${userName}的小人。${said}`
+        : action === "kiss" ? `你凑过去亲了${userName}的小人一下。${said}`
+        : `你牵起了${userName}的手，现在一直牵着。${said}`;
+    // The interaction already wrote its own line into the chat, so a success
+    // adds no "在桌面上亲了你一下" notice on top of it.
+    const userNotice = action === "status" ? "看了一眼桌面上的自己" : undefined;
+    return { name: call.name, success: true, data, userNotice, quiet: action !== "status" };
 }
 
 function isAnonymousQaToolName(name: string): boolean {

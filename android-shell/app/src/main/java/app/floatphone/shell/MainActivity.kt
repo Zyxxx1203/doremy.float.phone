@@ -2251,6 +2251,11 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
 
         @JavascriptInterface
+        fun setDualPetOverlaySuppressed(suppressed: Boolean) {
+            if (isTrustedShellPage()) DualPetOverlayService.setEditorSuppressed(this@MainActivity, suppressed)
+        }
+
+        @JavascriptInterface
         fun isDualPetOverlayRunning(): Boolean = isTrustedShellPage() && DualPetOverlayService.isRunning()
 
         @JavascriptInterface

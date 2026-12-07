@@ -16,18 +16,15 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
   const eyeY = 43;
   const inwardArmTransform = side === "user" ? "translate(100 0) scale(-1 1)" : undefined;
   const armGesture = phase === "interaction" ? action
-    : (phase === "approach" || phase === "argument") && (action === "bonk" || action === "scold") ? action
+    : (phase === "approach" || phase === "argument") && action === "bonk" ? action
     : phase === "argument" || phase === "apology" ? phase
     : phase === "holding" || phase === "resisting" ? phase : "idle";
   const inwardArmPath = armGesture === "hug" ? "M61 75 Q77 78 91 78 L100 78"
     : armGesture === "kiss" ? "M61 75 Q70 73 68 65 Q66 60 62 59"
-    : armGesture === "pat" && side === "user" ? "M61 75 Q69 70 69 61 Q68 55 64 54"
     : armGesture === "bonk" && side === "user" ? "M61 75 Q72 70 74 57 L78 49"
-    : armGesture === "scold" && side === "user" ? "M61 75 Q69 72 73 66 L81 63"
     : armGesture === "argument" && side === "user" ? "M61 75 Q54 76 55 82 L61 85"
     : armGesture === "apology" && side === "role" ? "M61 75 Q68 80 66 88 L61 90"
     : armGesture === "holding" || armGesture === "resisting" ? "M61 75 Q77 79 94 82 L100 83"
-    : armGesture === "pat" && side === "role" ? "M61 75 Q67 77 66 82 L63 84"
     : "M61 75 Q68 78 65 85";
   const longHair = ["long","wavy-long","wolf","hime","braids"].includes(a.hair);
   const twinHair = a.hair === "twin";
@@ -89,7 +86,7 @@ export function PetAvatar({ appearance: a, mood = "neutral", phase = "idle", act
             <g className={`pet-avatar-inward-arm ${armGesture} ${action}`}>
             <path d={inwardArmPath} fill="none" stroke="#8a5d52" strokeOpacity=".18" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/>
             <path d={inwardArmPath} fill="none" stroke={a.skinColor} strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round"/>
-            <circle cx={armGesture === "bonk" ? 78 : armGesture === "scold" ? 81 : armGesture === "pat" ? 64 : armGesture === "hug" ? 100 : armGesture === "kiss" ? 62 : armGesture === "holding" || armGesture === "resisting" ? 100 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "scold" ? 63 : armGesture === "pat" ? 54 : armGesture === "hug" ? 78 : armGesture === "kiss" ? 59 : armGesture === "holding" || armGesture === "resisting" ? 83 : 85} r="2.8" fill={a.skinColor}/>
+            <circle cx={armGesture === "bonk" ? 78 : armGesture === "hug" ? 100 : armGesture === "kiss" ? 62 : armGesture === "holding" || armGesture === "resisting" ? 100 : 65} cy={armGesture === "bonk" ? 49 : armGesture === "hug" ? 78 : armGesture === "kiss" ? 59 : armGesture === "holding" || armGesture === "resisting" ? 83 : 85} r="2.8" fill={a.skinColor}/>
             </g>
           </g>
         </g>

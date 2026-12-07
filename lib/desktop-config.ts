@@ -40,7 +40,6 @@ export type IconId =
   | "focuscompanion"
   | "wallet"
   | "anonymous_qa"
-  | "questionnaire"
 ;
 
 // 桌面文件夹：以 folder: 前缀的 id 伪装成图标占一个格子参与拖拽/换页，
@@ -144,7 +143,6 @@ export const ICONS: Record<IconId, IconMeta> = {
   photowall: { id: "photowall", label: "照片墙", tone: "var(--c-icon-rose)", placeholder: false },
   watchtogether: { id: "watchtogether", label: "一起看", tone: "var(--c-icon-sage, #7e8b78)", placeholder: false },
   callstats: { id: "callstats", label: "通话统计", tone: "var(--c-icon-teal)", placeholder: false },
-  questionnaire: { id: "questionnaire", label: "问卷", tone: "var(--c-icon-lilac, #b59ad6)", placeholder: false },
   heartcraft: { id: "heartcraft", label: "心意手作", tone: "var(--c-icon-rose)", placeholder: false },
   focuscompanion: { id: "focuscompanion", label: "专注", tone: "var(--c-icon-green)", placeholder: false },
   wallet: { id: "wallet", label: "钱包", tone: "var(--c-icon-amber)", placeholder: false },

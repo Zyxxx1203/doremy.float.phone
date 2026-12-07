@@ -333,6 +333,8 @@ export type ChatMessage = {
         shortTermMemoryEvent?: boolean;
         /** 短期时间线事件的来源标识，用于区分匿名提问箱等独立事件。 */
         shortTermMemorySource?: "anonymous_qa" | string;
+        /** 桌宠互动留痕：动作与合并后的次数；连着做同一个动作时并入同一条。 */
+        petEvent?: { event: string; count: number };
     };
     isTyping?: boolean; // temporary flag for UI rendering
     statusPanel?: string; // AI display-only status content from [状态栏] tags

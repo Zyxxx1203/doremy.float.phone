@@ -4,7 +4,7 @@ import { kvGet, kvSet } from "@/lib/kv-db";
 import { DEFAULT_PET_APPEARANCE, type PetAppearance } from "@/lib/dual-pet-avatar";
 
 export type PetParts = { hair: string; features: string; clothing: string; accessory: string };
-export type PetColors = { skin: string; hair: string; eyes: string; outfitMain: string; outfitSecondary: string; outfitAccent: string };
+export type PetColors = { skin: string; hair: string; eyes: string; outfitMain: string; outfitSecondary: string; outfitAccent: string; outfitExtra: string; hairAccessory: string; prop: string };
 export type PetPalette = "a" | "b";
 export type DualPetSettings = {
   enabled: boolean; scale: number; opacity: number; showAffection: boolean; collapseActionEnabled: boolean;
@@ -13,13 +13,39 @@ export type DualPetSettings = {
   userParts: PetParts; roleParts: PetParts; userPalette: PetPalette; rolePalette: PetPalette;
   userColors: PetColors; roleColors: PetColors;
   allowAutonomousInteractions: boolean; interactionFrequency: "low" | "normal" | "high";
+  /** With this on, dragging one pet while holding hands moves the other too. */
+  followWhileHolding: boolean;
+  kissRoleVariant: "01" | "02" | "03"; kissUserVariant: "01" | "02" | "03";
+  /** Phone character the role pet stands for; "" follows the open/last private chat. */
+  roleCharacterId: string;
+  /** Status-bar fields (priority order) whose AI value becomes the mood value. */
+  moodStateNames: string;
+  /** Write every pet interaction into the character's chat as a system entry. */
+  recordInteractions: boolean;
+  /** Extra requirements appended when the character's AI writes lines for the library. */
+  lineAiHint: string;
 };
 export const PET_PART_LIMITS = { hair: 20, features: 8, clothing: 12, accessory: 10 } as const;
-export const DEFAULT_USER_PARTS: PetParts = { hair: "01", features: "04", clothing: "01", accessory: "00" };
-export const DEFAULT_ROLE_PARTS: PetParts = { hair: "09", features: "02", clothing: "08", accessory: "03" };
-export const DEFAULT_USER_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#5f9e6e", outfitMain: "#f4eadb", outfitSecondary: "#dfe8f5", outfitAccent: "#c9798e" };
-export const DEFAULT_ROLE_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#7a4b35", outfitMain: "#dfe8f5", outfitSecondary: "#ffffff", outfitAccent: "#d77f9e" };
+export const OUTFIT_COLOR_PRESETS = [
+  { id: "cream", label: "奶油日常", main: "#f4eadb", secondary: "#dfe8f5", accent: "#c9798e" },
+  { id: "berry", label: "莓果甜酷", main: "#efd6dc", secondary: "#4e5568", accent: "#e0a84e" },
+  { id: "mint", label: "薄荷冷调", main: "#dcebe0", secondary: "#e7dff2", accent: "#7c8fb5" },
+  { id: "navy", label: "雾蓝学院", main: "#dfe8f5", secondary: "#f4eadb", accent: "#7c8fb5" },
+] as const;
+export const DEFAULT_USER_PARTS: PetParts = { hair: "09", features: "02", clothing: "08", accessory: "03" };
+export const DEFAULT_ROLE_PARTS: PetParts = { hair: "01", features: "04", clothing: "01", accessory: "00" };
+export const DEFAULT_USER_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#7a4b35", outfitMain: "#dfe8f5", outfitSecondary: "#ffffff", outfitAccent: "#d77f9e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
+export const DEFAULT_ROLE_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#5f9e6e", outfitMain: "#f4eadb", outfitSecondary: "#dfe8f5", outfitAccent: "#c9798e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
 const KEY = "ai_phone_dual_pet_settings_v1";
+const DEFAULT_LOOK_SWAP_KEY = "ai_phone_dual_pet_default_look_swap_v1";
+const OPACITY_FIX_KEY = "ai_phone_dual_pet_opacity_fix_v1";
+const OLD_DEFAULT_USER_PARTS: PetParts = { hair: "01", features: "04", clothing: "01", accessory: "00" };
+const OLD_DEFAULT_ROLE_PARTS: PetParts = { hair: "09", features: "02", clothing: "08", accessory: "03" };
+const OLD_DEFAULT_USER_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#5f9e6e", outfitMain: "#f4eadb", outfitSecondary: "#dfe8f5", outfitAccent: "#c9798e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
+const OLD_DEFAULT_ROLE_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#7a4b35", outfitMain: "#dfe8f5", outfitSecondary: "#ffffff", outfitAccent: "#d77f9e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
+function sameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   enabled: false, scale: 1, opacity: 1, showAffection: false, collapseActionEnabled: true, interactionPosition: "auto",
   userLabel: "我", roleLabel: "TA", userAppearance: { ...DEFAULT_PET_APPEARANCE },
@@ -27,7 +53,10 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   userParts: { ...DEFAULT_USER_PARTS }, roleParts: { ...DEFAULT_ROLE_PARTS },
   userPalette: "a", rolePalette: "a",
   userColors: { ...DEFAULT_USER_COLORS }, roleColors: { ...DEFAULT_ROLE_COLORS },
-  allowAutonomousInteractions: true, interactionFrequency: "normal",
+  allowAutonomousInteractions: true, interactionFrequency: "normal", followWhileHolding: false,
+  kissRoleVariant: "03", kissUserVariant: "02",
+  roleCharacterId: "", moodStateNames: "心情值,心情,好感度",
+  recordInteractions: true, lineAiHint: "",
 };
 const enumValues: Record<string, string[]> = {
   body: ["soft","round","slim"],
@@ -86,9 +115,34 @@ export function loadDualPetSettings(): DualPetSettings {
   if (typeof window === "undefined") return DEFAULT_DUAL_PET_SETTINGS;
   try {
     const raw = kvGet(KEY);
-    if (!raw) return DEFAULT_DUAL_PET_SETTINGS;
+    if (!raw) {
+      // The overlay can outlive the page settings (it keeps drawing from its own
+      // copy). While the pets really are on screen, adopt them: reporting "off"
+      // would hide the character's pet tools and stop driving the overlay.
+      const bridge = (window as unknown as {
+        AndroidShell?: { isDualPetOverlayRunning?: () => boolean; getDualPetConfigJson?: () => string };
+      }).AndroidShell;
+      if (bridge?.isDualPetOverlayRunning?.() === true) {
+        const adopted: DualPetSettings = { ...DEFAULT_DUAL_PET_SETTINGS, enabled: true };
+        // Keep the size, transparency and interaction spot the overlay was last
+        // drawing with, so an adopted pet does not jump or resize in front of the user.
+        try {
+          const config = JSON.parse(bridge.getDualPetConfigJson?.() || "{}") as Record<string, unknown>;
+          const scale = Number(config.scale);
+          if (Number.isFinite(scale)) adopted.scale = Math.max(.75, Math.min(1.35, scale));
+          const opacity = Number(config.opacity);
+          if (Number.isFinite(opacity)) adopted.opacity = Math.max(.35, Math.min(1, opacity));
+          if (["auto", "top", "bottom"].includes(String(config.interactionPosition))) {
+            adopted.interactionPosition = config.interactionPosition as DualPetSettings["interactionPosition"];
+          }
+        } catch { /* keep the plain defaults */ }
+        kvSet(KEY, JSON.stringify(adopted));
+        return adopted;
+      }
+      return DEFAULT_DUAL_PET_SETTINGS;
+    }
     const value = JSON.parse(raw) as Partial<DualPetSettings>;
-    return {
+    const result: DualPetSettings = {
       ...DEFAULT_DUAL_PET_SETTINGS, ...value, enabled: value.enabled === true,
       userLabel: typeof value.userLabel === "string" ? value.userLabel.slice(0,8) : DEFAULT_DUAL_PET_SETTINGS.userLabel,
       roleLabel: typeof value.roleLabel === "string" ? value.roleLabel.slice(0,8) : DEFAULT_DUAL_PET_SETTINGS.roleLabel,
@@ -105,7 +159,40 @@ export function loadDualPetSettings(): DualPetSettings {
       interactionPosition: ["auto","top","bottom"].includes(String(value.interactionPosition)) ? value.interactionPosition as DualPetSettings["interactionPosition"] : "auto",
       scale: Math.max(.75,Math.min(1.35,Number(value.scale)||1)), opacity: Math.max(.35,Math.min(1,Number(value.opacity)||1)),
       interactionFrequency: ["low","normal","high"].includes(String(value.interactionFrequency)) ? value.interactionFrequency as DualPetSettings["interactionFrequency"] : "normal",
+      followWhileHolding: value.followWhileHolding === true,
+      kissRoleVariant: ["01","02","03"].includes(String(value.kissRoleVariant)) ? value.kissRoleVariant as DualPetSettings["kissRoleVariant"] : "03",
+      kissUserVariant: ["01","02","03"].includes(String(value.kissUserVariant)) ? value.kissUserVariant as DualPetSettings["kissUserVariant"] : "02",
+      roleCharacterId: typeof value.roleCharacterId === "string" ? value.roleCharacterId.slice(0, 80) : "",
+      moodStateNames: typeof value.moodStateNames === "string" ? value.moodStateNames.slice(0, 80) : DEFAULT_DUAL_PET_SETTINGS.moodStateNames,
+      recordInteractions: value.recordInteractions !== false,
+      lineAiHint: typeof value.lineAiHint === "string" ? value.lineAiHint.slice(0, 500) : "",
     };
+    // v2 defaults swapped the two pets. Existing untouched default saves are
+    // migrated once so current users see the intended assignment immediately.
+    if (!kvGet(DEFAULT_LOOK_SWAP_KEY)) {
+      kvSet(DEFAULT_LOOK_SWAP_KEY, "1");
+      const untouchedDefaults = sameRecord(result.userParts, OLD_DEFAULT_USER_PARTS)
+        && sameRecord(result.roleParts, OLD_DEFAULT_ROLE_PARTS)
+        && sameRecord(result.userColors, OLD_DEFAULT_USER_COLORS)
+        && sameRecord(result.roleColors, OLD_DEFAULT_ROLE_COLORS);
+      if (untouchedDefaults) {
+        const userParts = result.userParts, userColors = result.userColors;
+        result.userParts = result.roleParts; result.userColors = result.roleColors;
+        result.roleParts = userParts; result.roleColors = userColors;
+        kvSet(KEY, JSON.stringify(result));
+      }
+    }
+    // The old slider was labelled 透明度 but really set opacity: 80% on it read
+    // as "almost transparent", and pets saved that way stayed see-through. The
+    // control now says 不透明度, and a value left by the old label starts at 100%.
+    if (!kvGet(OPACITY_FIX_KEY)) {
+      kvSet(OPACITY_FIX_KEY, "1");
+      if (Math.abs(result.opacity - 0.8) < 0.001) {
+        result.opacity = 1;
+        kvSet(KEY, JSON.stringify(result));
+      }
+    }
+    return result;
   } catch { return DEFAULT_DUAL_PET_SETTINGS; }
 }
 export function saveDualPetSettings(settings: DualPetSettings): DualPetSettings {
@@ -117,7 +204,14 @@ export function saveDualPetSettings(settings: DualPetSettings): DualPetSettings 
     userPalette: "a",
     rolePalette: "a",
     userColors: normalizeColors(settings.userColors, DEFAULT_DUAL_PET_SETTINGS.userColors),
-    roleColors: normalizeColors(settings.roleColors, DEFAULT_DUAL_PET_SETTINGS.roleColors) };
+    roleColors: normalizeColors(settings.roleColors, DEFAULT_DUAL_PET_SETTINGS.roleColors),
+    kissRoleVariant: ["01","02","03"].includes(settings.kissRoleVariant) ? settings.kissRoleVariant : "03",
+    kissUserVariant: ["01","02","03"].includes(settings.kissUserVariant) ? settings.kissUserVariant : "02",
+    roleCharacterId: typeof settings.roleCharacterId === "string" ? settings.roleCharacterId.slice(0, 80) : "",
+    moodStateNames: typeof settings.moodStateNames === "string" && settings.moodStateNames.trim() ? settings.moodStateNames.slice(0, 80) : DEFAULT_DUAL_PET_SETTINGS.moodStateNames,
+    recordInteractions: settings.recordInteractions !== false,
+    followWhileHolding: settings.followWhileHolding === true,
+    lineAiHint: typeof settings.lineAiHint === "string" ? settings.lineAiHint.slice(0, 500) : "" };
   if (typeof window !== "undefined") { kvSet(KEY,JSON.stringify(next)); window.dispatchEvent(new CustomEvent("dual-pet-settings-updated")); }
   return next;
 }

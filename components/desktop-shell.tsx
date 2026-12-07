@@ -17,8 +17,6 @@ import { PhoneSettingsApp } from "@/components/phone-settings-app";
 import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
 import { AnonymousQaApp } from "@/components/anonymous-qa-app";
-import { QuestionnaireApp } from "@/components/questionnaire/questionnaire-app";
-import { ensurePrivateQuestionnaireAppInstalled, PRIVATE_QUESTIONNAIRE_APP_ID } from "@/lib/private-questionnaire-app";
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
@@ -95,6 +93,7 @@ import {
   CUSTOM_APP_PLACE_DESKTOP_EVENT,
   loadCustomAppIconStyles,
   loadInstalledCustomApps,
+  uninstallCustomAppAsync,
   type CustomAppIconStyle,
 } from "@/lib/custom-app-storage";
 import {
@@ -583,16 +582,16 @@ function migrateQuestionnaireIcon(layout: DesktopLayout, widgets: WidgetInstance
   if (kvGet(QUESTIONNAIRE_ICON_MIGRATION_KEY) === "1") return layout;
   const next = cloneDesktopLayout(layout, widgets);
   for (const pageKey of getDesktopPageKeysForState(next, widgets)) {
-    next[pageKey] = (next[pageKey] ?? []).filter(icon => icon.id !== "questionnaire");
+    next[pageKey] = (next[pageKey] ?? []).filter(icon => String(icon.id) !== "questionnaire");
   }
-  const cleanDock = dock.filter(icon => icon !== "questionnaire");
+  const cleanDock = dock.filter(icon => String(icon) !== "questionnaire");
   if (cleanDock.length !== dock.length) {
     dock.splice(0, dock.length, ...cleanDock);
     writeDockLayout(dock);
   }
   let foldersChanged = false;
   for (const folder of Object.values(folders)) {
-    const cleanIcons = folder.icons.filter(icon => icon !== "questionnaire");
+    const cleanIcons = folder.icons.filter(icon => String(icon) !== "questionnaire");
     if (cleanIcons.length !== folder.icons.length) {
       folder.icons = cleanIcons;
       foldersChanged = true;
@@ -1890,18 +1889,19 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets }: Deskto
     return () => window.removeEventListener(CUSTOM_APPS_UPDATED_EVENT, refreshCustomApps);
   }, []);
 
-  // 问卷作为本机私有 CustomAPP 安装：不进入应用市场，也不再使用内置桌面图标。
+  // 私人问卷已移出项目；把旧版本装在手机上的那份自定义 APP 也卸掉，
+  // 桌面上的入口随之消失。
   useEffect(() => {
     let cancelled = false;
     void hydrateKvDb().then(async () => {
       try {
-        await ensurePrivateQuestionnaireAppInstalled();
-        if (!cancelled) {
-          window.dispatchEvent(new CustomEvent(CUSTOM_APP_PLACE_DESKTOP_EVENT, { detail: { appId: PRIVATE_QUESTIONNAIRE_APP_ID } }));
+        if (loadInstalledCustomApps().some(app => app.id === "private-questionnaire")) {
+          await uninstallCustomAppAsync("private-questionnaire");
         }
       } catch (error) {
-        console.warn("[PrivateQuestionnaire] install failed", error);
+        console.warn("[PrivateQuestionnaire] cleanup failed", error);
       }
+      void cancelled;
     });
     return () => { cancelled = true; };
   }, []);
@@ -4652,9 +4652,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
   function renderAppBody() {
     const activeCustomAppId = activeApp ? customAppIdFromIconId(activeApp) : null;
-    if (activeCustomAppId === PRIVATE_QUESTIONNAIRE_APP_ID) {
-      return <QuestionnaireApp onClose={() => setActiveApp(null)} />;
-    }
+    void activeCustomAppId;
     if (!activeApp || !activeIcon) {
       return null;
     }
@@ -4690,10 +4688,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
 
     if (activeApp === "anonymous_qa") {
       return <AnonymousQaApp onClose={() => setActiveApp(null)} />;
-    }
-
-    if (activeApp === "questionnaire") {
-      return <QuestionnaireApp onClose={() => setActiveApp(null)} />;
     }
 
     if (activeApp === "chat") {

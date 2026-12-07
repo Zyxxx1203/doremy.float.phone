@@ -2,23 +2,13 @@
 
 import type { PetColors, PetParts } from "@/lib/dual-pet-settings";
 
-const EXPRESSION_ATLAS = "/dual-pet/expressions/expressions-atlas.webp";
-const HAIR_REF = [255, 177, 188] as const;
-const SKIN_REF = [253, 245, 243] as const;
+const EXPRESSION_ATLAS = "/dual-pet/expressions/expressions-atlas.png";
+const HAIR_REFS = [[255, 177, 188], [232, 93, 117]] as const;
+const SKIN_REFS = [[253, 245, 243], [247, 217, 196]] as const;
 const LINE_REF = [17, 7, 23] as const;
 const WHITE_REF = [255, 255, 255] as const;
+const HAIR_ACCENT_REF = [224, 168, 78] as const;
 const CLOTH_SKIN = [247, 217, 196] as const;
-// Existing clothing assets were colored with these two flat colors. We reuse
-// them as masks, so no new clothing art is needed when the palette changes.
-const CLOTHING_PALETTE: { main: string; accent: string }[] = [
-  { main: "#f4eadb", accent: "#c9798e" }, { main: "#dfe8f5", accent: "#7c8fb5" },
-  { main: "#efd6dc", accent: "#c9798e" }, { main: "#dcebe0", accent: "#7fa886" },
-  { main: "#e7dff2", accent: "#9b7bc4" }, { main: "#4e5568", accent: "#e0a84e" },
-  { main: "#f4eadb", accent: "#6b7b9e" }, { main: "#dfe8f5", accent: "#c9798e" },
-  { main: "#efd6dc", accent: "#9b7bc4" }, { main: "#dcebe0", accent: "#c9798e" },
-  { main: "#e7dff2", accent: "#7c8fb5" }, { main: "#4e5568", accent: "#d77f9e" },
-];
-
 function hexToRgb(hex: string): [number, number, number] {
   const value = hex.replace("#", "");
   return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
@@ -42,9 +32,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 function canvasOf(size = 384): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  return canvasOfSize(size, size);
+}
+function canvasOfSize(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas 2D unavailable");
   return [canvas, context];
@@ -73,15 +66,19 @@ async function composeHair(src: string, colors: PetColors): Promise<string> {
   for (let index = 0; index < pixels.length; index += 4) {
     if (pixels[index + 3] === 0) continue;
     const rgb = [pixels[index], pixels[index + 1], pixels[index + 2]] as const;
-    const dHair = dist(rgb, HAIR_REF);
-    const dSkin = dist(rgb, SKIN_REF);
+    const hairRef = HAIR_REFS.reduce((best, ref) => dist(rgb, ref) < dist(rgb, best) ? ref : best, HAIR_REFS[0]);
+    const skinRef = SKIN_REFS.reduce((best, ref) => dist(rgb, ref) < dist(rgb, best) ? ref : best, SKIN_REFS[0]);
+    const dHair = dist(rgb, hairRef);
+    const dSkin = dist(rgb, skinRef);
     const dLine = dist(rgb, LINE_REF);
     const dWhite = dist(rgb, WHITE_REF);
-    const min = Math.min(dHair, dSkin, dLine, dWhite);
+    const dAccent = dist(rgb, HAIR_ACCENT_REF);
+    const min = Math.min(dHair, dSkin, dLine, dWhite, dAccent);
     let next: [number, number, number];
     if (min === dLine) next = [43, 39, 51];
-    else if (min === dHair) next = tint(hair, rgb, HAIR_REF);
-    else if (min === dSkin) next = tint(skin, rgb, SKIN_REF);
+    else if (min === dHair) next = tint(hair, rgb, hairRef);
+    else if (min === dSkin) next = tint(skin, rgb, skinRef);
+    else if (min === dAccent) next = tint(hexToRgb(colors.hairAccessory), rgb, HAIR_ACCENT_REF);
     else next = [255, 250, 252];
     pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2];
   }
@@ -89,60 +86,56 @@ async function composeHair(src: string, colors: PetColors): Promise<string> {
   return dataUrl(canvas);
 }
 
-/** The clothing art is flat-colored; classify the old main/accent/skin colors
- *  and replace them with the selected outfit slots. The lower-body part of the
- *  main color becomes the secondary slot. */
-async function composeClothing(src: string, id: string, colors: PetColors): Promise<string> {
-  const image = await loadImage(src);
+/** Clothing is composed from a clean line layer and four fill masks. The
+ *  masks are tinted independently and the line art is drawn last, so the
+ *  silhouette stays crisp and no color-distance guessing or white halos occur. */
+async function composeClothing(id: string, colors: PetColors): Promise<string> {
+  const base = `/dual-pet/parts/a/cloth-${id}`;
+  const [line, main, secondary, accent, skin, trim, extra] = await Promise.all([
+    loadImage(`${base}-line.png`),
+    loadImage(`${base}-main.png`),
+    loadImage(`${base}-secondary.png`),
+    loadImage(`${base}-accent.png`),
+    loadImage(`${base}-skin.png`),
+    loadImage(`${base}-trim.png`).catch(() => null),
+    loadImage(`${base}-extra.png`).catch(() => null),
+  ]);
   const [canvas, context] = canvasOf();
-  context.drawImage(image, 0, 0, 384, 384);
-  const frame = context.getImageData(0, 0, 384, 384);
-  const pixels = frame.data;
-  const source = CLOTHING_PALETTE[(Number(id) - 1) % CLOTHING_PALETTE.length] ?? CLOTHING_PALETTE[0];
-  const main = hexToRgb(source.main);
-  const accent = hexToRgb(source.accent);
-  const mainColor = hexToRgb(colors.outfitMain);
-  const secondaryColor = hexToRgb(colors.outfitSecondary);
-  const accentColor = hexToRgb(colors.outfitAccent);
-  const skin = hexToRgb(colors.skin);
-  for (let index = 0; index < pixels.length; index += 4) {
-    if (pixels[index + 3] === 0) continue;
-    const rgb = [pixels[index], pixels[index + 1], pixels[index + 2]] as const;
-    const y = Math.floor((index / 4) / 384);
-    const dMain = dist(rgb, main);
-    const dAccent = dist(rgb, accent);
-    const dSkin = dist(rgb, CLOTH_SKIN);
-    let next: [number, number, number] | null = null;
-    if (dSkin < 26 && dSkin <= dMain + 2 && dSkin <= dAccent + 2) next = tint(skin, rgb, CLOTH_SKIN);
-    else if (dAccent < 36 && dAccent <= dMain) next = tint(accentColor, rgb, accent);
-    else if (dMain < 36) next = tint(y >= 330 ? secondaryColor : mainColor, rgb, main);
-    if (next) { pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2]; }
-  }
-  context.putImageData(frame, 0, 0);
+  const paintMask = (mask: HTMLImageElement, color: string) => {
+    const [temp, tempContext] = canvasOf();
+    tempContext.drawImage(mask, 0, 0, 384, 384);
+    tempContext.globalCompositeOperation = "source-in";
+    tempContext.fillStyle = color;
+    tempContext.fillRect(0, 0, 384, 384);
+    context.drawImage(temp, 0, 0);
+  };
+  if (trim) paintMask(trim, "#ffffff");
+  paintMask(skin, colors.skin);
+  paintMask(secondary, colors.outfitSecondary);
+  paintMask(main, colors.outfitMain);
+  paintMask(accent, colors.outfitAccent);
+  if (extra) paintMask(extra, colors.outfitExtra);
+  context.drawImage(line, 0, 0, 384, 384);
   return dataUrl(canvas);
 }
 
-/** Replace the colored iris pixels inside the two eye boxes. Black pupils,
- *  eyeliner and white catchlights are preserved. */
-async function composeFeatures(src: string, colors: PetColors): Promise<string> {
+/** Tint only the iris mask for the selected feature. The mask is generated
+ *  offline per feature, so the mouth, eyeliner and catchlights are untouched. */
+async function composeFeatures(src: string, id: string, colors: PetColors): Promise<string> {
   const image = await loadImage(src);
   const [canvas, context] = canvasOf();
   context.drawImage(image, 0, 0, 384, 384);
+  const mask = await loadImage(`/dual-pet/parts/a/feat-${id}-iris.png`).catch(() => null);
+  if (!mask) return dataUrl(canvas);
+  const [maskCanvas, maskContext] = canvasOf();
+  maskContext.drawImage(mask, 0, 0, 384, 384);
+  const maskPixels = maskContext.getImageData(0, 0, 384, 384).data;
   const frame = context.getImageData(0, 0, 384, 384);
   const pixels = frame.data;
   const eye = hexToRgb(colors.eyes);
   for (let index = 0; index < pixels.length; index += 4) {
-    if (pixels[index + 3] === 0) continue;
-    const p = index / 4;
-    const x = p % 384;
-    const y = Math.floor(p / 384);
-    const inEyes = (x > 78 && x < 168 && y > 175 && y < 270) || (x > 180 && x < 270 && y > 175 && y < 270);
-    if (!inEyes) continue;
-    const r = pixels[index], g = pixels[index + 1], b = pixels[index + 2];
-    const saturation = Math.max(r, g, b) - Math.min(r, g, b);
-    if (saturation < 28 || luma(r, g, b) < 32) continue;
-    const next = tint(eye, [r, g, b], [r, g, b]);
-    pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2];
+    if (maskPixels[index + 3] < 20 || pixels[index + 3] === 0) continue;
+    pixels[index] = eye[0]; pixels[index + 1] = eye[1]; pixels[index + 2] = eye[2];
   }
   context.putImageData(frame, 0, 0);
   return dataUrl(canvas);
@@ -160,6 +153,29 @@ async function composeExpression(mood: string): Promise<string> {
   return dataUrl(canvas);
 }
 
+/** Tint the grayscale hammer while keeping its warm brass band untouched. */
+async function composeHammer(color: string): Promise<string> {
+  const image = await loadImage("/dual-pet/props/hammer.png");
+  const width = image.naturalWidth;
+  const height = image.naturalHeight;
+  const [canvas, context] = canvasOfSize(width, height);
+  context.drawImage(image, 0, 0);
+  const frame = context.getImageData(0, 0, width, height);
+  const pixels = frame.data;
+  const base = hexToRgb(color);
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3] === 0) continue;
+    const r = pixels[index], g = pixels[index + 1], b = pixels[index + 2];
+    if (Math.max(r, g, b) - Math.min(r, g, b) > 18) continue;
+    const factor = Math.max(.24, Math.min(1.18, luma(r, g, b) / 170));
+    pixels[index] = Math.round(base[0] * factor);
+    pixels[index + 1] = Math.round(base[1] * factor);
+    pixels[index + 2] = Math.round(base[2] * factor);
+  }
+  context.putImageData(frame, 0, 0);
+  return dataUrl(canvas);
+}
+
 async function composeAccessory(src: string | null): Promise<string> {
   if (!src) return "";
   const image = await loadImage(src);
@@ -168,27 +184,196 @@ async function composeAccessory(src: string | null): Promise<string> {
   return dataUrl(canvas);
 }
 
+
+/** Built-in kiss pose: the PSD's A side belongs to the role, B to the user.
+ *  Each side keeps its own line art and uses the same runtime color slots as
+ *  the normal outfit. The two 600×600 layers are already position-aligned in
+ *  the PSD, so drawing A then B reconstructs the contact pose. */
+function kissSide(side: "a" | "b", variant: string) {
+  const id = `${side}${/^0[1-3]$/.test(variant) ? variant : side === "a" ? "03" : "02"}`;
+  return {
+    cloth: `/dual-pet/actions/kiss/variants/${id}-cloth.png`,
+    hair: `/dual-pet/actions/kiss/variants/${id}-hair.png`,
+    line: `/dual-pet/actions/kiss/variants/${id}-line.png`,
+  };
+}
+type KissTintEntry = { ref: readonly [number, number, number]; color: keyof PetColors | null };
+const KISS_HAIR_TINTS: KissTintEntry[] = [
+  { ref: [232, 93, 117], color: "hair" },
+  { ref: [247, 217, 196], color: "skin" },
+  { ref: [224, 168, 78], color: "hairAccessory" },
+  { ref: [252, 251, 247], color: null },
+];
+const KISS_CLOTH_TINTS: KissTintEntry[] = [
+  { ref: [232, 93, 117], color: "outfitMain" },
+  { ref: [91, 143, 214], color: "outfitSecondary" },
+  { ref: [224, 168, 78], color: "outfitAccent" },
+  { ref: [247, 217, 196], color: "skin" },
+  { ref: [252, 251, 247], color: null },
+];
+async function composeKissLayer(src: string, entries: KissTintEntry[], colors: PetColors): Promise<string> {
+  const image = await loadImage(src);
+  const [canvas, context] = canvasOfSize(384, 384);
+  context.drawImage(image, 0, 0, 384, 384);
+  const frame = context.getImageData(0, 0, 384, 384);
+  const pixels = frame.data;
+  const palette = entries.map(entry => ({ ...entry, rgb: hexToRgb(entry.color ? colors[entry.color] : "#ffffff") }));
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (pixels[index + 3] === 0) continue;
+    const rgb = [pixels[index], pixels[index + 1], pixels[index + 2]] as const;
+    let best = palette[0];
+    let bestDistance = dist(rgb, best.ref);
+    for (let j = 1; j < palette.length; j++) {
+      const d = dist(rgb, palette[j].ref);
+      if (d < bestDistance) { best = palette[j]; bestDistance = d; }
+    }
+    if (!best.color) continue;
+    const next = tint(best.rgb, rgb, best.ref);
+    pixels[index] = next[0]; pixels[index + 1] = next[1]; pixels[index + 2] = next[2];
+  }
+  context.putImageData(frame, 0, 0);
+  return dataUrl(canvas);
+}
+async function composeKissSide(src: ReturnType<typeof kissSide>, colors: PetColors): Promise<string> {
+  const [cloth, hair, line] = await Promise.all([
+    composeKissLayer(src.cloth, KISS_CLOTH_TINTS, colors),
+    composeKissLayer(src.hair, KISS_HAIR_TINTS, colors),
+    loadImage(src.line),
+  ]);
+  const [canvas, context] = canvasOfSize(384, 384);
+  for (const layer of [cloth, hair]) {
+    const image = await loadImage(layer);
+    context.drawImage(image, 0, 0, 384, 384);
+  }
+  context.drawImage(line, 0, 0, 384, 384);
+  return dataUrl(canvas);
+}
+const kissSpriteCache = new Map<string, Promise<{ role: string; user: string }>>();
+export function composeKissSprites(roleColors: PetColors, userColors: PetColors, roleVariant = "03", userVariant = "02"): Promise<{ role: string; user: string }> {
+  const key = JSON.stringify([roleColors, userColors, roleVariant, userVariant]);
+  const cached = kissSpriteCache.get(key);
+  if (cached) return cached;
+  const job = Promise.all([
+    composeKissSide(kissSide("a", roleVariant), roleColors),
+    composeKissSide(kissSide("b", userVariant), userColors),
+  ]).then(([role, user]) => ({ role, user }));
+  kissSpriteCache.set(key, job);
+  job.catch(() => kissSpriteCache.delete(key));
+  return job;
+}
+
+/** Built-in hug pose. The PSD's C side is the role and D the user, and the
+ *  PSD lists its layers bottom-to-top: the user's hair, then the role's back
+ *  arm, then the user's clothes and line, then the role's clothes, hair and
+ *  line. The role therefore stands in front of the user, with his back arm
+ *  reaching behind her. The stage draws that stack layer by layer. */
+export type HugLayer = { side: "role" | "user"; image: string };
+
+/** Line art is drawn as it is; the black outline must survive every tint. */
+const HUG_LINE_REF: KissTintEntry = { ref: [0, 0, 0], color: null };
+const HUG_CLOTH_TINTS: KissTintEntry[] = [
+  { ref: [232, 93, 117], color: "outfitMain" },
+  { ref: [91, 143, 214], color: "outfitSecondary" },
+  { ref: [224, 168, 78], color: "outfitAccent" },
+  { ref: [247, 217, 196], color: "skin" },
+  { ref: [252, 251, 247], color: null },
+  HUG_LINE_REF,
+];
+const HUG_HAIR_TINTS: KissTintEntry[] = [
+  { ref: [232, 93, 117], color: "hair" },
+  { ref: [247, 217, 196], color: "skin" },
+  { ref: [224, 168, 78], color: "hairAccessory" },
+  { ref: [252, 251, 247], color: null },
+  HUG_LINE_REF,
+];
+function hugAsset(variant: string, side: "c" | "d", part: "line" | "hair" | "cloth"): string {
+  return `/dual-pet/actions/hug/variants/${side}${variant}-${part}.png`;
+}
+async function rawLayer(src: string): Promise<string> {
+  const image = await loadImage(src);
+  const [canvas, context] = canvasOfSize(384, 384);
+  context.drawImage(image, 0, 0, 384, 384);
+  return dataUrl(canvas);
+}
+const hugSpriteCache = new Map<string, Promise<HugLayer[]>>();
+/** The hug stack in the PSD's own bottom-to-top order, each layer tagged with
+ *  the side it belongs to so either pet can still be dragged apart. */
+export function composeHugSprites(roleColors: PetColors, userColors: PetColors, roleVariant = "01", userVariant = "01"): Promise<HugLayer[]> {
+  const rv = /^0[1-3]$/.test(roleVariant) ? roleVariant : "01";
+  const uv = /^0[1-3]$/.test(userVariant) ? userVariant : "01";
+  const key = JSON.stringify([roleColors, userColors, rv, uv]);
+  const cached = hugSpriteCache.get(key);
+  if (cached) return cached;
+  const job = Promise.all([
+    rawLayer(hugAsset(rv, "c", "line")),
+    composeKissLayer(hugAsset(rv, "c", "hair"), HUG_HAIR_TINTS, roleColors),
+    composeKissLayer(hugAsset(rv, "c", "cloth"), HUG_CLOTH_TINTS, roleColors),
+    rawLayer(hugAsset(uv, "d", "line")),
+    composeKissLayer(hugAsset(uv, "d", "cloth"), HUG_CLOTH_TINTS, userColors),
+    composeKissLayer("/dual-pet/actions/hug/variants/c-arm.png", HUG_CLOTH_TINTS, roleColors),
+    composeKissLayer(hugAsset(uv, "d", "hair"), HUG_HAIR_TINTS, userColors),
+  ]).then(([cLine, cHair, cCloth, dLine, dCloth, cArm, dHair]) => [
+    // Bottom to top, exactly as the PSD lists them.
+    { side: "user" as const, image: dHair },
+    { side: "role" as const, image: cArm },
+    { side: "user" as const, image: dCloth },
+    { side: "user" as const, image: dLine },
+    { side: "role" as const, image: cCloth },
+    { side: "role" as const, image: cHair },
+    { side: "role" as const, image: cLine },
+  ]);
+  hugSpriteCache.set(key, job);
+  job.catch(() => hugSpriteCache.delete(key));
+  return job;
+}
+
+/** Where the drawn pixels are in the 384px sprite canvas: [x, y, width, height]. */
+export type SpriteBox = [number, number, number, number];
+
 export type ComposedPet = {
-  hair: string; features: string; clothing: string; accessory: string; expression: string; avatar: string;
+  hair: string; hairBack: string; features: string; clothing: string; accessory: string; expression: string; hammer: string; avatar: string;
+  /** Bounds of everything drawn in `avatar`; null for an empty sprite. The native
+   *  pet makes only this part of its box answer touches, so the transparent margin
+   *  around a character passes taps through to the app underneath. */
+  box: SpriteBox | null;
 };
+
+/** Bounding box of the pixels with visible alpha on a 384px canvas. */
+function drawnBox(context: CanvasRenderingContext2D): SpriteBox | null {
+  const pixels = context.getImageData(0, 0, 384, 384).data;
+  let left = 384, top = 384, right = -1, bottom = -1;
+  for (let y = 0; y < 384; y++) {
+    for (let x = 0; x < 384; x++) {
+      if (pixels[4 * (y * 384 + x) + 3] < 24) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  return right < left ? null : [left, top, right - left + 1, bottom - top + 1];
+}
 
 export async function composePet(palette: string, parts: PetParts, colors: PetColors, mood: string): Promise<ComposedPet> {
   const src = (key: "hair" | "features" | "clothing" | "accessory") =>
     key === "accessory" && parts.accessory === "00" ? null : `/dual-pet/parts/a/${key === "hair" ? "hair" : key === "features" ? "feat" : key === "clothing" ? "cloth" : "acc"}-${parts[key]}.png`;
-  const [hair, features, clothing, accessory, expression] = await Promise.all([
+  const hairBackSrc = ["10", "11", "15", "20"].includes(parts.hair) ? `/dual-pet/parts/a/hair-${parts.hair}-back.png` : "";
+  const [hair, hairBack, features, clothing, accessory, expression, hammer] = await Promise.all([
     composeHair(src("hair")!, colors),
-    composeFeatures(src("features")!, colors),
-    composeClothing(src("clothing")!, parts.clothing, colors),
+    hairBackSrc ? composeHair(hairBackSrc, colors) : Promise.resolve(""),
+    composeFeatures(src("features")!, parts.features, colors),
+    composeClothing(parts.clothing, colors),
     composeAccessory(src("accessory")),
     composeExpression(mood),
+    composeHammer(colors.prop),
   ]);
   const [canvas, context] = canvasOf();
-  // Native receives a single flattened bitmap. Order matches the web:
-  // accessory > clothing > expression > features > hair.
-  const layers = [hair, features, expression, clothing, accessory].filter(Boolean);
+  // Requested order, bottom to top:
+  // hair back < clothing < hairstyle < features/expression < accessory.
+  const layers = [hairBack, clothing, hair, expression || features, accessory].filter(Boolean);
   for (const layer of layers) {
     const image = await loadImage(layer);
     context.drawImage(image, 0, 0, 384, 384);
   }
-  return { hair, features, clothing, accessory, expression, avatar: dataUrl(canvas) };
+  return { hair, hairBack, features, clothing, accessory, expression, hammer, avatar: dataUrl(canvas), box: drawnBox(context) };
 }
