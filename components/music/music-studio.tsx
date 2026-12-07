@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 import { kvGet, kvSet } from "@/lib/kv-db";
 
@@ -8,6 +8,9 @@ const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A
 const PITCHES = Array.from({ length: 24 }, (_, index) => 60 + index);
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
+const DRUM_STEPS = [36, 38, 42];
+const STEP_COUNT = 16;
+const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
 
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
@@ -15,6 +18,7 @@ export default function MusicStudio() {
   const [bpm, setBpm] = useState(96);
   const [volume, setVolume] = useState(72);
   const [events, setEvents] = useState<StudioNoteEvent[]>([]);
+  const [drumPattern, setDrumPattern] = useState<boolean[][]>(EMPTY_DRUM_PATTERN);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
@@ -28,10 +32,11 @@ export default function MusicStudio() {
     try {
       const raw = kvGet("music-studio-project-v1");
       if (raw) {
-        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[] };
+        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; drumPattern?: boolean[][] };
         if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);
         if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
         if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));
+        if (Array.isArray(saved.drumPattern) && saved.drumPattern.length === 3) setDrumPattern(saved.drumPattern.map((row) => Array.from({ length: STEP_COUNT }, (_, index) => Boolean(row?.[index]))));
       }
     } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
     setLoaded(true);
@@ -43,8 +48,8 @@ export default function MusicStudio() {
 
   useEffect(() => {
     if (!loaded) return;
-    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events }));
-  }, [bpm, events, instrument, loaded]);
+    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events, drumPattern }));
+  }, [bpm, drumPattern, events, instrument, loaded]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -107,11 +112,13 @@ export default function MusicStudio() {
   };
 
   const playTake = async () => {
-    if (!events.length || !(await ensureAudio())) return;
+    const patternEvents: StudioNoteEvent[] = drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78, startBeat: step * 0.25, durationBeats: 0.18 }] : []));
+    const playbackEvents = [...events, ...patternEvents];
+    if (!playbackEvents.length || !(await ensureAudio())) return;
     setRecording(false);
     setPlaying(true);
     setMessage("正在播放你的作品");
-    engine.playSequence(events, bpm, () => {
+    engine.playSequence(playbackEvents, bpm, () => {
       setPlaying(false);
       setMessage("播放完成");
     });
@@ -148,6 +155,10 @@ export default function MusicStudio() {
         .ms-key{border:1px solid #e0d9e4;border-radius:0 0 9px 9px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding:0 0 10px;font-size:9px;user-select:none;-webkit-user-select:none;touch-action:none}.ms-key.white{position:relative;z-index:1;flex:1;min-width:0}.ms-key.black{position:absolute;z-index:2;top:0;height:78px;width:5.4%;transform:translateX(-50%);border:1px solid #28232d;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#29242e,#4b4550 55%,#211d25);box-shadow:0 3px 0 #17141a;color:#fff;padding-bottom:7px}.ms-key.black:active,.ms-key.black[data-down=true]{background:#80658d;box-shadow:0 1px 0 #594664;transform:translate(-50%,2px)}
         .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
         .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .ms-sequencer{display:grid;grid-template-columns:42px repeat(16,minmax(0,1fr));gap:4px;align-items:center;overflow-x:auto}
+        .ms-step-label{font-size:10px;color:#827687;text-align:center}
+        .ms-step{height:25px;min-width:0;border:1px solid #e5dce9;border-radius:6px;background:#f8f5f9;padding:0}
+        .ms-step[data-active=true]{background:#9875a6;border-color:#876494;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
         .ms-pad{aspect-ratio:1;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
         .ms-pad span{display:block;font-size:27px;margin-bottom:8px}
         .ms-take{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#817989}
@@ -216,6 +227,24 @@ export default function MusicStudio() {
           </div>
         )}
       </div>
+
+      {instrument === "drums" && (
+        <div className="ms-panel">
+          <div className="ms-label">鼓机 · 16 步节奏编排</div>
+          <div className="ms-sequencer">
+            <span className="ms-step-label">音轨</span>
+            {Array.from({ length: STEP_COUNT }, (_, step) => <span key={step} className="ms-step-label">{step + 1}</span>)}
+            {DRUM_STEPS.map((pitch, row) => (
+              <React.Fragment key={pitch}>
+                <span className="ms-step-label">{["底鼓", "军鼓", "踩镲"][row]}</span>
+                {drumPattern[row].map((active, step) => (
+                  <button key={step} type="button" className="ms-step" data-active={active} aria-label={`${["底鼓", "军鼓", "踩镲"][row]}第 ${step + 1} 步`} aria-pressed={active} onClick={() => setDrumPattern((prev) => prev.map((line, lineIndex) => lineIndex === row ? line.map((value, index) => index === step ? !value : value) : line))} />
+                ))}
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="ms-panel">
         <div className="ms-take"><span>本段演奏 · 自动保存</span><strong>{events.length} 个音符事件</strong></div>
