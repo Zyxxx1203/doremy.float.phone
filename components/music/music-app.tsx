@@ -365,7 +365,7 @@ export default function MusicApp({ onClose }: Props) {
                         <div className="mo-section-head"><strong>音乐空间</strong><span>EXPLORE</span></div>
                         <div className="mo-grid">
                             {hasNetease && <button className="mo-card" onClick={() => { setTab("recommend"); setActivePlaylist(null); setDailyView(null); }}><span className="mo-icon">✦</span><b>为你推荐</b><small>每日推荐、精选歌单与排行榜</small></button>}
-                            <button className="mo-card" onClick={() => setTab("search")}><span className="mo-icon">⌕</span><b>搜索音乐</b><small>{hasNetease ? "查找歌曲、歌手与专辑" : "连接在线音乐服务后即可搜索"}</small></button>
+                            <button className="mo-card" onClick={() => hasNetease ? setTab("search") : setShowSettings(true)}><span className="mo-icon">⌕</span><b>搜索音乐</b><small>{hasNetease ? "查找歌曲、歌手与专辑" : "配置在线服务后即可搜索"}</small></button>
                             <button className="mo-card" onClick={() => setTab("local")}><span className="mo-icon">▤</span><b>本地曲库</b><small>导入音频、播放和管理自己的音乐</small></button>
                             <button className="mo-card" onClick={() => hasNetease ? setTab("mine") : setShowSettings(true)}><span className="mo-icon">♡</span><b>我的收藏</b><small>歌单、收藏与个人音乐记录</small></button>
                             <button className="mo-card" onClick={() => setTab("studio")}><span className="mo-icon">♫</span><b>创作工作室</b><small>五种乐器、多轨录制与歌曲创作</small></button>
