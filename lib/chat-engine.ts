@@ -2600,6 +2600,8 @@ async function generateNativeChatCompletion(
             nativeBundle = buildNativeChatTools(enabledTools, expandedSourceIds, nativeToolBuildOptions);
         }
 
+        // A quiet result already left its own record in the chat (a pet interaction),
+        // so it adds no second tool-notice line on top of that record.
         const notices = outcomes.map(item => (
             item.result.quiet ? "" : item.result.userNotice || (item.result.success ? `✓ ${item.result.name} 执行成功` : `✗ ${item.result.name}: ${item.result.error}`)
         )).filter(Boolean).join("；");
