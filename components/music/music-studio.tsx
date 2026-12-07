@@ -34,6 +34,7 @@ export default function MusicStudio() {
   const [message, setMessage] = useState("点按琴键即可开始演奏");
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
+  const activeNoteMeta = useRef(new Map<number, { id: string; instrument: StudioInstrument; trackId: StudioInstrument; recorded: boolean; startBeat: number }>());
   const recordingStarts = useRef(new Map<string, number>());
 
   useEffect(() => {
@@ -81,30 +82,33 @@ export default function MusicStudio() {
     if (!ready && !(await ensureAudio())) return;
     const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     activeKeys.current.set(pitch, id);
+    const trackId = selectedTrackId;
+    const startBeat = recording ? Math.round(((performance.now() - startedAt.current) / 1000) * bpm / 60 * 4) / 4 : 0;
+    activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
     engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id);
     if (recording) {
-      const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
-      const beat = elapsed * bpm / 60;
-      const startBeat = Math.round(beat * 4) / 4;
       recordingStarts.current.set(id, startBeat);
       setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125 }]);
     }
   }, [bpm, engine, ensureAudio, instrument, playing, ready, recording]);
 
   const noteOff = useCallback((pitch: number) => {
-    const id = activeKeys.current.get(pitch);
+    const meta = activeNoteMeta.current.get(pitch);
+    const id = meta?.id ?? activeKeys.current.get(pitch);
     if (!id) return;
-    if (instrument !== "drums") engine.stop(id);
-    const startBeat = recordingStarts.current.get(id);
-    if (startBeat !== undefined && recording) {
+    if ((meta?.instrument ?? instrument) !== "drums") engine.stop(id);
+    if (meta?.recorded) {
       const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
       const endBeat = elapsed * bpm / 60;
-      const durationBeats = Math.max(0.125, Math.ceil((endBeat - startBeat) * 4) / 4);
-      setEvents((prev) => prev.map((event) => event.id === id ? { ...event, durationBeats } : event));
+      const durationBeats = Math.max(0.125, Math.ceil((endBeat - meta.startBeat) * 4) / 4);
+      setTracks((previous) => previous.map((track) => track.id === meta.trackId
+        ? { ...track, events: track.events.map((event) => event.id === id ? { ...event, durationBeats } : event) }
+        : track));
       recordingStarts.current.delete(id);
     }
     activeKeys.current.delete(pitch);
-  }, [bpm, engine, instrument, recording, selectedTrackId]);
+    activeNoteMeta.current.delete(pitch);
+  }, [bpm, engine, instrument]);
 
   const startRecording = async () => {
     if (!(await ensureAudio())) return;
