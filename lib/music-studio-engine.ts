@@ -98,34 +98,53 @@ export class MusicStudioEngine {
     } else {
       const osc = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
+      const osc3 = ctx.createOscillator();
+      const partialGain = ctx.createGain();
       const toneFilter = ctx.createBiquadFilter();
       const envelope = ctx.createGain();
       const hz = 440 * Math.pow(2, (pitch - 69) / 12);
       osc.frequency.value = hz;
       osc2.frequency.value = hz * (instrument === "piano" ? 2.001 : 1.005);
+      osc3.frequency.value = hz * (instrument === "piano" ? 3.98 : 3.01);
       osc.type = instrument === "guitar" ? "triangle" : instrument === "violin" ? "sawtooth" : instrument === "synth" ? "square" : "sine";
       osc2.type = instrument === "piano" ? "sine" : "triangle";
+      osc3.type = instrument === "violin" ? "sawtooth" : "sine";
+      partialGain.gain.value = instrument === "piano" ? 0.12 : instrument === "guitar" ? 0.2 : instrument === "violin" ? 0.16 : 0.04;
       toneFilter.type = "lowpass";
-      toneFilter.frequency.value = instrument === "violin" ? 3600 : instrument === "synth" ? 5200 : 2400;
+      toneFilter.frequency.value = instrument === "violin" ? 3600 : instrument === "synth" ? 5200 : instrument === "guitar" ? 3000 : 2400;
       toneFilter.Q.value = instrument === "synth" ? 1.2 : 0.5;
       envelope.gain.setValueAtTime(0.0001, now);
-      envelope.gain.linearRampToValueAtTime(1, now + (instrument === "violin" ? 0.09 : 0.008));
+      envelope.gain.linearRampToValueAtTime(1, now + (instrument === "violin" ? 0.09 : instrument === "guitar" ? 0.004 : 0.008));
       const release = instrument === "violin" ? Math.max(duration, 0.4) : duration;
-      envelope.gain.setTargetAtTime(0.0001, now + release, instrument === "violin" ? 0.12 : instrument === "guitar" ? 0.08 : 0.045);
+      envelope.gain.setTargetAtTime(0.0001, now + release, instrument === "violin" ? 0.12 : instrument === "guitar" ? 0.08 : instrument === "piano" ? 0.16 : 0.045);
       osc.connect(toneFilter);
       osc2.connect(toneFilter);
+      osc3.connect(partialGain).connect(toneFilter);
       toneFilter.connect(envelope).connect(gain);
       osc.start(now);
       osc2.start(now);
+      osc3.start(now);
       const endAt = now + release + 0.5;
       osc.stop(endAt);
       osc2.stop(endAt);
-      nodes.push(osc, osc2, toneFilter, envelope);
+      osc3.stop(endAt);
+      const vibrato = instrument === "violin" ? ctx.createOscillator() : null;
+      const vibratoDepth = instrument === "violin" ? ctx.createGain() : null;
+      if (vibrato && vibratoDepth) {
+        vibrato.frequency.value = 5.2;
+        vibratoDepth.gain.value = 7;
+        vibrato.connect(vibratoDepth).connect(osc.detune);
+        vibrato.start(now + 0.12);
+        vibrato.stop(endAt);
+        nodes.push(vibrato, vibratoDepth);
+      }
+      nodes.push(osc, osc2, osc3, partialGain, toneFilter, envelope);
       stop = () => {
         const t = ctx.currentTime;
         envelope.gain.cancelScheduledValues(t);
         envelope.gain.setTargetAtTime(0.0001, t, 0.018);
-        try { osc.stop(t + 0.12); osc2.stop(t + 0.12); } catch { /* already stopped */ }
+        try { osc.stop(t + 0.12); osc2.stop(t + 0.12); osc3.stop(t + 0.12); } catch { /* already stopped */ }
+        if (vibrato) { try { vibrato.stop(t + 0.12); } catch { /* already stopped */ } }
       };
     }
 
