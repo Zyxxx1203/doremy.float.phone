@@ -4,13 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 import { kvGet, kvSet } from "@/lib/kv-db";
 
-const PITCHES = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
-const KEY_NAMES = ["C", "D", "E", "F", "G", "A", "B"];
+const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const PITCHES = Array.from({ length: 24 }, (_, index) => 60 + index);
+const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
+const WHITE_KEY_COUNT = 14;
 
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
   const [instrument, setInstrument] = useState<StudioInstrument>("piano");
   const [bpm, setBpm] = useState(96);
+  const [volume, setVolume] = useState(72);
   const [events, setEvents] = useState<StudioNoteEvent[]>([]);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -33,6 +36,8 @@ export default function MusicStudio() {
     } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
     setLoaded(true);
   }, []);
+
+  useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
 
   useEffect(() => () => engine.dispose(), [engine]);
 
@@ -139,8 +144,8 @@ export default function MusicStudio() {
         .ms-btn:disabled{opacity:.4}
         .ms-tempo{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:#777}
         .ms-tempo input{width:92px;accent-color:#9875a6}
-        .ms-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;touch-action:pan-y}
-        .ms-key{height:126px;border:1px solid #e0d9e4;border-radius:0 0 10px 10px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;font-size:10px;user-select:none;-webkit-user-select:none;touch-action:none}
+        .ms-keys{position:relative;display:flex;gap:2px;height:132px;touch-action:pan-y;user-select:none}
+        .ms-key{border:1px solid #e0d9e4;border-radius:0 0 9px 9px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding:0 0 10px;font-size:9px;user-select:none;-webkit-user-select:none;touch-action:none}.ms-key.white{position:relative;z-index:1;flex:1;min-width:0}.ms-key.black{position:absolute;z-index:2;top:0;height:78px;width:5.4%;transform:translateX(-50%);border:1px solid #28232d;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#29242e,#4b4550 55%,#211d25);box-shadow:0 3px 0 #17141a;color:#fff;padding-bottom:7px}.ms-key.black:active,.ms-key.black[data-down=true]{background:#80658d;box-shadow:0 1px 0 #594664;transform:translate(-50%,2px)}
         .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
         .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
         .ms-pad{aspect-ratio:1;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
@@ -150,7 +155,7 @@ export default function MusicStudio() {
         .ms-wave{display:flex;align-items:center;gap:3px;height:38px;margin-top:10px;overflow:hidden}
         .ms-wave i{display:block;flex:1;min-width:2px;border-radius:3px;background:#d6c3df;height:var(--h)}
         .ms-empty{font-size:12px;color:#aaa2ad;text-align:center;padding:15px 0}
-        @media(max-width:360px){.ms-instruments{gap:4px}.ms-instrument{font-size:10px;padding:8px 1px}.ms-key{height:108px}}
+        @media(max-width:360px){.ms-instruments{gap:4px}.ms-instrument{font-size:10px;padding:8px 1px}.ms-keys{height:116px}.ms-key.black{height:68px}}
       `}</style>
       <div className="ms-head">
         <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">先把脑海里的旋律，真正弹出来。</div></div>
@@ -174,6 +179,7 @@ export default function MusicStudio() {
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setMessage("已清空这段练习"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
+          <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
         </div>
       </div>
 
@@ -185,11 +191,28 @@ export default function MusicStudio() {
           </div>
         ) : (
           <div className="ms-keys">
-            {PITCHES.map((pitch, index) => (
-              <button key={pitch} type="button" className="ms-key" data-down={activeKeys.current.has(pitch)} onPointerDown={(e) => { e.preventDefault(); void noteOn(pitch); }} onPointerUp={() => noteOff(pitch)} onPointerLeave={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}>
-                {KEY_NAMES[index % 7]}{Math.floor(pitch / 12) - 1}
-              </button>
-            ))}
+            {PITCHES.map((pitch) => {
+              const semitone = pitch % 12;
+              const black = BLACK_KEYS.has(semitone);
+              const whiteIndex = PITCHES.slice(60, pitch).filter((value) => !BLACK_KEYS.has(value % 12)).length;
+              const left = black ? `${((whiteIndex + 1) / WHITE_KEY_COUNT) * 100}%` : undefined;
+              return (
+                <button
+                  key={pitch}
+                  type="button"
+                  className={`ms-key ${black ? "black" : "white"}`}
+                  style={black ? { left } : undefined}
+                  data-down={activeKeys.current.has(pitch)}
+                  aria-label={`${PITCH_NAMES[semitone]} ${Math.floor(pitch / 12) - 1}`}
+                  onPointerDown={(e) => { e.preventDefault(); void noteOn(pitch); }}
+                  onPointerUp={() => noteOff(pitch)}
+                  onPointerLeave={() => noteOff(pitch)}
+                  onPointerCancel={() => noteOff(pitch)}
+                >
+                  {!black ? PITCH_NAMES[semitone] : ""}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
