@@ -90,7 +90,7 @@ export default function MusicStudio() {
       recordingStarts.current.set(id, startBeat);
       setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125 }]);
     }
-  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording]);
+  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording, selectedTrackId, setEvents]);
 
   const noteOff = useCallback((pitch: number) => {
     const meta = activeNoteMeta.current.get(pitch);
