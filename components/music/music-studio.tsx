@@ -94,7 +94,7 @@ export default function MusicStudio() {
   const noteOff = useCallback((pitch: number) => {
     const id = activeKeys.current.get(pitch);
     if (!id) return;
-    engine.stop(id);
+    if (instrument !== "drums") engine.stop(id);
     const startBeat = recordingStarts.current.get(id);
     if (startBeat !== undefined && recording) {
       const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
@@ -104,7 +104,7 @@ export default function MusicStudio() {
       recordingStarts.current.delete(id);
     }
     activeKeys.current.delete(pitch);
-  }, [bpm, engine, recording]);
+  }, [bpm, engine, instrument, recording, selectedTrackId]);
 
   const startRecording = async () => {
     if (!(await ensureAudio())) return;
@@ -203,7 +203,7 @@ export default function MusicStudio() {
       <div className="ms-panel">
         <div className="ms-toolbar">
           {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
-          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
+          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length && !track.muted) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={playTake}>▶ 回放</button>
           <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
           <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
