@@ -167,7 +167,7 @@ function PetJellyLink({ input }: { input: React.MutableRefObject<JellyInput> }) 
       lastDist = dist;
       // The string thins as the hands are pulled apart, like real jelly.
       const width = s.broken ? 4.6 : Math.min(9.5, Math.max(3.6, 9.5 - dist * 0.022));
-      let heartX = (s.ax + s.bx) / 2, heartY = (s.ay + s.by) / 2;
+      const heartX = (s.ax + s.bx) / 2, heartY = (s.ay + s.by) / 2;
       if (!s.broken) {
         const sag = Math.min(9, dist * 0.1);
         const amplitude = (1.3 + energy * 0.55) * Math.min(1, dist / 60);
