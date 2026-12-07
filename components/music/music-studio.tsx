@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 
 const PITCHES = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
@@ -165,7 +165,7 @@ export default function MusicStudio() {
       <div className="ms-panel">
         <div className="ms-take"><span>本段演奏</span><strong>{events.length} 个音符事件</strong></div>
         <div className="ms-wave" aria-label={`已录制 ${events.length} 个音符`}>
-          {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as React.CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
+          {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
         </div>
       </div>
       <div className="ms-sub" role="status" aria-live="polite">{message}</div>
