@@ -125,7 +125,8 @@ export default function MusicStudio() {
   };
 
   const playTake = async () => {
-    const patternEvents: StudioNoteEvent[] = drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78, startBeat: step * 0.25, durationBeats: 0.18 }] : []));
+    const drumTrack = tracks.find((track) => track.instrument === "drums");
+    const patternEvents: StudioNoteEvent[] = !drumTrack?.muted ? drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78 * (drumTrack?.volume ?? 100) / 100, startBeat: step * 0.25, durationBeats: 0.18 }] : [])) : [];
     if (!tracks.some((track) => track.events.length && !track.muted) && !patternEvents.length) return;
     if (!(await ensureAudio())) return;
     setRecording(false);
