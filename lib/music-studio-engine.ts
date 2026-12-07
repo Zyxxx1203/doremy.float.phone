@@ -15,6 +15,8 @@ export type StudioTrack = {
   instrument: StudioInstrument;
   events: StudioNoteEvent[];
   muted: boolean;
+  solo: boolean;
+  volume: number;
 };
 
 export const STUDIO_INSTRUMENTS: Array<{ id: StudioInstrument; name: string; description: string }> = [
