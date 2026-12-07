@@ -55,10 +55,10 @@ export class MusicStudioEngine {
     return this.context;
   }
 
-  play(instrument: StudioInstrument, pitch: number, velocity = 0.8, duration = 0.32, key = `note-${Math.random()}`): void {
+  play(instrument: StudioInstrument, pitch: number, velocity = 0.8, duration = 0.32, key = `note-${Math.random()}`, scheduledAt?: number): void {
     const ctx = this.audio;
     this.stop(key);
-    const now = ctx.currentTime;
+    const now = Math.max(ctx.currentTime, scheduledAt ?? ctx.currentTime);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.22, now + 0.012);
@@ -148,21 +148,22 @@ export class MusicStudioEngine {
 
   playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): void {
     this.stopAll();
-    const beatMs = 60000 / clamp(bpm, 40, 220);
+    const ctx = this.audio;
+    const beatSeconds = 60 / clamp(bpm, 40, 220);
+    const startAt = ctx.currentTime + 0.08;
     const ordered = [...events].sort((a, b) => a.startBeat - b.startBeat);
-    let lastMs = 0;
+    let lastSeconds = 0;
     for (const event of ordered) {
-      const at = event.startBeat * beatMs;
-      lastMs = Math.max(lastMs, at + event.durationBeats * beatMs);
-      const timer = window.setTimeout(() => {
-        this.play(event.instrument, event.pitch, event.velocity, event.durationBeats * beatMs / 1000, event.id);
-      }, at);
-      this.scheduled.push(timer);
+      const at = event.startBeat * beatSeconds;
+      lastSeconds = Math.max(lastSeconds, at + event.durationBeats * beatSeconds);
+      // Schedule oscillators/envelopes against the AudioContext clock, not JS timers.
+      this.play(event.instrument, event.pitch, event.velocity, event.durationBeats * beatSeconds, event.id, startAt + at);
     }
-    this.scheduled.push(window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       this.scheduled = [];
       onDone?.();
-    }, lastMs + 250));
+    }, (lastSeconds + 0.3) * 1000);
+    this.scheduled.push(timer);
   }
 
   dispose(): void {
