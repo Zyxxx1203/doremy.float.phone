@@ -131,6 +131,14 @@ export class MusicStudioEngine {
 
     gain.gain.setTargetAtTime(0.0001, now + Math.max(0.08, duration) + 0.5, 0.12);
     this.active.set(key, { nodes, stop });
+    for (const node of nodes) {
+      if (node instanceof AudioScheduledSourceNode) {
+        node.addEventListener("ended", () => {
+          const current = this.active.get(key);
+          if (current?.nodes === nodes) this.active.delete(key);
+        }, { once: true });
+      }
+    }
   }
 
   stop(key: string): void {
