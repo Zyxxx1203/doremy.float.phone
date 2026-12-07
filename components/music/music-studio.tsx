@@ -113,6 +113,8 @@ export default function MusicStudio() {
   const startRecording = async () => {
     if (!(await ensureAudio())) return;
     engine.stopAll();
+    activeKeys.current.clear();
+    activeNoteMeta.current.clear();
     recordingStarts.current.clear();
     setEvents([]);
     startedAt.current = performance.now();
