@@ -10,6 +10,7 @@ const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
+type StudioView = "play" | "arrange" | "lyrics" | "character";
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
 const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, solo: false, volume: 100 }));
 
@@ -32,6 +33,11 @@ export default function MusicStudio() {
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("点按琴键即可开始演奏");
+  const [view, setView] = useState<StudioView>("play");
+  const [songTitle, setSongTitle] = useState("未命名作品");
+  const [lyrics, setLyrics] = useState("");
+  const [creationPrompt, setCreationPrompt] = useState("");
+  const [creationNote, setCreationNote] = useState("描述你想写的歌，先生成一份可试听、可继续修改的示例编曲。");
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
   const activeNoteMeta = useRef(new Map<number, { id: string; instrument: StudioInstrument; trackId: StudioInstrument; recorded: boolean; startBeat: number }>());
@@ -41,7 +47,7 @@ export default function MusicStudio() {
     try {
       const raw = kvGet("music-studio-project-v1");
       if (raw) {
-        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][] };
+        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][]; title?: string; lyrics?: string; creationPrompt?: string };
         if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) { setInstrument(saved.instrument); setSelectedTrackId(saved.instrument); }
         if (Array.isArray(saved.tracks)) setTracks(createTracks().map((base) => {
           const stored = saved.tracks!.find((track) => track.instrument === base.instrument);
@@ -49,6 +55,9 @@ export default function MusicStudio() {
         }));
         else if (Array.isArray(saved.events)) setTracks(createTracks().map((track) => ({ ...track, events: saved.events!.filter((event) => event.instrument === track.instrument) })));
         if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
+        if (typeof saved.title === "string") setSongTitle(saved.title);
+        if (typeof saved.lyrics === "string") setLyrics(saved.lyrics);
+        if (typeof saved.creationPrompt === "string") setCreationPrompt(saved.creationPrompt);
 
         if (Array.isArray(saved.drumPattern) && saved.drumPattern.length === 3) setDrumPattern(saved.drumPattern.map((row) => Array.from({ length: STEP_COUNT }, (_, index) => Boolean(row?.[index]))));
       }
@@ -62,8 +71,8 @@ export default function MusicStudio() {
 
   useEffect(() => {
     if (!loaded) return;
-    kvSet("music-studio-project-v1", JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern }));
-  }, [bpm, drumPattern, instrument, loaded, selectedTrackId, tracks]);
+    kvSet("music-studio-project-v1", JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern, title: songTitle, lyrics, creationPrompt }));
+  }, [bpm, creationPrompt, drumPattern, instrument, lyrics, loaded, selectedTrackId, songTitle, tracks]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -150,6 +159,39 @@ export default function MusicStudio() {
     });
   };
 
+
+  const generateArrangementDraft = () => {
+    const chords = [
+      { root: 48, notes: [60, 64, 67] },
+      { root: 45, notes: [57, 60, 64] },
+      { root: 41, notes: [53, 57, 60] },
+      { root: 43, notes: [55, 59, 62] },
+    ];
+    const nextTracks = createTracks().map((track) => {
+      let generated: StudioNoteEvent[] = [];
+      if (track.instrument === "piano") generated = chords.flatMap((chord, bar) => chord.notes.map((pitch, index) => ({ id: `draft-p-${bar}-${index}`, instrument: "piano" as const, pitch, velocity: 0.58, startBeat: bar * 4, durationBeats: 3.7 })));
+      if (track.instrument === "guitar") generated = chords.flatMap((chord, bar) => chord.notes.map((pitch, index) => ({ id: `draft-g-${bar}-${index}`, instrument: "guitar" as const, pitch: pitch + 12, velocity: 0.5, startBeat: bar * 4 + index, durationBeats: 0.8 })));
+      if (track.instrument === "synth") generated = chords.map((chord, bar) => ({ id: `draft-s-${bar}`, instrument: "synth" as const, pitch: chord.root, velocity: 0.62, startBeat: bar * 4, durationBeats: 3.5 }));
+      if (track.instrument === "violin") generated = [72, 74, 76, 79, 76, 74, 72, 67].map((pitch, index) => ({ id: `draft-v-${index}`, instrument: "violin" as const, pitch, velocity: 0.48, startBeat: index * 2, durationBeats: 1.7 }));
+      return { ...track, events: generated };
+    });
+    setTracks(nextTracks);
+    setDrumPattern([
+      Array.from({ length: STEP_COUNT }, (_, step) => step % 4 === 0),
+      Array.from({ length: STEP_COUNT }, (_, step) => step % 8 === 4),
+      Array.from({ length: STEP_COUNT }, (_, step) => step % 2 === 0),
+    ]);
+    setBpm(96);
+    if (!songTitle || songTitle === "未命名作品") setSongTitle(creationPrompt.trim() ? creationPrompt.trim().slice(0, 24) : "我们的第一首歌");
+    setCreationNote("已生成 4 小节规则编曲示例：钢琴和弦、吉他分解、合成器低音、小提琴旋律与鼓机节奏。它不是 AI 角色生成，接下来可以逐轨试听和修改。");
+    setSelectedTrackId("piano");
+    setInstrument("piano");
+    setView("arrange");
+  };
+
+  const totalNotes = tracks.reduce((sum, track) => sum + track.events.length, 0);
+  const maxBeat = Math.max(16, ...tracks.flatMap((track) => track.events.map((event) => event.startBeat + event.durationBeats)));
+
   const drumPads = [
     { pitch: 36, label: "底鼓", symbol: "●" },
     { pitch: 38, label: "军鼓", symbol: "◉" },
@@ -198,8 +240,48 @@ export default function MusicStudio() {
         <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">先把脑海里的旋律，真正弹出来。</div></div>
         <div className="ms-status">{recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
       </div>
+      <div className="ms-panel" style={{ padding: 7 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 5 }}>
+          {([{ id: "play", label: "演奏" }, { id: "arrange", label: "编曲" }, { id: "lyrics", label: "歌词" }, { id: "character", label: "角色创作" }] as const).map((item) => <button key={item.id} type="button" className="ms-btn" aria-pressed={view === item.id} onClick={() => setView(item.id)} style={{ padding: "10px 3px", background: view === item.id ? "#8d6b9b" : "#eee7f1", color: view === item.id ? "#fff" : "#72567f" }}>{item.label}</button>)}
+        </div>
+      </div>
+      {view === "arrange" && <>
+        <div className="ms-panel">
+          <div className="ms-label">作品信息</div>
+          <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
+          <div className="ms-toolbar" style={{ marginTop: 12 }}><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
+        </div>
+        <div className="ms-panel">
+          <div className="ms-label">多轨时间轴 · 点击音符块可删除</div>
+          <div style={{ display: "grid", gridTemplateColumns: "58px repeat(4,minmax(0,1fr))", gap: 4, marginBottom: 8 }}>{Array.from({ length: 4 }, (_, bar) => <React.Fragment key={bar}>{bar === 0 && <span className="ms-step-label">小节</span>}<span className="ms-step-label">{bar + 1}</span></React.Fragment>)}</div>
+          {tracks.map((track) => <div key={track.id} style={{ display: "grid", gridTemplateColumns: "58px minmax(0,1fr)", gap: 7, alignItems: "center", borderTop: "1px solid #f0eaf2", padding: "9px 0" }}>
+            <button className="ms-btn" onClick={() => { setSelectedTrackId(track.instrument); setInstrument(track.instrument); setView("play"); }} style={{ padding: "7px 4px", fontSize: 10 }}>{track.name}</button>
+            <div style={{ position: "relative", minHeight: 34, borderRadius: 8, background: "repeating-linear-gradient(90deg,#f8f5f9 0, #f8f5f9 calc(25% - 1px),#e8e0eb calc(25% - 1px),#e8e0eb 25%)", overflow: "hidden" }}>
+              {track.events.map((event) => <button key={event.id} title={`删除音符 ${event.pitch}`} onClick={() => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, events: item.events.filter((note) => note.id !== event.id) } : item))} style={{ position: "absolute", left: `${event.startBeat / maxBeat * 100}%`, width: `${Math.max(1.5, event.durationBeats / maxBeat * 100)}%`, top: 6 + (event.pitch % 3) * 2, height: 19, border: 0, borderRadius: 5, background: track.instrument === "drums" ? "#d5b6a7" : track.instrument === "violin" ? "#c5b1d9" : "#9b7ba9", opacity: .9, padding: 0 }} />)}
+              {!track.events.length && <span style={{ position: "absolute", left: 8, top: 10, fontSize: 9, color: "#b3a9b8" }}>空轨道</span>}
+            </div>
+          </div>)}
+        </div>
+        <div className="ms-panel"><div className="ms-label">混音台</div>{tracks.map((track) => <div key={track.id} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 0", fontSize: 10 }}><span style={{ width: 45 }}>{track.name}</span><input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(event) => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, volume: Number(event.target.value) } : item))} style={{ flex: 1, accentColor: "#9875a6" }} /><button className="ms-btn" onClick={() => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))}>{track.muted ? "取消静音" : "静音"}</button></div>)}</div>
+      </>}
+      {view === "lyrics" && <div className="ms-panel">
+        <div className="ms-label">歌词本 · 与作品一起自动保存</div>
+        <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} placeholder="作品名称" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13, marginBottom: 10 }} />
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>{["主歌", "预副歌", "副歌", "桥段"].map((section) => <button key={section} className="ms-btn" onClick={() => setLyrics((previous) => previous ? previous + `\n\n[${section}]\n` : `[${section}]\n`)}>{section}</button>)}</div>
+        <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} placeholder={"[主歌]\n把想说的话写在这里……\n\n[副歌]\n让旋律替你表达。"} rows={13} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.8 }} />
+        <div className="ms-sub" style={{ marginTop: 9 }}>已输入 {lyrics.length} 个字符 · 自动保存到当前工程</div>
+      </div>}
+      {view === "character" && <div className="ms-panel">
+        <div className="ms-kicker">WRITE A SONG WITH YOUR CHARACTER</div>
+        <div className="ms-title" style={{ fontSize: 20 }}>把灵感交给 TA</div>
+        <div className="ms-sub" style={{ marginBottom: 13 }}>写下主题、情绪或一个故事。现在先用规则生成可试听的编曲样例，为后续接入角色模型预留创作入口。</div>
+        <textarea value={creationPrompt} onChange={(event) => setCreationPrompt(event.target.value)} placeholder="例如：写一首像深夜散步一样温柔的歌，关于终于见到重要的人……" rows={5} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.7 }} />
+        <button className="ms-btn primary" style={{ width: "100%", marginTop: 12 }} onClick={generateArrangementDraft}>✦ 生成一份编曲示例</button>
+        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7 }}>{creationNote}</div>
+        <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={() => setView("lyrics")}>去写歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>查看时间轴</button><button className="ms-btn" onClick={() => setView("play")}>去演奏</button></div>
+      </div>}
 
-      <div className="ms-panel">
+      {view === "play" && <>\n      <div className="ms-panel">
         <div className="ms-label">选择乐器</div>
         <div className="ms-instruments">
           {STUDIO_INSTRUMENTS.map((item, index) => (
@@ -289,7 +371,7 @@ export default function MusicStudio() {
           {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
         </div>
       </div>
-      <div className="ms-sub" role="status" aria-live="polite">{message}</div>
+      <div className="ms-sub" role="status" aria-live="polite">{message}</div>\n      </>}
     </section>
   );
 }
