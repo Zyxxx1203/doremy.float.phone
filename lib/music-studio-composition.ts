@@ -4,6 +4,7 @@ const instrumentSchema = z.enum(["piano", "drums", "synth", "guitar", "violin"])
 
 const noteEventSchema = z.object({
   id: z.string().min(1).max(100),
+  instrument: instrumentSchema,
   pitch: z.number().int().min(0).max(127),
   velocity: z.number().finite().min(0).max(1),
   startBeat: z.number().finite().min(0),
