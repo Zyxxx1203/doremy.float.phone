@@ -1,0 +1,174 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
+
+const PITCHES = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
+const KEY_NAMES = ["C", "D", "E", "F", "G", "A", "B"];
+
+export default function MusicStudio() {
+  const engine = useMemo(() => new MusicStudioEngine(), []);
+  const [instrument, setInstrument] = useState<StudioInstrument>("piano");
+  const [bpm, setBpm] = useState(96);
+  const [events, setEvents] = useState<StudioNoteEvent[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState("点按琴键即可开始演奏");
+  const startedAt = useRef(0);
+  const activeKeys = useRef(new Map<number, string>());
+
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  const ensureAudio = useCallback(async () => {
+    try {
+      await engine.unlock();
+      setReady(true);
+      setMessage("声音已就绪");
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "音频启动失败");
+      return false;
+    }
+  }, [engine]);
+
+  const noteOn = useCallback(async (pitch: number) => {
+    if (playing || activeKeys.current.has(pitch)) return;
+    if (!ready && !(await ensureAudio())) return;
+    const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    activeKeys.current.set(pitch, id);
+    engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id);
+    if (recording) {
+      const elapsed = Math.max(0, (performance.now() - startedAt.current) / 1000);
+      const beat = elapsed * bpm / 60;
+      setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat: Math.round(beat * 4) / 4, durationBeats: instrument === "drums" ? 0.25 : 0.5 }]);
+    }
+  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording]);
+
+  const noteOff = useCallback((pitch: number) => {
+    const id = activeKeys.current.get(pitch);
+    if (!id) return;
+    engine.stop(id);
+    activeKeys.current.delete(pitch);
+  }, [engine]);
+
+  const startRecording = async () => {
+    if (!(await ensureAudio())) return;
+    engine.stopAll();
+    setEvents([]);
+    startedAt.current = performance.now();
+    setRecording(true);
+    setPlaying(false);
+    setMessage("正在录制 · 放心弹，结束后可以回放");
+  };
+
+  const stopRecording = () => {
+    setRecording(false);
+    activeKeys.current.forEach((id) => engine.stop(id));
+    activeKeys.current.clear();
+    setMessage(events.length ? `已录下 ${events.length} 个音符` : "录制结束，还没有音符");
+  };
+
+  const playTake = async () => {
+    if (!events.length || !(await ensureAudio())) return;
+    setRecording(false);
+    setPlaying(true);
+    setMessage("正在播放你的作品");
+    engine.playSequence(events, bpm, () => {
+      setPlaying(false);
+      setMessage("播放完成");
+    });
+  };
+
+  const drumPads = [
+    { pitch: 36, label: "底鼓", symbol: "●" },
+    { pitch: 38, label: "军鼓", symbol: "◉" },
+    { pitch: 42, label: "踩镲", symbol: "✳" },
+  ];
+
+  return (
+    <section className="music-studio">
+      <style>{`
+        .music-studio{height:100%;overflow:auto;padding:18px 16px 150px;color:var(--c-text,#292735);background:linear-gradient(160deg,rgba(255,255,255,.9),rgba(246,239,248,.94))}
+        .ms-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}
+        .ms-kicker{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#a18aa8}
+        .ms-title{font-size:23px;font-weight:750;margin:4px 0}
+        .ms-sub{font-size:12px;color:#8b8491}
+        .ms-status{font-size:11px;padding:7px 10px;border-radius:99px;background:#f0e8f3;color:#8b6d98;white-space:nowrap}
+        .ms-panel{background:rgba(255,255,255,.8);border:1px solid rgba(166,145,174,.18);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 6px 22px rgba(74,52,83,.045)}
+        .ms-label{font-size:12px;font-weight:700;margin-bottom:10px}
+        .ms-instruments{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+        .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:12px;padding:10px 3px;color:#776d7d;font-size:11px;min-width:0}
+        .ms-instrument[aria-pressed=true]{background:#f2e8f6;border-color:#c8afd2;color:#765783;font-weight:700}
+        .ms-instrument span{display:block;font-size:18px;margin-bottom:4px}
+        .ms-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .ms-btn{border:0;border-radius:12px;padding:10px 14px;background:#eee7f1;color:#72567f;font-size:12px;font-weight:700}
+        .ms-btn.primary{background:#8d6b9b;color:#fff}
+        .ms-btn:disabled{opacity:.4}
+        .ms-tempo{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:#777}
+        .ms-tempo input{width:92px;accent-color:#9875a6}
+        .ms-keys{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;touch-action:pan-y}
+        .ms-key{height:126px;border:1px solid #e0d9e4;border-radius:0 0 10px 10px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12px;font-size:10px;user-select:none;-webkit-user-select:none;touch-action:none}
+        .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
+        .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .ms-pad{aspect-ratio:1;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
+        .ms-pad span{display:block;font-size:27px;margin-bottom:8px}
+        .ms-take{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#817989}
+        .ms-take strong{color:#68566f}
+        .ms-wave{display:flex;align-items:center;gap:3px;height:38px;margin-top:10px;overflow:hidden}
+        .ms-wave i{display:block;flex:1;min-width:2px;border-radius:3px;background:#d6c3df;height:var(--h)}
+        .ms-empty{font-size:12px;color:#aaa2ad;text-align:center;padding:15px 0}
+        @media(max-width:360px){.ms-instruments{gap:4px}.ms-instrument{font-size:10px;padding:8px 1px}.ms-key{height:108px}}
+      `}</style>
+      <div className="ms-head">
+        <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">先把脑海里的旋律，真正弹出来。</div></div>
+        <div className="ms-status">{recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
+      </div>
+
+      <div className="ms-panel">
+        <div className="ms-label">选择乐器</div>
+        <div className="ms-instruments">
+          {STUDIO_INSTRUMENTS.map((item, index) => (
+            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
+              <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="ms-panel">
+        <div className="ms-toolbar">
+          {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
+          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
+          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setMessage("已清空这段练习"); }}>清空</button>
+          <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
+        </div>
+      </div>
+
+      <div className="ms-panel">
+        <div className="ms-label">{instrument === "drums" ? "敲击鼓垫" : "触屏键盘"} · {instrument === "violin" ? "按住音符感受延音" : "支持连续点按"}</div>
+        {instrument === "drums" ? (
+          <div className="ms-drums">
+            {drumPads.map((pad) => <button key={pad.pitch} type="button" className="ms-pad" onPointerDown={(e) => { e.preventDefault(); void noteOn(pad.pitch); }} onPointerUp={() => noteOff(pad.pitch)} onPointerCancel={() => noteOff(pad.pitch)}><span>{pad.symbol}</span>{pad.label}</button>)}
+          </div>
+        ) : (
+          <div className="ms-keys">
+            {PITCHES.map((pitch, index) => (
+              <button key={pitch} type="button" className="ms-key" data-down={activeKeys.current.has(pitch)} onPointerDown={(e) => { e.preventDefault(); void noteOn(pitch); }} onPointerUp={() => noteOff(pitch)} onPointerLeave={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)}>
+                {KEY_NAMES[index % 7]}{Math.floor(pitch / 12) - 1}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="ms-panel">
+        <div className="ms-take"><span>本段演奏</span><strong>{events.length} 个音符事件</strong></div>
+        <div className="ms-wave" aria-label={`已录制 ${events.length} 个音符`}>
+          {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as React.CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
+        </div>
+      </div>
+      <div className="ms-sub" role="status" aria-live="polite">{message}</div>
+    </section>
+  );
+}
