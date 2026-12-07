@@ -44,7 +44,6 @@ import {
   mdiTimerOutline,
   mdiWallet,
   mdiCommentQuestionOutline,
-  mdiClipboardTextOutline,
 } from "@mdi/js";
 
 type IconGlyphProps = {

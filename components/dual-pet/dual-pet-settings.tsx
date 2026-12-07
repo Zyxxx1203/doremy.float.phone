@@ -1,4 +1,7 @@
 "use client";
+
+/* Sprites are canvas data URLs; next/image cannot optimise them. */
+/* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, OUTFIT_COLOR_PRESETS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";

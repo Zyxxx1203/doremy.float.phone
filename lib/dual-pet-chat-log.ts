@@ -21,7 +21,6 @@ import {
 } from "@/lib/chat-storage";
 import { loadCharacters } from "@/lib/character-storage";
 import { resolveUserIdentity } from "@/lib/settings-storage";
-import { loadDualPetSettings } from "@/lib/dual-pet-settings";
 import { MOOD_START, readPetMoodRecord } from "@/lib/dual-pet-mood";
 
 /** Status-bar fields that become the mood value, in the order they are tried. */

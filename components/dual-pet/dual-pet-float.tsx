@@ -1,5 +1,8 @@
 "use client";
 
+/* Sprite layers are canvas data URLs; next/image cannot optimise them. */
+/* eslint-disable @next/next/no-img-element */
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
@@ -167,7 +170,7 @@ function PetJellyLink({ input }: { input: React.MutableRefObject<JellyInput> }) 
       lastDist = dist;
       // The string thins as the hands are pulled apart, like real jelly.
       const width = s.broken ? 4.6 : Math.min(9.5, Math.max(3.6, 9.5 - dist * 0.022));
-      const heartX = (s.ax + s.bx) / 2, heartY = (s.ay + s.by) / 2;
+      const heartX = (s.ax + s.bx) / 2; let heartY = (s.ay + s.by) / 2;
       if (!s.broken) {
         const sag = Math.min(9, dist * 0.1);
         const amplitude = (1.3 + energy * 0.55) * Math.min(1, dist / 60);
@@ -237,6 +240,8 @@ type AvatarData = {
   userHammer: string; roleHammer: string; userBox: SpriteBox | null; roleBox: SpriteBox | null;
 };
 
+const EMPTY_AVATARS: AvatarData = { user: "", role: "", userHair: "", roleHair: "", userHairBack: "", roleHairBack: "", userFeatures: "", roleFeatures: "", userClothing: "", roleClothing: "", userAccessory: "", roleAccessory: "", userExpression: "", roleExpression: "", userHammer: "", roleHammer: "", userBox: null, roleBox: null };
+
 export function DualPetFloat() {
   const [settings, setSettings] = useState<DualPetSettings>(loadDualPetSettings);
   const [customCgs, setCustomCgs] = useState<CustomActionCgs>(loadCustomActionCgs);
@@ -270,7 +275,6 @@ export function DualPetFloat() {
   const kissDrag = useRef<{ side: "role" | "user"; x: number; y: number; ox: number; oy: number } | null>(null);
   const [hugOffsets, setHugOffsets] = useState({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
   const hugDrag = useRef<{ side: "role" | "user"; x: number; y: number; ox: number; oy: number } | null>(null);
-  const EMPTY_AVATARS: AvatarData = { user: "", role: "", userHair: "", roleHair: "", userHairBack: "", roleHairBack: "", userFeatures: "", roleFeatures: "", userClothing: "", roleClothing: "", userAccessory: "", roleAccessory: "", userExpression: "", roleExpression: "", userHammer: "", roleHammer: "", userBox: null, roleBox: null };
   const [avatarData, setAvatarData] = useState<AvatarData>(EMPTY_AVATARS);
   const dragStart = useRef<{ x: number; y: number; ownCenterX: number; partnerCenterX: number } | null>(null);
   const movedDuringDrag = useRef(false);
@@ -404,14 +408,14 @@ export function DualPetFloat() {
       .then(sprites => { if (!cancelled) setKissSprites(sprites); })
       .catch(() => { if (!cancelled) setKissSprites({ role: "", user: "" }); });
     return () => { cancelled = true; };
-  }, [userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
+  }, [settings.roleColors, settings.userColors, userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
   useEffect(() => {
     let cancelled = false;
     composeHugSprites(settings.roleColors, settings.userColors, settings.kissRoleVariant, settings.kissUserVariant)
       .then(layers => { if (!cancelled) setHugLayers(layers); })
       .catch(() => { if (!cancelled) setHugLayers([]); });
     return () => { cancelled = true; };
-  }, [userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
+  }, [settings.roleColors, settings.userColors, userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
   useEffect(() => {
     type NativePetBridge = { setDualPetConfigJson?: (json: string) => void };
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
@@ -473,7 +477,7 @@ export function DualPetFloat() {
       if (!cancelled) setAvatarData(EMPTY_AVATARS);
     });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey, userColorKey, roleColorKey, userShown, roleShown]);
+  }, [userPartKey, rolePartKey, userColorKey, roleColorKey, userShown, roleShown, settings.roleColors, settings.userColors, settings.userPalette, settings.rolePalette, settings.userParts, settings.roleParts]);
   useEffect(() => {
     type NativePetBridge = {
       setDualPetEnabled?: (enabled: boolean) => boolean;

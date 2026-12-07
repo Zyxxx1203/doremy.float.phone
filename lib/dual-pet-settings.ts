@@ -98,9 +98,6 @@ function normalizeParts(value: unknown, fallback: PetParts): PetParts {
     accessory: normalizePart(input.accessory, PET_PART_LIMITS.accessory, fallback.accessory),
   };
 }
-function normalizePalette(value: unknown, fallback: PetPalette): PetPalette {
-  return value === "b" ? "b" : value === "a" ? "a" : fallback;
-}
 function normalizeColors(value: unknown, fallback: PetColors, legacyHair?: unknown): PetColors {
   const input = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const result = { ...fallback };
