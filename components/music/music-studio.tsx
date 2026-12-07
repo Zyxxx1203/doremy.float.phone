@@ -11,13 +11,21 @@ const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
+const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, volume: 100 }));
 
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
   const [instrument, setInstrument] = useState<StudioInstrument>("piano");
   const [bpm, setBpm] = useState(96);
   const [volume, setVolume] = useState(72);
-  const [events, setEvents] = useState<StudioNoteEvent[]>([]);
+  const [tracks, setTracks] = useState(createTracks);
+  const [selectedTrackId, setSelectedTrackId] = useState<StudioInstrument>("piano");
+  const events = tracks.find((track) => track.id === selectedTrackId)?.events ?? [];
+  const setEvents = useCallback((updater: StudioNoteEvent[] | ((previous: StudioNoteEvent[]) => StudioNoteEvent[])) => {
+    setTracks((previous) => previous.map((track) => track.id === selectedTrackId
+      ? { ...track, events: typeof updater === "function" ? updater(track.events) : updater }
+      : track));
+  }, [selectedTrackId]);
   const [drumPattern, setDrumPattern] = useState<boolean[][]>(EMPTY_DRUM_PATTERN);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -32,10 +40,15 @@ export default function MusicStudio() {
     try {
       const raw = kvGet("music-studio-project-v1");
       if (raw) {
-        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; drumPattern?: boolean[][] };
-        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) setInstrument(saved.instrument);
+        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; volume?: number }>; drumPattern?: boolean[][] };
+        if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) { setInstrument(saved.instrument); setSelectedTrackId(saved.instrument); }
+        if (Array.isArray(saved.tracks)) setTracks(createTracks().map((base) => {
+          const stored = saved.tracks!.find((track) => track.instrument === base.instrument);
+          return stored ? { ...base, events: Array.isArray(stored.events) ? stored.events : [], muted: Boolean(stored.muted), volume: Math.max(0, Math.min(100, stored.volume ?? 100)) } : base;
+        }));
+        else if (Array.isArray(saved.events)) setTracks(createTracks().map((track) => ({ ...track, events: saved.events!.filter((event) => event.instrument === track.instrument) })));
         if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
-        if (Array.isArray(saved.events)) setEvents(saved.events.filter((event) => event && typeof event.pitch === "number" && typeof event.startBeat === "number" && STUDIO_INSTRUMENTS.some((item) => item.id === event.instrument)));
+
         if (Array.isArray(saved.drumPattern) && saved.drumPattern.length === 3) setDrumPattern(saved.drumPattern.map((row) => Array.from({ length: STEP_COUNT }, (_, index) => Boolean(row?.[index]))));
       }
     } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
@@ -48,8 +61,8 @@ export default function MusicStudio() {
 
   useEffect(() => {
     if (!loaded) return;
-    kvSet("music-studio-project-v1", JSON.stringify({ instrument, bpm, events, drumPattern }));
-  }, [bpm, drumPattern, events, instrument, loaded]);
+    kvSet("music-studio-project-v1", JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern }));
+  }, [bpm, drumPattern, instrument, loaded, selectedTrackId, tracks]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -113,12 +126,15 @@ export default function MusicStudio() {
 
   const playTake = async () => {
     const patternEvents: StudioNoteEvent[] = drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78, startBeat: step * 0.25, durationBeats: 0.18 }] : []));
-    const playbackEvents = [...events, ...patternEvents];
-    if (!playbackEvents.length || !(await ensureAudio())) return;
+    if (!tracks.some((track) => track.events.length && !track.muted) && !patternEvents.length) return;
+    if (!(await ensureAudio())) return;
     setRecording(false);
     setPlaying(true);
     setMessage("正在播放你的作品");
-    engine.playSequence(playbackEvents, bpm, () => {
+    const mixedEvents = tracks.filter((track) => !track.muted).flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
+    const combinedEvents = [...mixedEvents, ...patternEvents];
+    if (!combinedEvents.length) return;
+    engine.playSequence(combinedEvents, bpm, () => {
       setPlaying(false);
       setMessage("播放完成");
     });
@@ -177,7 +193,7 @@ export default function MusicStudio() {
         <div className="ms-label">选择乐器</div>
         <div className="ms-instruments">
           {STUDIO_INSTRUMENTS.map((item, index) => (
-            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
+            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => { setInstrument(item.id); setSelectedTrackId(item.id); }}>
               <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
             </button>
           ))}
@@ -188,10 +204,20 @@ export default function MusicStudio() {
         <div className="ms-toolbar">
           {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
           <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={playTake}>▶ 回放</button>
-          <button type="button" className="ms-btn" disabled={!events.length || recording || playing} onClick={() => { setEvents([]); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空这段练习"); }}>清空</button>
+          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
           <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
         </div>
+      </div>
+
+      <div className="ms-panel">
+        <div className="ms-label">音轨混音台</div>
+        {tracks.map((track) => <div key={track.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #f0eaf2", fontSize: 11 }}>
+          <button type="button" className="ms-btn" onClick={() => { setInstrument(track.instrument); setSelectedTrackId(track.instrument); }} style={{ padding: "7px 9px", minWidth: 58, background: selectedTrackId === track.id ? "#8d6b9b" : "#eee7f1", color: selectedTrackId === track.id ? "#fff" : "#72567f" }}>{track.name}</button>
+          <span style={{ color: "#96899b", whiteSpace: "nowrap" }}>{track.events.length}音符</span>
+          <label style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, color: "#817989" }}>音量<input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(e) => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, volume: Number(e.target.value) } : item))} style={{ width: "100%", accentColor: "#9875a6" }} /></label>
+          <button type="button" className="ms-btn" aria-pressed={track.muted} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))} style={{ padding: "7px 8px", background: track.muted ? "#f7e6e8" : "#eee7f1", color: track.muted ? "#a45f68" : "#72567f" }}>{track.muted ? "已静音" : "静音"}</button>
+        </div>)}
       </div>
 
       <div className="ms-panel">
@@ -247,7 +273,7 @@ export default function MusicStudio() {
       )}
 
       <div className="ms-panel">
-        <div className="ms-take"><span>本段演奏 · 自动保存</span><strong>{events.length} 个音符事件</strong></div>
+        <div className="ms-take"><span>本段演奏 · 自动保存</span><strong>{tracks.reduce((sum, track) => sum + track.events.length, 0)} 个音符事件</strong></div>
         <div className="ms-wave" aria-label={`已录制 ${events.length} 个音符`}>
           {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
         </div>
