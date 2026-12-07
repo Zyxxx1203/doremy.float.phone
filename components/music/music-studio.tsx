@@ -194,8 +194,8 @@ export default function MusicStudio() {
             {PITCHES.map((pitch) => {
               const semitone = pitch % 12;
               const black = BLACK_KEYS.has(semitone);
-              const whiteIndex = PITCHES.slice(60, pitch).filter((value) => !BLACK_KEYS.has(value % 12)).length;
-              const left = black ? `${((whiteIndex + 1) / WHITE_KEY_COUNT) * 100}%` : undefined;
+              const whiteIndex = PITCHES.slice(0, pitch - 60).filter((value) => !BLACK_KEYS.has(value % 12)).length;
+              const left = black ? `${(whiteIndex / WHITE_KEY_COUNT) * 100}%` : undefined;
               return (
                 <button
                   key={pitch}
