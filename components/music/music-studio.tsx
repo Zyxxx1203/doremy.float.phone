@@ -11,7 +11,7 @@ const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
-const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, volume: 100 }));
+const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, solo: false, volume: 100 }));
 
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
@@ -40,11 +40,11 @@ export default function MusicStudio() {
     try {
       const raw = kvGet("music-studio-project-v1");
       if (raw) {
-        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; volume?: number }>; drumPattern?: boolean[][] };
+        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][] };
         if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) { setInstrument(saved.instrument); setSelectedTrackId(saved.instrument); }
         if (Array.isArray(saved.tracks)) setTracks(createTracks().map((base) => {
           const stored = saved.tracks!.find((track) => track.instrument === base.instrument);
-          return stored ? { ...base, events: Array.isArray(stored.events) ? stored.events : [], muted: Boolean(stored.muted), volume: Math.max(0, Math.min(100, stored.volume ?? 100)) } : base;
+          return stored ? { ...base, events: Array.isArray(stored.events) ? stored.events : [], muted: Boolean(stored.muted), solo: Boolean(stored.solo), volume: Math.max(0, Math.min(100, stored.volume ?? 100)) } : base;
         }));
         else if (Array.isArray(saved.events)) setTracks(createTracks().map((track) => ({ ...track, events: saved.events!.filter((event) => event.instrument === track.instrument) })));
         if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
@@ -125,14 +125,17 @@ export default function MusicStudio() {
   };
 
   const playTake = async () => {
+    const soloActive = tracks.some((track) => track.solo && !track.muted);
+    const audibleTracks = tracks.filter((track) => !track.muted && track.volume > 0 && (!soloActive || track.solo));
     const drumTrack = tracks.find((track) => track.instrument === "drums");
-    const patternEvents: StudioNoteEvent[] = !drumTrack?.muted && (drumTrack?.volume ?? 100) > 0 ? drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78 * (drumTrack?.volume ?? 100) / 100, startBeat: step * 0.25, durationBeats: 0.18 }] : [])) : [];
-    if (!tracks.some((track) => track.events.length && !track.muted) && !patternEvents.length) return;
+    const drumsAudible = Boolean(drumTrack && !drumTrack.muted && drumTrack.volume > 0 && (!soloActive || drumTrack.solo));
+    const patternEvents: StudioNoteEvent[] = drumsAudible ? drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78 * (drumTrack?.volume ?? 100) / 100, startBeat: step * 0.25, durationBeats: 0.18 }] : [])) : [];
+    if (!audibleTracks.some((track) => track.events.length) && !patternEvents.length) return;
     if (!(await ensureAudio())) return;
     setRecording(false);
     setPlaying(true);
     setMessage("正在播放你的作品");
-    const mixedEvents = tracks.filter((track) => !track.muted && track.volume > 0).flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
+    const mixedEvents = audibleTracks.flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
     const combinedEvents = [...mixedEvents, ...patternEvents];
     if (!combinedEvents.length) return;
     engine.playSequence(combinedEvents, bpm, () => {
@@ -217,6 +220,7 @@ export default function MusicStudio() {
           <button type="button" className="ms-btn" onClick={() => { setInstrument(track.instrument); setSelectedTrackId(track.instrument); }} style={{ padding: "7px 9px", minWidth: 58, background: selectedTrackId === track.id ? "#8d6b9b" : "#eee7f1", color: selectedTrackId === track.id ? "#fff" : "#72567f" }}>{track.name}</button>
           <span style={{ color: "#96899b", whiteSpace: "nowrap" }}>{track.events.length}音符</span>
           <label style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, color: "#817989" }}>音量<input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(e) => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, volume: Number(e.target.value) } : item))} style={{ width: "100%", accentColor: "#9875a6" }} /></label>
+          <button type="button" className="ms-btn" aria-pressed={track.solo} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, solo: !item.solo } : item))} style={{ padding: "7px 8px", background: track.solo ? "#f5e9ce" : "#eee7f1", color: track.solo ? "#956c24" : "#72567f" }}>独奏</button>
           <button type="button" className="ms-btn" aria-pressed={track.muted} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))} style={{ padding: "7px 8px", background: track.muted ? "#f7e6e8" : "#eee7f1", color: track.muted ? "#a45f68" : "#72567f" }}>{track.muted ? "已静音" : "静音"}</button>
         </div>)}
       </div>
