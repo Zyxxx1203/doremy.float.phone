@@ -1,0 +1,174 @@
+export type StudioInstrument = "piano" | "drums" | "synth" | "guitar" | "violin";
+
+export type StudioNoteEvent = {
+  id: string;
+  instrument: StudioInstrument;
+  pitch: number;
+  velocity: number;
+  startBeat: number;
+  durationBeats: number;
+};
+
+export type StudioTrack = {
+  id: string;
+  name: string;
+  instrument: StudioInstrument;
+  events: StudioNoteEvent[];
+  muted: boolean;
+};
+
+export const STUDIO_INSTRUMENTS: Array<{ id: StudioInstrument; name: string; description: string }> = [
+  { id: "piano", name: "钢琴", description: "清晰的锤击音色" },
+  { id: "drums", name: "架子鼓", description: "底鼓、军鼓与踩镲" },
+  { id: "synth", name: "合成器", description: "可塑造的电子音色" },
+  { id: "guitar", name: "吉他", description: "拨弦与自然衰减" },
+  { id: "violin", name: "小提琴", description: "持续拉奏的弦乐音色" },
+];
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+export class MusicStudioEngine {
+  private context: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private active = new Map<string, { nodes: AudioNode[]; stop: () => void }>();
+  private scheduled: number[] = [];
+
+  async unlock(): Promise<void> {
+    if (typeof window === "undefined") return;
+    if (!this.context) {
+      const AudioContextCtor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextCtor) throw new Error("当前浏览器不支持 Web Audio");
+      this.context = new AudioContextCtor();
+      this.master = this.context.createGain();
+      this.master.gain.value = 0.72;
+      this.master.connect(this.context.destination);
+    }
+    if (this.context.state === "suspended") await this.context.resume();
+  }
+
+  setVolume(value: number): void {
+    if (this.master && this.context) this.master.gain.setTargetAtTime(clamp(value, 0, 1), this.context.currentTime, 0.02);
+  }
+
+  private get audio(): AudioContext {
+    if (!this.context || !this.master) throw new Error("请先点击乐器键盘启动声音");
+    return this.context;
+  }
+
+  play(instrument: StudioInstrument, pitch: number, velocity = 0.8, duration = 0.32, key = `note-${Math.random()}`): void {
+    const ctx = this.audio;
+    this.stop(key);
+    const now = ctx.currentTime;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.22, now + 0.012);
+    gain.connect(this.master!);
+    const nodes: AudioNode[] = [gain];
+    let stop = () => undefined;
+
+    if (instrument === "drums") {
+      const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.22), ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = pitch === 36 ? "lowpass" : pitch === 42 ? "highpass" : "bandpass";
+      filter.frequency.value = pitch === 36 ? 130 : pitch === 42 ? 8500 : 1800;
+      const drumGain = ctx.createGain();
+      drumGain.gain.setValueAtTime(pitch === 36 ? 0.9 : 0.55, now);
+      drumGain.gain.exponentialRampToValueAtTime(0.001, now + (pitch === 36 ? 0.18 : 0.13));
+      noise.connect(filter).connect(drumGain).connect(gain);
+      noise.start(now);
+      noise.stop(now + 0.23);
+      if (pitch === 36) {
+        const osc = ctx.createOscillator();
+        const body = ctx.createGain();
+        osc.frequency.setValueAtTime(125, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+        body.gain.setValueAtTime(0.75, now);
+        body.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(body).connect(gain);
+        osc.start(now);
+        osc.stop(now + 0.16);
+        nodes.push(osc, body);
+      }
+      nodes.push(noise, filter, drumGain);
+      stop = () => { try { noise.stop(); } catch { /* already stopped */ } };
+    } else {
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const toneFilter = ctx.createBiquadFilter();
+      const envelope = ctx.createGain();
+      const hz = 440 * Math.pow(2, (pitch - 69) / 12);
+      osc.frequency.value = hz;
+      osc2.frequency.value = hz * (instrument === "piano" ? 2.001 : 1.005);
+      osc.type = instrument === "guitar" ? "triangle" : instrument === "violin" ? "sawtooth" : instrument === "synth" ? "square" : "sine";
+      osc2.type = instrument === "piano" ? "sine" : "triangle";
+      toneFilter.type = "lowpass";
+      toneFilter.frequency.value = instrument === "violin" ? 3600 : instrument === "synth" ? 5200 : 2400;
+      toneFilter.Q.value = instrument === "synth" ? 1.2 : 0.5;
+      envelope.gain.setValueAtTime(0.0001, now);
+      envelope.gain.linearRampToValueAtTime(1, now + (instrument === "violin" ? 0.09 : 0.008));
+      const release = instrument === "violin" ? Math.max(duration, 0.4) : duration;
+      envelope.gain.setTargetAtTime(0.0001, now + release, instrument === "violin" ? 0.12 : instrument === "guitar" ? 0.08 : 0.045);
+      osc.connect(toneFilter);
+      osc2.connect(toneFilter);
+      toneFilter.connect(envelope).connect(gain);
+      osc.start(now);
+      osc2.start(now);
+      const endAt = now + release + 0.5;
+      osc.stop(endAt);
+      osc2.stop(endAt);
+      nodes.push(osc, osc2, toneFilter, envelope);
+      stop = () => {
+        const t = ctx.currentTime;
+        envelope.gain.cancelScheduledValues(t);
+        envelope.gain.setTargetAtTime(0.0001, t, 0.018);
+        try { osc.stop(t + 0.12); osc2.stop(t + 0.12); } catch { /* already stopped */ }
+      };
+    }
+
+    gain.gain.setTargetAtTime(0.0001, now + Math.max(0.08, duration) + 0.5, 0.12);
+    this.active.set(key, { nodes, stop });
+  }
+
+  stop(key: string): void {
+    const entry = this.active.get(key);
+    if (!entry) return;
+    entry.stop();
+    this.active.delete(key);
+  }
+
+  stopAll(): void {
+    for (const key of this.active.keys()) this.stop(key);
+    for (const timer of this.scheduled) window.clearTimeout(timer);
+    this.scheduled = [];
+  }
+
+  playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): void {
+    this.stopAll();
+    const beatMs = 60000 / clamp(bpm, 40, 220);
+    const ordered = [...events].sort((a, b) => a.startBeat - b.startBeat);
+    let lastMs = 0;
+    for (const event of ordered) {
+      const at = event.startBeat * beatMs;
+      lastMs = Math.max(lastMs, at + event.durationBeats * beatMs);
+      const timer = window.setTimeout(() => {
+        this.play(event.instrument, event.pitch, event.velocity, event.durationBeats * beatMs / 1000, event.id);
+      }, at);
+      this.scheduled.push(timer);
+    }
+    this.scheduled.push(window.setTimeout(() => {
+      this.scheduled = [];
+      onDone?.();
+    }, lastMs + 250));
+  }
+
+  dispose(): void {
+    this.stopAll();
+    void this.context?.close();
+    this.context = null;
+    this.master = null;
+  }
+}
