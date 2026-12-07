@@ -281,7 +281,8 @@ export default function MusicStudio() {
         <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={() => setView("lyrics")}>去写歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>查看时间轴</button><button className="ms-btn" onClick={() => setView("play")}>去演奏</button></div>
       </div>}
 
-      {view === "play" && <>\n      <div className="ms-panel">
+      {view === "play" && <>
+      <div className="ms-panel">
         <div className="ms-label">选择乐器</div>
         <div className="ms-instruments">
           {STUDIO_INSTRUMENTS.map((item, index) => (
@@ -371,7 +372,8 @@ export default function MusicStudio() {
           {events.length ? events.slice(-72).map((event) => <i key={event.id} style={{ "--h": `${Math.max(5, Math.min(34, 7 + (event.pitch % 12) * 2.2))}px` } as CSSProperties} />) : <div className="ms-empty">录制后，这里会出现你的旋律轨迹</div>}
         </div>
       </div>
-      <div className="ms-sub" role="status" aria-live="polite">{message}</div>\n      </>}
+      <div className="ms-sub" role="status" aria-live="polite">{message}</div>
+      </>}
     </section>
   );
 }
