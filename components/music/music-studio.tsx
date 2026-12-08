@@ -658,7 +658,7 @@ export default function MusicStudio() {
           <button type="button" className="ms-btn" style={{ marginTop: 7 }} onClick={() => void copyHaimianCloneScript()}>复制固定朗读台词</button>
           <div style={{ marginTop: 7, color: "#8b7c91" }}>注意：教程中的音频注入依赖 Playwright 持久化浏览器上下文、addInitScript 和 AudioContext 解码补丁。普通手机网页无法访问海绵音乐页面的浏览器内部上下文，所以这里不伪装成一键自动克隆；当前先把台词、步骤和 voice_id 接入做顺。</div>
           <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲（每首歌上传一次）</strong>
-          教程建议使用带清晰主唱的 MP3，320kbps 以上、时长不超过 5 分钟；不要使用 Live / Remix / 纯伴奏。到海绵音乐页面导入，不能手拼上传接口。上传完成后可粘贴响应 JSON 自动提取 item_id / vid / duration；duration 应与本地文件时长一致。
+          教程建议使用带清晰主唱的 MP3，320kbps 以上、时长不超过 5 分钟；不要使用 Live / Remix / 纯伴奏。到海绵音乐页面导入，不能手拼上传接口。如果使用工作室自己编的伴奏，目前需先将导出的 WAV 转成 MP3（工作室尚未内置转换器）。上传完成后可粘贴响应 JSON 自动提取 item_id / vid / duration；duration 应与本地文件时长一致。
         </div>
         <div className="ms-sub" style={{ marginBottom: 8 }}>Cookie 获取：用电脑 Chrome / Edge 登录海绵音乐 → F12 → Network → 点开任意海绵请求 → Request Headers → 复制完整 Cookie（不要截断或换行）。Cookie 属于登录凭证；本机 KV 未加密，请勿在公用设备保存，用完可点“清除凭证”。</div>
         <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
