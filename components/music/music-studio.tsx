@@ -424,7 +424,7 @@ export default function MusicStudio() {
       setHaimianStatus("歌曲已生成，正在获取成品音频…");
       const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
       setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || character.name + "翻唱") + ".wav");
+      setVocalFileName((songTitle || character.name + "翻唱") + ".mp3");
       setHaimianStatus(character.name + " 已经唱好啦！可以直接试听或保存成品。");
     } catch (error) {
       setHaimianStatus(error instanceof Error ? error.message : "海绵音乐翻唱失败。");
@@ -441,7 +441,7 @@ export default function MusicStudio() {
       const vid = await waitForHaimianSong(haimianTaskId);
       const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, vid);
       setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || "角色翻唱") + ".wav");
+      setVocalFileName((songTitle || "角色翻唱") + ".mp3");
       setHaimianStatus("歌曲已生成，可以试听或保存成品。");
     } catch (error) {
       setHaimianStatus(error instanceof Error ? error.message : "任务检查失败。");
