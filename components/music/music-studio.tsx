@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSPrope
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { renderStudioWav } from "@/lib/music-studio-audio-export";
+import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCHES = Array.from({ length: 24 }, (_, index) => 60 + index);
@@ -229,6 +230,21 @@ export default function MusicStudio() {
     finally { if (projectInputRef.current) projectInputRef.current.value = ""; }
   };
 
+  const exportMidi = () => {
+    try {
+      const blob = exportStudioMidi(tracks, drumPattern, bpm, songTitle);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${(songTitle || "music-project").replace(/[\\\\/:*?"<>|]/g, "_")}.mid`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setMessage("MIDI 文件已导出，可用其他编曲软件继续编辑");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "MIDI 导出失败");
+    }
+  };
+
   const exportWav = async () => {
     try {
       setMessage("正在渲染 WAV 音频…");
@@ -301,7 +317,7 @@ export default function MusicStudio() {
           <div className="ms-label">作品信息</div>
           <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
           <input ref={projectInputRef} type="file" accept=".json,.music.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); }} />
-          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><button className="ms-btn" onClick={() => projectInputRef.current?.click()}>导入工程</button><button className="ms-btn primary" onClick={() => void exportWav()}>导出 WAV</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
+          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><button className="ms-btn" onClick={() => projectInputRef.current?.click()}>导入工程</button><button className="ms-btn primary" onClick={() => void exportWav()}>导出 WAV</button><button className="ms-btn" onClick={exportMidi}>导出 MIDI</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
         </div>
         <div className="ms-panel">
           <div className="ms-toolbar"><div className="ms-label" style={{ margin: 0, flex: 1 }}>多轨时间轴 · 点击音符块可删除</div><button className="ms-btn primary" onClick={() => { setView("play"); void playTake(); }}>▶ 试听编曲</button></div>
