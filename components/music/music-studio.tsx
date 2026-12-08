@@ -357,7 +357,7 @@ export default function MusicStudio() {
         "严格按照提供的歌词顺序演唱，不改词、不跳句、不加句。前奏、间奏、尾奏保持纯器乐，不要加入人声哼唱或即兴填充。",
         "演唱风格：" + (singingStylePrompt.trim() || "warm expressive lead vocal, breathy close-miked, legato phrasing, dry vocal") + "。",
         "角色声音气质：" + [character.personality, character.persona].filter(Boolean).join("；").slice(0, 700) + "。请自然表达，不要朗读歌词。",
-      ].join("\\n");
+      ].join("\n");
       const submitted = await submitHaimianCover({
         cookie: haimianConfig.cookie,
         voiceId: haimianConfig.voiceId,
@@ -588,7 +588,7 @@ export default function MusicStudio() {
           <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，按教程克隆角色音色，训练状态为 2 后复制数字 voice_id。朗读样本建议 22–27 秒、单声道、无混响，固定台词必须逐字一致：
           <div style={{ marginTop: 7, padding: 9, background: "#fff", borderRadius: 9, userSelect: "text" }}>今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。</div>
           <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲</strong>
-          在海绵音乐创作页导入参考歌曲，时长不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
+          如果想让 TA 唱自己创作的旋律，先在编曲页导出 WAV，再到海绵音乐创作页把这份 WAV 导入为参考歌曲；也可以导入已有歌曲。参考音频建议不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
         </div>
         <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
         <textarea id="ms-haimian-cookie" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="在自己的浏览器登录海绵音乐后，复制完整 Cookie 粘贴到这里" rows={3} autoComplete="off" spellCheck={false} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
@@ -606,7 +606,7 @@ export default function MusicStudio() {
           <button className="ms-btn" onClick={clearHaimianConfig}>清除凭证</button>
         </div>
         <button className="ms-btn primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianCover()} disabled={haimianBusy || !lyrics.trim()}>{haimianBusy ? "♫ 海绵音乐正在处理…" : "♫ 让 TA 用海绵音乐唱出来"}</button>
-        <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\\n任务 ID：" + haimianTaskId : ""}</div>
+        <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\n任务 ID：" + haimianTaskId : ""}</div>
         <div className="ms-label" style={{ marginTop: 14 }}>当前歌词</div>
         <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里演唱。"}</div>
         {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /><a className="ms-btn" href={vocalPreviewUrl} download={vocalFileName} target="_blank" rel="noreferrer" style={{ display: "inline-flex", marginTop: 9, textDecoration: "none" }}>试听 / 保存海绵成品</a></div>}
