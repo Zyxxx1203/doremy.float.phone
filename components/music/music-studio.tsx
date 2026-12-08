@@ -663,6 +663,14 @@ export default function MusicStudio() {
           <summary style={{ color: "#806b88", fontSize: 12, cursor: "pointer" }}>高级：带时间戳歌词 / 歌词对齐</summary>
           <div className="ms-sub" style={{ margin: "8px 0" }}>可粘贴 LRC 歌词。提交时会自动去掉时间戳和作词/作曲等制作信息，并每 10 句生成一个定位锚点；留空则直接使用上面的歌词页内容。</div>
           <textarea aria-label="带时间戳歌词 LRC" value={haimianTimedLyrics} onChange={(event) => setHaimianTimedLyrics(event.target.value)} rows={6} placeholder={"[00:16.30]第一句歌词\n[00:20.10]第二句歌词"} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 11, lineHeight: 1.6, marginBottom: 9 }} />
+          {haimianTimedLyrics.trim() && (() => {
+            const parsed = parseHaimianTimedLyrics(haimianTimedLyrics);
+            return <div className="ms-sub" style={{ marginBottom: 9, padding: 9, borderRadius: 9, background: "#f8f4fa" }}>
+              已识别 {parsed.timedLineCount} 句带时间戳歌词
+              {parsed.anchors.length > 0 && <div style={{ marginTop: 4 }}>时间锚点：{parsed.anchors.join("；")}</div>}
+              {parsed.warnings.map((warning) => <div key={warning} style={{ marginTop: 4, color: "#a36c35" }}>⚠ {warning}</div>)}
+            </div>;
+          })()}
           <label className="ms-label" htmlFor="ms-haimian-pitch">整体降调（半音）</label>
           <select id="ms-haimian-pitch" value={haimianPitchShift} onChange={(event) => setHaimianPitchShift(event.target.value)} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 12 }}>
             <option value="0">不降调</option>{[5,6,7,8,9,10,11,12].map((value) => <option key={value} value={value}>降低 {value} 个半音</option>)}
