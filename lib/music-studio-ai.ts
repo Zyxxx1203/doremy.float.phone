@@ -48,7 +48,7 @@ export async function generateCharacterMusicDraft(input: {
   const user = [
     `角色：${character.name}`,
     `性格：${character.personality || "请从人设中体现"}`,
-    `人设与经历：${character.persona || "未提供"}`,
+    `人设与经历：${(character.persona || "未提供").slice(0, 7000)}`,
     `创作灵感：${input.prompt.trim() || "请角色自主决定主题，写一首想送给用户的歌。"}`,
     input.existingLyrics?.trim() ? `已有歌词（可润色并补全，尽量保留原意）：\n${input.existingLyrics.trim()}` : "请自行创作完整歌词。",
     "请把歌曲写得有角色个人表达，不要写成泛泛的情歌模板。旋律必须能由五种虚拟乐器演奏出来。"
@@ -64,6 +64,13 @@ export async function generateCharacterMusicDraft(input: {
     throw new Error(`角色生成的歌曲数据未通过校验：${issue?.path.join(".") || "内容"}。${issue?.message || "请重试。"}`);
   }
   const draft = parsed.data;
+  const expectedInstruments = ["piano", "drums", "synth", "guitar", "violin"];
+  if (expectedInstruments.some((instrument) => !draft.tracks.some((track) => track.instrument === instrument))) {
+    throw new Error("角色没有完成全部五种乐器的编曲，请再生成一次。");
+  }
+  if (draft.tracks.some((track) => track.events.some((event) => event.instrument !== track.instrument))) {
+    throw new Error("角色返回的音符与音轨乐器不匹配，请再生成一次。");
+  }
   const totalEvents = draft.tracks.reduce((sum, track) => sum + track.events.length, 0);
   if (totalEvents < 12) throw new Error("这首歌的音符太少，角色没有完成可演奏的编曲，请再生成一次。");
   if (totalEvents > 1200) throw new Error("角色生成的音符过多，已拦截以避免手机播放卡顿，请再生成一次。");
