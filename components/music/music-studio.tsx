@@ -401,7 +401,8 @@ export default function MusicStudio() {
         lyrics,
         prompt,
       });
-      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;\n      const taskId = taskIdValue == null ? "" : String(taskIdValue);
+      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
+      const taskId = taskIdValue == null ? "" : String(taskIdValue);
       if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
       setHaimianTaskId(taskId);
       kvSet("music-studio-haimian-task-v1", taskId);
