@@ -122,6 +122,8 @@ export default function MusicStudio() {
         const saved = JSON.parse(raw) as Partial<HaimianConfig>;
         setHaimianConfig((current) => ({ ...current, ...saved }));
       }
+      const savedTaskId = kvGet("music-studio-haimian-task-v1");
+      if (savedTaskId) setHaimianTaskId(savedTaskId);
     } catch { /* keep defaults */ }
   }, []);
 
@@ -328,6 +330,7 @@ export default function MusicStudio() {
 
   const clearHaimianConfig = () => {
     kvRemove("music-studio-haimian-config-v1");
+    kvRemove("music-studio-haimian-task-v1");
     setHaimianConfig({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
     setHaimianTaskId("");
     setHaimianStatus("已清除本机保存的海绵音乐 Cookie 和配置。");
@@ -347,6 +350,26 @@ export default function MusicStudio() {
     } finally {
       setHaimianBusy(false);
     }
+  };
+
+  const waitForHaimianSong = async (taskId: string): Promise<string> => {
+    for (let attempt = 0; attempt < 36; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 10000));
+      const response = await getHaimianTask(haimianConfig.cookie, taskId);
+      const task = response.data ?? {};
+      const payload = readHaimianTaskPayload(task);
+      const vid = typeof payload.vid === "string" ? payload.vid : "";
+      const progress = Number(payload.progress ?? 0);
+      if (Number(task.status) === 3 || (vid && progress >= 100)) {
+        if (!vid) throw new Error("任务已结束，但没有返回成品 vid。请在海绵音乐任务记录中检查。");
+        return vid;
+      }
+      if ([4, 5].includes(Number(task.status))) {
+        throw new Error("海绵音乐生成失败（任务状态 " + task.status + "）。请检查歌词、参考歌曲和 Prompt。");
+      }
+      setHaimianStatus("海绵音乐正在演唱… " + (progress ? progress + "%" : "处理中") + "（最多等待约 6 分钟）");
+    }
+    throw new Error("等待超时：任务尚未完成。任务 ID 已保留，可点击“继续检查任务”。");
   };
 
   const generateHaimianCover = async () => {
@@ -381,25 +404,9 @@ export default function MusicStudio() {
       const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;\n      const taskId = taskIdValue == null ? "" : String(taskIdValue);
       if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
       setHaimianTaskId(taskId);
+      kvSet("music-studio-haimian-task-v1", taskId);
       setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
-      let finishedVid = "";
-      for (let attempt = 0; attempt < 36; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 10000));
-        const response = await getHaimianTask(haimianConfig.cookie, taskId);
-        const task = response.data ?? {};
-        const payload = readHaimianTaskPayload(task);
-        const vid = typeof payload.vid === "string" ? payload.vid : "";
-        const progress = Number(payload.progress ?? 0);
-        if (Number(task.status) === 3 || (vid && progress >= 100)) {
-          finishedVid = vid;
-          break;
-        }
-        if ([4, 5].includes(Number(task.status))) {
-          throw new Error("海绵音乐生成失败（任务状态 " + task.status + "）。请检查歌词、参考歌曲和 Prompt。");
-        }
-        setHaimianStatus("海绵音乐正在演唱… " + (progress ? progress + "%" : "处理中") + "（最多等待约 6 分钟）");
-      }
-      if (!finishedVid) throw new Error("等待超时：任务尚未完成。任务 ID 已保留，可稍后重新检查。");
+      const finishedVid = await waitForHaimianSong(taskId);
       setHaimianStatus("歌曲已生成，正在获取成品音频…");
       const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
       setVocalPreviewUrl(audioUrl);
@@ -407,6 +414,23 @@ export default function MusicStudio() {
       setHaimianStatus(character.name + " 已经唱好啦！可以直接试听或保存成品。");
     } catch (error) {
       setHaimianStatus(error instanceof Error ? error.message : "海绵音乐翻唱失败。");
+    } finally {
+      setHaimianBusy(false);
+    }
+  };
+
+  const resumeHaimianTask = async () => {
+    if (haimianBusy || !haimianTaskId || !haimianConfig.cookie.trim()) return;
+    setHaimianBusy(true);
+    setHaimianStatus("正在继续检查海绵音乐任务…");
+    try {
+      const vid = await waitForHaimianSong(haimianTaskId);
+      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, vid);
+      setVocalPreviewUrl(audioUrl);
+      setVocalFileName((songTitle || "角色翻唱") + ".wav");
+      setHaimianStatus("歌曲已生成，可以试听或保存成品。");
+    } catch (error) {
+      setHaimianStatus(error instanceof Error ? error.message : "任务检查失败。");
     } finally {
       setHaimianBusy(false);
     }
@@ -616,6 +640,7 @@ export default function MusicStudio() {
           <button className="ms-btn" onClick={clearHaimianConfig}>清除凭证</button>
         </div>
         <button className="ms-btn primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianCover()} disabled={haimianBusy || !lyrics.trim()}>{haimianBusy ? "♫ 海绵音乐正在处理…" : "♫ 让 TA 用海绵音乐唱出来"}</button>
+        {haimianTaskId && <button className="ms-btn" style={{ width: "100%", marginBottom: 10 }} onClick={() => void resumeHaimianTask()} disabled={haimianBusy}>继续检查上次任务</button>}
         <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\n任务 ID：" + haimianTaskId : ""}</div>
         <div className="ms-label" style={{ marginTop: 14 }}>当前歌词</div>
         <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里演唱。"}</div>
