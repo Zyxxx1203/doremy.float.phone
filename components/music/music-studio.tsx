@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 import { kvGet, kvSet } from "@/lib/kv-db";
+import { renderStudioWav } from "@/lib/music-studio-audio-export";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCHES = Array.from({ length: 24 }, (_, index) => 60 + index);
@@ -40,6 +41,7 @@ export default function MusicStudio() {
   const [creationNote, setCreationNote] = useState("描述你想写的歌，先生成一份可试听、可继续修改的示例编曲。");
   const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
   const [vocalFileName, setVocalFileName] = useState("");
+  const projectInputRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
   const activeNoteMeta = useRef(new Map<number, { id: string; instrument: StudioInstrument; trackId: StudioInstrument; recorded: boolean; startBeat: number }>());
@@ -204,6 +206,40 @@ export default function MusicStudio() {
     setMessage("工程文件已导出");
   };
 
+  const importProject = async (file: File) => {
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!parsed || typeof parsed !== "object") throw new Error("工程文件格式不正确");
+      const saved = parsed as { schemaVersion?: number; title?: string; bpm?: number; lyrics?: string; creationPrompt?: string; tracks?: Array<{ instrument?: StudioInstrument; events?: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][] };
+      if (saved.schemaVersion !== 1 || !Array.isArray(saved.tracks)) throw new Error("这不是受支持的音乐工程文件");
+      const nextTracks = createTracks().map((base) => {
+        const source = saved.tracks!.find((track) => track.instrument === base.instrument);
+        const validEvents = Array.isArray(source?.events) ? source.events.filter((event) => event && event.instrument === base.instrument && Number.isInteger(event.pitch) && event.pitch >= 0 && event.pitch <= 127 && Number.isFinite(event.startBeat) && event.startBeat >= 0 && Number.isFinite(event.durationBeats) && event.durationBeats > 0 && Number.isFinite(event.velocity) && event.velocity >= 0 && event.velocity <= 1).map((event) => ({ ...event, id: String(event.id || ("import-" + base.instrument + "-" + Math.random().toString(36).slice(2))) })) : [];
+        return { ...base, events: validEvents, muted: Boolean(source?.muted), solo: Boolean(source?.solo), volume: Math.max(0, Math.min(100, Number(source?.volume ?? 100))) };
+      });
+      setTracks(nextTracks);
+      if (Array.isArray(saved.drumPattern) && saved.drumPattern.length === 3) setDrumPattern(saved.drumPattern.map((row) => Array.from({ length: STEP_COUNT }, (_, index) => Boolean(row?.[index]))));
+      else setDrumPattern(EMPTY_DRUM_PATTERN());
+      if (typeof saved.title === "string") setSongTitle(saved.title.slice(0, 80));
+      if (typeof saved.lyrics === "string") setLyrics(saved.lyrics);
+      if (typeof saved.creationPrompt === "string") setCreationPrompt(saved.creationPrompt);
+      if (typeof saved.bpm === "number") setBpm(Math.max(50, Math.min(180, saved.bpm)));
+      setSelectedTrackId("piano"); setInstrument("piano"); setMessage("工程已导入并自动保存"); setView("arrange");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "工程导入失败"); }
+    finally { if (projectInputRef.current) projectInputRef.current.value = ""; }
+  };
+
+  const exportWav = async () => {
+    try {
+      setMessage("正在渲染 WAV 音频…");
+      const blob = await renderStudioWav({ tracks, drumPattern, bpm, masterVolume: volume });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a"); anchor.href = url;
+      anchor.download = (songTitle || "music-project").replace(/[\\/:*?"<>|]/g, "_") + ".wav";
+      anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setMessage("WAV 混音导出完成");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "WAV 导出失败"); }
+  };
   const totalNotes = tracks.reduce((sum, track) => sum + track.events.length, 0);
   const maxBeat = tracks.reduce((max, track) => track.events.reduce((trackMax, event) => Math.max(trackMax, event.startBeat + event.durationBeats), max), 16);
 
@@ -264,7 +300,8 @@ export default function MusicStudio() {
         <div className="ms-panel">
           <div className="ms-label">作品信息</div>
           <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
-          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
+          <input ref={projectInputRef} type="file" accept=".json,.music.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); }} />
+          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><button className="ms-btn" onClick={() => projectInputRef.current?.click()}>导入工程</button><button className="ms-btn primary" onClick={() => void exportWav()}>导出 WAV</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
         </div>
         <div className="ms-panel">
           <div className="ms-toolbar"><div className="ms-label" style={{ margin: 0, flex: 1 }}>多轨时间轴 · 点击音符块可删除</div><button className="ms-btn primary" onClick={() => { setView("play"); void playTake(); }}>▶ 试听编曲</button></div>
