@@ -2,12 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
-import { kvGet, kvSet } from "@/lib/kv-db";
+import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
+import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, type HaimianConfig } from "@/lib/music-studio-haimian";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -56,6 +57,10 @@ export default function MusicStudio() {
   const [singingConfig, setSingingConfig] = useState<SingingConfig>({ apiKey: "", finetuneId: "", modelId: "music_v2_5", lengthMs: 120000 });
   const [singingStylePrompt, setSingingStylePrompt] = useState("温柔、真挚、有情绪起伏的流行歌曲，清晰主唱，钢琴与吉他伴奏，旋律优美耐听。");
   const [singing, setSinging] = useState(false);
+  const [haimianConfig, setHaimianConfig] = useState<HaimianConfig>({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
+  const [haimianBusy, setHaimianBusy] = useState(false);
+  const [haimianTaskId, setHaimianTaskId] = useState("");
+  const [haimianStatus, setHaimianStatus] = useState("先填写 Cookie、角色音色 ID 和参考歌曲信息。");
   const projectInputRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
@@ -305,6 +310,98 @@ export default function MusicStudio() {
     }
   };
 
+
+  const saveHaimianConfig = () => {
+    kvSet("music-studio-haimian-config-v1", JSON.stringify(haimianConfig));
+    setHaimianStatus("海绵音乐配置已保存在这台设备的本机数据库中。");
+  };
+
+  const clearHaimianConfig = () => {
+    kvRemove("music-studio-haimian-config-v1");
+    setHaimianConfig({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
+    setHaimianTaskId("");
+    setHaimianStatus("已清除本机保存的海绵音乐 Cookie 和配置。");
+  };
+
+  const testHaimianVoice = async () => {
+    if (haimianBusy) return;
+    setHaimianBusy(true);
+    setHaimianStatus("正在检查音色状态…");
+    try {
+      const result = await getHaimianVoiceInfo(haimianConfig.cookie, haimianConfig.voiceId);
+      const data = (result as { data?: { status?: number } }).data;
+      const status = data?.status;
+      setHaimianStatus(status === 2 ? "连接成功：这个音色已经训练完成，可以用于翻唱。" : status === 3 ? "Cookie 有效，但音色训练失败，请重新检查音色素材。" : "已连接海绵音乐，音色当前状态：" + (status ?? "未知") + "（2 表示训练完成）。");
+    } catch (error) {
+      setHaimianStatus(error instanceof Error ? error.message : "音色检查失败。");
+    } finally {
+      setHaimianBusy(false);
+    }
+  };
+
+  const generateHaimianCover = async () => {
+    const character = characters.find((item) => item.id === selectedCharacterId);
+    if (!character) { setHaimianStatus("请先在角色创作页选择演唱角色。"); return; }
+    if (haimianBusy) return;
+    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !haimianConfig.itemId.trim() || !lyrics.trim()) {
+      setHaimianStatus("请填写 Cookie、角色音色 ID、参考歌曲 item_id，并准备好歌词。");
+      return;
+    }
+    setHaimianBusy(true);
+    setHaimianTaskId("");
+    setHaimianStatus(character.name + " 正在向海绵音乐提交翻唱…");
+    try {
+      const prompt = [
+        "改编翻唱，保持参考原曲的旋律、和弦、段落结构和节奏速度，不重新编曲。",
+        "时间轴优先，保持原曲逐句的咬字速度、字密度、停顿和换气位置，不赶唱、不挤压唱句。",
+        "严格按照提供的歌词顺序演唱，不改词、不跳句、不加句。前奏、间奏、尾奏保持纯器乐，不要加入人声哼唱或即兴填充。",
+        "演唱风格：" + (singingStylePrompt.trim() || "warm expressive lead vocal, breathy close-miked, legato phrasing, dry vocal") + "。",
+        "角色声音气质：" + [character.personality, character.persona].filter(Boolean).join("；").slice(0, 700) + "。请自然表达，不要朗读歌词。",
+      ].join("\\n");
+      const submitted = await submitHaimianCover({
+        cookie: haimianConfig.cookie,
+        voiceId: haimianConfig.voiceId,
+        itemId: haimianConfig.itemId,
+        referenceVid: haimianConfig.referenceVid,
+        duration: haimianConfig.referenceDuration ? Number(haimianConfig.referenceDuration) : undefined,
+        title: songTitle || (character.name + " 的歌"),
+        lyrics,
+        prompt,
+      });
+      const taskId = submitted.tasks?.[0]?.task_id || submitted.task_id;
+      if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
+      setHaimianTaskId(taskId);
+      setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
+      let finishedVid = "";
+      for (let attempt = 0; attempt < 36; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 10000));
+        const response = await getHaimianTask(haimianConfig.cookie, taskId);
+        const task = response.data ?? {};
+        const payload = readHaimianTaskPayload(task);
+        const vid = typeof payload.vid === "string" ? payload.vid : "";
+        const progress = Number(payload.progress ?? 0);
+        if (Number(task.status) === 3 || (vid && progress >= 100)) {
+          finishedVid = vid;
+          break;
+        }
+        if ([4, 5].includes(Number(task.status))) {
+          throw new Error("海绵音乐生成失败（任务状态 " + task.status + "）。请检查歌词、参考歌曲和 Prompt。");
+        }
+        setHaimianStatus("海绵音乐正在演唱… " + (progress ? progress + "%" : "处理中") + "（最多等待约 6 分钟）");
+      }
+      if (!finishedVid) throw new Error("等待超时：任务尚未完成。任务 ID 已保留，可稍后重新检查。");
+      setHaimianStatus("歌曲已生成，正在获取成品音频…");
+      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
+      setVocalPreviewUrl(audioUrl);
+      setVocalFileName((songTitle || character.name + "翻唱") + ".wav");
+      setHaimianStatus(character.name + " 已经唱好啦！可以直接试听或保存成品。");
+    } catch (error) {
+      setHaimianStatus(error instanceof Error ? error.message : "海绵音乐翻唱失败。");
+    } finally {
+      setHaimianBusy(false);
+    }
+  };
+
   const saveSingingConfig = () => {
     kvSet("music-studio-singing-config-v1", JSON.stringify(singingConfig));
     setMessage("歌声服务配置已保存在本机");
@@ -481,32 +578,49 @@ export default function MusicStudio() {
         <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} placeholder={"[主歌]\n把想说的话写在这里……\n\n[副歌]\n让旋律替你表达。"} rows={13} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.8 }} />
         <div className="ms-sub" style={{ marginTop: 9 }}>已输入 {lyrics.length} 个字符 · 自动保存到当前工程</div>
       </div>}
+
       {view === "vocal" && <div className="ms-panel">
-        <div className="ms-kicker">VOCAL WORKSPACE</div>
-        <div className="ms-title" style={{ fontSize: 20 }}>让旋律拥有声音</div>
-        <div className="ms-sub" style={{ marginBottom: 14 }}>让角色把歌词唱成一首完整歌曲。这里使用独立音乐生成服务，不会把 TTS 朗读冒充歌声。</div>
-        <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, marginBottom: 13 }}>
-          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>ElevenLabs Music · API 接入</strong>
-          支持生成带人声的完整歌曲。角色性格会用于演唱风格描述；如需固定专属歌声音色，需要服务商支持的 Music Finetune ID。普通 TTS voice_id 或海绵音乐 voice_id 不能直接当作它的 finetune_id。
+        <div className="ms-kicker">HAIMIAN MUSIC · VOCAL WORKSPACE</div>
+        <div className="ms-title" style={{ fontSize: 20 }}>让 TA 用自己的声音唱出来</div>
+        <div className="ms-sub" style={{ marginBottom: 14 }}>海绵音乐是首选演唱引擎。先把角色音色克隆到海绵音乐，再把参考歌曲导入海绵音乐，最后由 TA 的音色完成翻唱。Cookie 只保存在当前设备，并在请求时经本站固定接口转发，不写入服务器数据库。</div>
+        <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.75, marginBottom: 13 }}>
+          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>第一步 · 准备角色音色</strong>
+          <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，按教程克隆角色音色，训练状态为 2 后复制数字 voice_id。朗读样本建议 22–27 秒、单声道、无混响，固定台词必须逐字一致：
+          <div style={{ marginTop: 7, padding: 9, background: "#fff", borderRadius: 9, userSelect: "text" }}>今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。</div>
+          <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲</strong>
+          在海绵音乐创作页导入参考歌曲，时长不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
         </div>
-        <label className="ms-label" htmlFor="ms-singing-key">ElevenLabs API Key</label>
-        <input id="ms-singing-key" type="password" autoComplete="off" value={singingConfig.apiKey} onChange={(event) => setSingingConfig((current) => ({ ...current, apiKey: event.target.value }))} placeholder="粘贴 API Key（仅保存在本机音乐设置）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-        <label className="ms-label" htmlFor="ms-singing-finetune">Music Finetune ID（可选）</label>
-        <input id="ms-singing-finetune" value={singingConfig.finetuneId} onChange={(event) => setSingingConfig((current) => ({ ...current, finetuneId: event.target.value }))} placeholder="专属歌声音色 ID；不是普通 TTS voice_id" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-        <label className="ms-label" htmlFor="ms-singing-style">演唱风格</label>
-        <textarea id="ms-singing-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
+        <textarea id="ms-haimian-cookie" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="在自己的浏览器登录海绵音乐后，复制完整 Cookie 粘贴到这里" rows={3} autoComplete="off" spellCheck={false} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
+        <label className="ms-label" htmlFor="ms-haimian-voice">角色音色 voice_id（数字）</label>
+        <input id="ms-haimian-voice" inputMode="numeric" value={haimianConfig.voiceId} onChange={(event) => setHaimianConfig((current) => ({ ...current, voiceId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="克隆完成后得到的数字 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <div className="ms-label">参考歌曲信息</div>
+        <input inputMode="numeric" aria-label="参考歌曲 item_id" value={haimianConfig.itemId} onChange={(event) => setHaimianConfig((current) => ({ ...current, itemId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="item_id（必填）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
+        <input aria-label="参考歌曲 vid" value={haimianConfig.referenceVid} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceVid: event.target.value.trim() }))} placeholder="vid（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
+        <input inputMode="decimal" aria-label="参考歌曲时长" value={haimianConfig.referenceDuration} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceDuration: event.target.value.replace(/[^0-9.]/g, "") }))} placeholder="duration 秒数（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <label className="ms-label" htmlFor="ms-haimian-style">角色演唱风格</label>
+        <textarea id="ms-haimian-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-toolbar" style={{ marginBottom: 10 }}>
-          <label className="ms-step-label">模型 <select value={singingConfig.modelId} onChange={(event) => setSingingConfig((current) => ({ ...current, modelId: event.target.value as SingingConfig["modelId"] }))}><option value="music_v2_5">Music v2.5</option><option value="music_v2">Music v2</option><option value="music_v1">Music v1</option></select></label>
-          <label className="ms-step-label">时长 {Math.round(singingConfig.lengthMs / 1000)} 秒 <input type="range" min="30" max="240" step="15" value={singingConfig.lengthMs / 1000} onChange={(event) => setSingingConfig((current) => ({ ...current, lengthMs: Number(event.target.value) * 1000 }))} /></label>
+          <button className="ms-btn" onClick={saveHaimianConfig}>保存海绵配置</button>
+          <button className="ms-btn" onClick={() => void testHaimianVoice()} disabled={haimianBusy || !haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim()}>检查音色</button>
+          <button className="ms-btn" onClick={clearHaimianConfig}>清除凭证</button>
         </div>
-        <div className="ms-toolbar" style={{ marginBottom: 13 }}>
-          <button className="ms-btn" onClick={saveSingingConfig}>保存服务设置</button>
-          <button className="ms-btn primary" onClick={() => void generateSinging()} disabled={singing || !singingConfig.apiKey.trim() || !lyrics.trim()}>{singing ? "♫ 正在生成歌曲…" : "♫ 让角色唱出来"}</button>
-        </div>
-        <div className="ms-label">当前歌词</div>
-        <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里准备演唱。"}</div>
-        <label className="ms-btn" style={{ display: "inline-flex", marginTop: 12, cursor: "pointer" }}>试听已有演唱音频<input type="file" accept="audio/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) { setVocalPreviewUrl(URL.createObjectURL(file)); setVocalFileName(file.name); } event.currentTarget.value = ""; }} /></label>
-        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /><a className="ms-btn" href={vocalPreviewUrl} download={vocalFileName} style={{ display: "inline-flex", marginTop: 9, textDecoration: "none" }}>保存演唱音频</a></div>}
+        <button className="ms-btn primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianCover()} disabled={haimianBusy || !lyrics.trim()}>{haimianBusy ? "♫ 海绵音乐正在处理…" : "♫ 让 TA 用海绵音乐唱出来"}</button>
+        <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\\n任务 ID：" + haimianTaskId : ""}</div>
+        <div className="ms-label" style={{ marginTop: 14 }}>当前歌词</div>
+        <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里演唱。"}</div>
+        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /><a className="ms-btn" href={vocalPreviewUrl} download={vocalFileName} target="_blank" rel="noreferrer" style={{ display: "inline-flex", marginTop: 9, textDecoration: "none" }}>试听 / 保存海绵成品</a></div>}
+        <details style={{ marginTop: 16, borderTop: "1px solid #eee7f1", paddingTop: 12 }}>
+          <summary style={{ color: "#8b7c91", fontSize: 12, cursor: "pointer" }}>其他歌声服务（备用）</summary>
+          <div style={{ marginTop: 12, borderRadius: 12, padding: 11, background: "#faf8fb", color: "#8b7c91", fontSize: 11, lineHeight: 1.65 }}>ElevenLabs 仅作为备用方案，不会替代海绵音乐的角色音色。普通 TTS voice_id 与海绵音乐 voice_id 不通用。</div>
+          <label className="ms-label" htmlFor="ms-singing-key" style={{ marginTop: 10 }}>ElevenLabs API Key</label>
+          <input id="ms-singing-key" type="password" autoComplete="off" value={singingConfig.apiKey} onChange={(event) => setSingingConfig((current) => ({ ...current, apiKey: event.target.value }))} placeholder="备用服务 API Key" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+          <label className="ms-label" htmlFor="ms-singing-finetune">Music Finetune ID（可选）</label>
+          <input id="ms-singing-finetune" value={singingConfig.finetuneId} onChange={(event) => setSingingConfig((current) => ({ ...current, finetuneId: event.target.value }))} placeholder="备用服务音色 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+          <label className="ms-label" htmlFor="ms-singing-style-fallback">备用服务模型</label>
+          <select value={singingConfig.modelId} onChange={(event) => setSingingConfig((current) => ({ ...current, modelId: event.target.value as SingingConfig["modelId"] }))}><option value="music_v2_5">Music v2.5</option><option value="music_v2">Music v2</option><option value="music_v1">Music v1</option></select>
+          <div className="ms-toolbar" style={{ marginTop: 10 }}><button className="ms-btn" onClick={() => { kvSet("music-studio-singing-config-v1", JSON.stringify(singingConfig)); setMessage("备用歌声服务配置已保存"); }}>保存备用设置</button><button className="ms-btn" onClick={() => void generateSinging()} disabled={singing || !singingConfig.apiKey.trim() || !lyrics.trim()}>{singing ? "生成中…" : "使用备用服务生成"}</button></div>
+        </details>
         <div className="ms-toolbar" style={{ marginTop: 14 }}><button className="ms-btn" onClick={() => setView("lyrics")}>编辑歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>返回编曲</button></div>
       </div>}
       {view === "character" && <div className="ms-panel">
