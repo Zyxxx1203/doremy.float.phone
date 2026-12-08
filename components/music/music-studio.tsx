@@ -54,16 +54,17 @@ export default function MusicStudio() {
   const recordingStarts = useRef(new Map<string, number>());
   const countInTimer = useRef<number | null>(null);
   const metronomeTimer = useRef<number | null>(null);
-  const undoStack = useRef<Array<typeof tracks>>([]);
+  const undoStack = useRef<Array<{ tracks: typeof tracks; drumPattern: boolean[][] }>>([]);
   const PITCHES = Array.from({ length: PITCH_RANGE }, (_, index) => 60 + octaveShift * 12 + index);
   const pushUndo = useCallback(() => {
-    undoStack.current.push(tracks);
+    undoStack.current.push({ tracks, drumPattern: drumPattern.map((row) => [...row]) });
     if (undoStack.current.length > 30) undoStack.current.shift();
-  }, [tracks]);
+  }, [drumPattern, tracks]);
   const undoLast = () => {
     const previous = undoStack.current.pop();
     if (!previous) return;
-    setTracks(previous);
+    setTracks(previous.tracks);
+    setDrumPattern(previous.drumPattern);
     setMessage("已撤销上一步演奏或编辑");
   };
 
@@ -232,6 +233,7 @@ export default function MusicStudio() {
 
 
   const generateArrangementDraft = () => {
+    pushUndo();
     const chords = [
       { root: 48, notes: [60, 64, 67] },
       { root: 45, notes: [57, 60, 64] },
@@ -448,7 +450,7 @@ export default function MusicStudio() {
           <button type="button" className="ms-btn" aria-pressed={countIn} onClick={() => setCountIn((value) => !value)}>{countIn ? "4拍倒数开" : "4拍倒数关"}</button>
           <span className="ms-step-label" aria-live="polite">{countingIn ? "准备：" : recording ? "节拍：" : " "} {beatPulse || ""}</span>
           <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length && !track.muted) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={playTake}>▶ 回放</button>
-          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
+          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { pushUndo(); setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
           <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
         </div>
@@ -512,7 +514,7 @@ export default function MusicStudio() {
               <React.Fragment key={pitch}>
                 <span className="ms-step-label">{["底鼓", "军鼓", "踩镲"][row]}</span>
                 {drumPattern[row].map((active, step) => (
-                  <button key={step} type="button" className="ms-step" data-active={active} aria-label={`${["底鼓", "军鼓", "踩镲"][row]}第 ${step + 1} 步`} aria-pressed={active} onClick={() => setDrumPattern((prev) => prev.map((line, lineIndex) => lineIndex === row ? line.map((value, index) => index === step ? !value : value) : line))} />
+                  <button key={step} type="button" className="ms-step" data-active={active} aria-label={`${["底鼓", "军鼓", "踩镲"][row]}第 ${step + 1} 步`} aria-pressed={active} onClick={() => { pushUndo(); setDrumPattern((prev) => prev.map((line, lineIndex) => lineIndex === row ? line.map((value, index) => index === step ? !value : value) : line)); }} />
                 ))}
               </React.Fragment>
             ))}
