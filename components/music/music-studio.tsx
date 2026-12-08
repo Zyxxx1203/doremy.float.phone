@@ -7,6 +7,7 @@ import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
+import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -52,6 +53,9 @@ export default function MusicStudio() {
   const [creationNote, setCreationNote] = useState("选择一位角色，TA 就会根据自己的人设为你写歌词、作曲并编排五种乐器。");
   const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
   const [vocalFileName, setVocalFileName] = useState("");
+  const [singingConfig, setSingingConfig] = useState<SingingConfig>({ apiKey: "", finetuneId: "", modelId: "music_v2_5", lengthMs: 120000 });
+  const [singingStylePrompt, setSingingStylePrompt] = useState("温柔、真挚、有情绪起伏的流行歌曲，清晰主唱，钢琴与吉他伴奏，旋律优美耐听。");
+  const [singing, setSinging] = useState(false);
   const projectInputRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
@@ -104,6 +108,16 @@ export default function MusicStudio() {
     refresh();
     window.addEventListener("characters-updated", refresh);
     return () => window.removeEventListener("characters-updated", refresh);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const raw = kvGet("music-studio-singing-config-v1");
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<SingingConfig>;
+        setSingingConfig((current) => ({ ...current, ...saved }));
+      }
+    } catch { /* keep defaults */ }
   }, []);
 
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
@@ -291,6 +305,38 @@ export default function MusicStudio() {
     }
   };
 
+  const saveSingingConfig = () => {
+    kvSet("music-studio-singing-config-v1", JSON.stringify(singingConfig));
+    setMessage("歌声服务配置已保存在本机");
+  };
+
+  const generateSinging = async () => {
+    const character = characters.find((item) => item.id === selectedCharacterId);
+    if (!character) { setMessage("先在角色创作页选择演唱角色"); return; }
+    if (!lyrics.trim()) { setMessage("先写好歌词，再让角色演唱"); return; }
+    if (singing) return;
+    setSinging(true);
+    setMessage(`${character.name} 正在录制这首歌…`);
+    try {
+      const blob = await generateSungSong({
+        config: singingConfig,
+        title: songTitle,
+        lyrics,
+        characterName: character.name,
+        characterPersona: [character.personality, character.persona].filter(Boolean).join("\\n"),
+        stylePrompt: singingStylePrompt,
+      });
+      const url = URL.createObjectURL(blob);
+      setVocalPreviewUrl(url);
+      setVocalFileName(`${songTitle || "角色演唱"}.mp3`);
+      setMessage(`${character.name} 已经唱好啦，可以试听或保存音频`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "歌声生成失败");
+    } finally {
+      setSinging(false);
+    }
+  };
+
   const exportProject = () => {
     const payload = { schemaVersion: 1, title: songTitle, bpm, timeSignature: { numerator: 4, denominator: 4 }, tracks, drumPattern, lyrics, creationPrompt, exportedAt: new Date().toISOString() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -438,15 +484,29 @@ export default function MusicStudio() {
       {view === "vocal" && <div className="ms-panel">
         <div className="ms-kicker">VOCAL WORKSPACE</div>
         <div className="ms-title" style={{ fontSize: 20 }}>让旋律拥有声音</div>
-        <div className="ms-sub" style={{ marginBottom: 14 }}>这里是角色演唱工作区。真正的 AI 歌声生成服务还没有接入，不会把普通语音朗读冒充成演唱。</div>
+        <div className="ms-sub" style={{ marginBottom: 14 }}>让角色把歌词唱成一首完整歌曲。这里使用独立音乐生成服务，不会把 TTS 朗读冒充歌声。</div>
         <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, marginBottom: 13 }}>
-          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>歌声引擎 · 尚未连接</strong>
-          后续将通过独立 Provider 接入具备授权的歌声生成服务，并把歌词、旋律、音色与伴奏对齐。角色声音克隆必须有明确授权。
+          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>ElevenLabs Music · API 接入</strong>
+          支持生成带人声的完整歌曲。角色性格会用于演唱风格描述；如需固定专属歌声音色，需要服务商支持的 Music Finetune ID。普通 TTS voice_id 或海绵音乐 voice_id 不能直接当作它的 finetune_id。
+        </div>
+        <label className="ms-label" htmlFor="ms-singing-key">ElevenLabs API Key</label>
+        <input id="ms-singing-key" type="password" autoComplete="off" value={singingConfig.apiKey} onChange={(event) => setSingingConfig((current) => ({ ...current, apiKey: event.target.value }))} placeholder="粘贴 API Key（仅保存在本机音乐设置）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <label className="ms-label" htmlFor="ms-singing-finetune">Music Finetune ID（可选）</label>
+        <input id="ms-singing-finetune" value={singingConfig.finetuneId} onChange={(event) => setSingingConfig((current) => ({ ...current, finetuneId: event.target.value }))} placeholder="专属歌声音色 ID；不是普通 TTS voice_id" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <label className="ms-label" htmlFor="ms-singing-style">演唱风格</label>
+        <textarea id="ms-singing-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <div className="ms-toolbar" style={{ marginBottom: 10 }}>
+          <label className="ms-step-label">模型 <select value={singingConfig.modelId} onChange={(event) => setSingingConfig((current) => ({ ...current, modelId: event.target.value as SingingConfig["modelId"] }))}><option value="music_v2_5">Music v2.5</option><option value="music_v2">Music v2</option><option value="music_v1">Music v1</option></select></label>
+          <label className="ms-step-label">时长 {Math.round(singingConfig.lengthMs / 1000)} 秒 <input type="range" min="30" max="240" step="15" value={singingConfig.lengthMs / 1000} onChange={(event) => setSingingConfig((current) => ({ ...current, lengthMs: Number(event.target.value) * 1000 }))} /></label>
+        </div>
+        <div className="ms-toolbar" style={{ marginBottom: 13 }}>
+          <button className="ms-btn" onClick={saveSingingConfig}>保存服务设置</button>
+          <button className="ms-btn primary" onClick={() => void generateSinging()} disabled={singing || !singingConfig.apiKey.trim() || !lyrics.trim()}>{singing ? "♫ 正在生成歌曲…" : "♫ 让角色唱出来"}</button>
         </div>
         <div className="ms-label">当前歌词</div>
         <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里准备演唱。"}</div>
         <label className="ms-btn" style={{ display: "inline-flex", marginTop: 12, cursor: "pointer" }}>试听已有演唱音频<input type="file" accept="audio/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) { setVocalPreviewUrl(URL.createObjectURL(file)); setVocalFileName(file.name); } event.currentTarget.value = ""; }} /></label>
-        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /></div>}
+        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /><a className="ms-btn" href={vocalPreviewUrl} download={vocalFileName} style={{ display: "inline-flex", marginTop: 9, textDecoration: "none" }}>保存演唱音频</a></div>}
         <div className="ms-toolbar" style={{ marginTop: 14 }}><button className="ms-btn" onClick={() => setView("lyrics")}>编辑歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>返回编曲</button></div>
       </div>}
       {view === "character" && <div className="ms-panel">
