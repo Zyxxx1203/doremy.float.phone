@@ -327,6 +327,16 @@ export default function MusicStudio() {
   };
 
 
+  const copyHaimianCloneScript = async () => {
+    const script = "今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。";
+    try {
+      await navigator.clipboard.writeText(script);
+      setHaimianStatus("克隆朗读台词已复制。请用 TTS 生成 22–27 秒、单人干声、无混响的音频。");
+    } catch {
+      setHaimianStatus("复制失败：请长按下方台词手动全选复制。");
+    }
+  };
+
   const saveHaimianConfig = () => {
     kvSet("music-studio-haimian-config-v1", JSON.stringify(haimianConfig));
     setHaimianStatus("海绵音乐配置已保存在这台设备的本机数据库中。");
@@ -633,11 +643,13 @@ export default function MusicStudio() {
         <div className="ms-title" style={{ fontSize: 20 }}>让 TA 用自己的声音唱出来</div>
         <div className="ms-sub" style={{ marginBottom: 14 }}>海绵音乐是首选演唱引擎。先把角色音色克隆到海绵音乐，再把参考歌曲导入海绵音乐，最后由 TA 的音色完成翻唱。Cookie 保存在当前设备；请求时会经过本站固定接口转发给海绵音乐，不写入服务器数据库或应用日志。</div>
         <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.75, marginBottom: 13 }}>
-          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>第一步 · 准备角色音色</strong>
-          <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，按教程克隆角色音色，训练状态为 2 后复制数字 voice_id。朗读样本建议 22–27 秒、单声道、无混响，固定台词必须逐字一致：
+          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>第一步 · 克隆角色音色（只需每个角色做一次）</strong>
+          <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，先在真实 Chrome / Edge 浏览器登录。按教程进入「选音色」→「新增音色」，必须选最后一张「朗读以下文字」台词卡（不要选默认《茉莉花》）。用 TTS 生成下方固定台词，建议 22–27 秒、单人、干声、无混响、无背景音乐；台词必须逐字一致。按教程完成录制/提交后，在音色状态为 2 时复制数字 voice_id。
           <div style={{ marginTop: 7, padding: 9, background: "#fff", borderRadius: 9, userSelect: "text" }}>今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。</div>
-          <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲</strong>
-          如果想让 TA 唱自己创作的旋律，先在编曲页导出 WAV，再到海绵音乐创作页把这份 WAV 导入为参考歌曲；也可以导入已有歌曲。参考音频建议不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
+          <button type="button" className="ms-btn" style={{ marginTop: 7 }} onClick={() => void copyHaimianCloneScript()}>复制固定朗读台词</button>
+          <div style={{ marginTop: 7, color: "#8b7c91" }}>注意：教程中的音频注入依赖 Playwright 持久化浏览器上下文、addInitScript 和 AudioContext 解码补丁。普通手机网页无法访问海绵音乐页面的浏览器内部上下文，所以这里不伪装成一键自动克隆；当前先把台词、步骤和 voice_id 接入做顺。</div>
+          <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲（每首歌上传一次）</strong>
+          教程建议使用带清晰主唱的 MP3，320kbps 以上、时长不超过 5 分钟；不要使用 Live / Remix / 纯伴奏。到海绵音乐页面导入，不能手拼上传接口。上传完成后可粘贴响应 JSON 自动提取 item_id / vid / duration；duration 应与本地文件时长一致。
         </div>
         <div className="ms-sub" style={{ marginBottom: 8 }}>Cookie 获取：用电脑 Chrome / Edge 登录海绵音乐 → F12 → Network → 点开任意海绵请求 → Request Headers → 复制完整 Cookie（不要截断或换行）。Cookie 属于登录凭证；本机 KV 未加密，请勿在公用设备保存，用完可点“清除凭证”。</div>
         <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
