@@ -368,7 +368,7 @@ export default function MusicStudio() {
         lyrics,
         prompt,
       });
-      const taskId = submitted.tasks?.[0]?.task_id || submitted.task_id;
+      const taskId = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
       if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
       setHaimianTaskId(taskId);
       setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
@@ -582,7 +582,7 @@ export default function MusicStudio() {
       {view === "vocal" && <div className="ms-panel">
         <div className="ms-kicker">HAIMIAN MUSIC · VOCAL WORKSPACE</div>
         <div className="ms-title" style={{ fontSize: 20 }}>让 TA 用自己的声音唱出来</div>
-        <div className="ms-sub" style={{ marginBottom: 14 }}>海绵音乐是首选演唱引擎。先把角色音色克隆到海绵音乐，再把参考歌曲导入海绵音乐，最后由 TA 的音色完成翻唱。Cookie 只保存在当前设备，并在请求时经本站固定接口转发，不写入服务器数据库。</div>
+        <div className="ms-sub" style={{ marginBottom: 14 }}>海绵音乐是首选演唱引擎。先把角色音色克隆到海绵音乐，再把参考歌曲导入海绵音乐，最后由 TA 的音色完成翻唱。Cookie 保存在当前设备；请求时会经过本站固定接口转发给海绵音乐，不写入服务器数据库或应用日志。</div>
         <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.75, marginBottom: 13 }}>
           <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>第一步 · 准备角色音色</strong>
           <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，按教程克隆角色音色，训练状态为 2 后复制数字 voice_id。朗读样本建议 22–27 秒、单声道、无混响，固定台词必须逐字一致：
