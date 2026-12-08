@@ -7,7 +7,7 @@ import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const PITCHES = Array.from({ length: 24 }, (_, index) => 60 + index);
+const PITCH_RANGE = 24;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
@@ -31,6 +31,11 @@ export default function MusicStudio() {
   }, [selectedTrackId]);
   const [drumPattern, setDrumPattern] = useState<boolean[][]>(EMPTY_DRUM_PATTERN);
   const [recording, setRecording] = useState(false);
+  const [countingIn, setCountingIn] = useState(false);
+  const [metronome, setMetronome] = useState(true);
+  const [countIn, setCountIn] = useState(true);
+  const [octaveShift, setOctaveShift] = useState(0);
+  const [beatPulse, setBeatPulse] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -47,6 +52,20 @@ export default function MusicStudio() {
   const activeKeys = useRef(new Map<number, string>());
   const activeNoteMeta = useRef(new Map<number, { id: string; instrument: StudioInstrument; trackId: StudioInstrument; recorded: boolean; startBeat: number }>());
   const recordingStarts = useRef(new Map<string, number>());
+  const countInTimer = useRef<number | null>(null);
+  const metronomeTimer = useRef<number | null>(null);
+  const undoStack = useRef<Array<typeof tracks>>([]);
+  const PITCHES = Array.from({ length: PITCH_RANGE }, (_, index) => 60 + octaveShift * 12 + index);
+  const pushUndo = useCallback(() => {
+    undoStack.current.push(tracks);
+    if (undoStack.current.length > 30) undoStack.current.shift();
+  }, [tracks]);
+  const undoLast = () => {
+    const previous = undoStack.current.pop();
+    if (!previous) return;
+    setTracks(previous);
+    setMessage("已撤销上一步演奏或编辑");
+  };
 
   useEffect(() => {
     try {
@@ -72,7 +91,11 @@ export default function MusicStudio() {
 
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
 
-  useEffect(() => () => engine.dispose(), [engine]);
+  useEffect(() => () => {
+    if (countInTimer.current !== null) window.clearTimeout(countInTimer.current);
+    if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
+    engine.dispose();
+  }, [engine]);
   useEffect(() => () => { if (vocalPreviewUrl) URL.revokeObjectURL(vocalPreviewUrl); }, [vocalPreviewUrl]);
 
   useEffect(() => {
@@ -102,10 +125,11 @@ export default function MusicStudio() {
     activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
     engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id);
     if (recording) {
+      pushUndo();
       recordingStarts.current.set(id, startBeat);
       setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125 }]);
     }
-  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording, selectedTrackId, setEvents]);
+  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording, selectedTrackId, setEvents, pushUndo]);
 
   const noteOff = useCallback((pitch: number) => {
     const meta = activeNoteMeta.current.get(pitch);
@@ -131,14 +155,44 @@ export default function MusicStudio() {
     activeKeys.current.clear();
     activeNoteMeta.current.clear();
     recordingStarts.current.clear();
-    setEvents([]);
-    startedAt.current = performance.now();
-    setRecording(true);
+    pushUndo();
+    setTracks((previous) => previous.map((track) => track.id === selectedTrackId ? { ...track, events: [] } : track));
     setPlaying(false);
-    setMessage("正在录制 · 放心弹，结束后可以回放");
+    const begin = () => {
+      startedAt.current = performance.now();
+      setRecording(true);
+      setCountingIn(false);
+      setMessage("正在录制 · 可以切换乐器继续录其他音轨");
+      if (metronome) {
+        let beat = 0;
+        metronomeTimer.current = window.setInterval(() => {
+          engine.metronomeTick(beat % 4 === 0);
+          setBeatPulse((beat % 4) + 1);
+          beat += 1;
+        }, 60000 / bpm);
+      }
+    };
+    if (countIn) {
+      setCountingIn(true);
+      setMessage("准备开始 · 4 拍倒数");
+      let beat = 0;
+      const tick = () => {
+        engine.metronomeTick(beat % 4 === 0);
+        setBeatPulse((beat % 4) + 1);
+        beat += 1;
+        if (beat < 4) countInTimer.current = window.setTimeout(tick, 60000 / bpm);
+        else countInTimer.current = window.setTimeout(begin, 60000 / bpm);
+      };
+      tick();
+    } else begin();
   };
 
   const stopRecording = () => {
+    if (countInTimer.current !== null) window.clearTimeout(countInTimer.current);
+    countInTimer.current = null;
+    if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
+    metronomeTimer.current = null;
+    setCountingIn(false);
     setRecording(false);
     for (const pitch of Array.from(activeKeys.current.keys())) noteOff(pitch);
     recordingStarts.current.clear();
@@ -154,6 +208,8 @@ export default function MusicStudio() {
     if (!audibleTracks.some((track) => track.events.length) && !patternEvents.length) return;
     if (!(await ensureAudio())) return;
     setRecording(false);
+    if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
+    metronomeTimer.current = null;
     setPlaying(true);
     setMessage("正在播放你的作品");
     const mixedEvents = audibleTracks.flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
@@ -377,7 +433,11 @@ export default function MusicStudio() {
 
       <div className="ms-panel">
         <div className="ms-toolbar">
-          {!recording ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>■ 结束录制</button>}
+          {!recording && !countingIn ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>{countingIn ? "取消倒数" : "■ 结束录制"}</button>}
+          <button type="button" className="ms-btn" onClick={undoLast} disabled={!undoStack.current.length || recording || countingIn}>撤销</button>
+          <button type="button" className="ms-btn" aria-pressed={metronome} onClick={() => setMetronome((value) => !value)}>{metronome ? "节拍器开" : "节拍器关"}</button>
+          <button type="button" className="ms-btn" aria-pressed={countIn} onClick={() => setCountIn((value) => !value)}>{countIn ? "4拍倒数开" : "4拍倒数关"}</button>
+          <span className="ms-step-label" aria-live="polite">{countingIn ? "准备：" : recording ? "节拍：" : " "} {beatPulse || ""}</span>
           <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length && !track.muted) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={playTake}>▶ 回放</button>
           <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
           <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
@@ -397,10 +457,13 @@ export default function MusicStudio() {
       </div>
 
       <div className="ms-panel">
-        <div className="ms-label">{instrument === "drums" ? "敲击鼓垫" : "触屏键盘"} · {instrument === "violin" ? "按住音符感受延音" : "支持连续点按"}</div>
+        <div className="ms-toolbar" style={{ marginBottom: 10 }}>
+          <div className="ms-label" style={{ margin: 0, flex: 1 }}>{instrument === "drums" ? "敲击鼓垫" : "触屏键盘"} · {instrument === "violin" ? "按住音符感受延音" : "支持多指同时演奏"}</div>
+          {instrument !== "drums" && <><button type="button" className="ms-btn" disabled={octaveShift <= -2} onClick={() => setOctaveShift((value) => Math.max(-2, value - 1))}>低八度</button><span className="ms-step-label">{octaveShift > 0 ? "+" : ""}{octaveShift} 八度</span><button type="button" className="ms-btn" disabled={octaveShift >= 2} onClick={() => setOctaveShift((value) => Math.min(2, value + 1))}>高八度</button></>}
+        </div>
         {instrument === "drums" ? (
           <div className="ms-drums">
-            {drumPads.map((pad) => <button key={pad.pitch} type="button" className="ms-pad" onPointerDown={(e) => { e.preventDefault(); void noteOn(pad.pitch); }} onPointerUp={() => noteOff(pad.pitch)} onPointerCancel={() => noteOff(pad.pitch)}><span>{pad.symbol}</span>{pad.label}</button>)}
+            {drumPads.map((pad) => <button key={pad.pitch} type="button" className="ms-pad" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pad.pitch); }} onPointerUp={() => noteOff(pad.pitch)} onLostPointerCapture={() => noteOff(pad.pitch)} onPointerCancel={() => noteOff(pad.pitch)}><span>{pad.symbol}</span>{pad.label}</button>)}
           </div>
         ) : (
           <div className="ms-keys">
@@ -417,9 +480,9 @@ export default function MusicStudio() {
                   style={black ? { left } : undefined}
                   data-down={activeKeys.current.has(pitch)}
                   aria-label={`${PITCH_NAMES[semitone]} ${Math.floor(pitch / 12) - 1}`}
-                  onPointerDown={(e) => { e.preventDefault(); void noteOn(pitch); }}
+                  onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pitch); }}
                   onPointerUp={() => noteOff(pitch)}
-                  onPointerLeave={() => noteOff(pitch)}
+                  onLostPointerCapture={() => noteOff(pitch)}
                   onPointerCancel={() => noteOff(pitch)}
                 >
                   {!black ? PITCH_NAMES[semitone] : ""}
