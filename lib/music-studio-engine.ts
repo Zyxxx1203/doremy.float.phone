@@ -162,6 +162,20 @@ export class MusicStudioEngine {
     }
   }
 
+  metronomeTick(accent = false): void {
+    const ctx = this.audio;
+    const now = ctx.currentTime;
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(accent ? 1320 : 880, now);
+    gain.gain.setValueAtTime(accent ? 0.16 : 0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+    oscillator.connect(gain).connect(this.master!);
+    oscillator.start(now);
+    oscillator.stop(now + 0.05);
+  }
+
   stop(key: string): void {
     const entry = this.active.get(key);
     if (!entry) return;
