@@ -2,32 +2,38 @@ export type HaimianTimedLyrics = {
   lyrics: string;
   anchors: string[];
   timedLineCount: number;
+  warnings: string[];
 };
 
 const CREDIT_LINE = /^(作词|作曲|编曲|制作人|制作|监制|混音|母带|演唱|和声|录音|出品|发行|词曲|原唱)\s*[:：]/;
 
 export function parseHaimianTimedLyrics(source: string): HaimianTimedLyrics {
   const lines = source.split(/\r?\n/);
-  const timed: Array<{ seconds: number; text: string }> = [];
+  const timed: Array<{ seconds: number; text: string; lyricIndex: number }> = [];
   const plain: string[] = [];
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line) continue;
-    if (/^\[(ar|al|ti|au|by|re|ve|offset):/i.test(line) || CREDIT_LINE.test(line)) continue;
+    if (!line || /^\[(ar|al|ti|au|by|re|ve|offset):/i.test(line) || CREDIT_LINE.test(line)) continue;
     const matches = [...line.matchAll(/\[(\d{1,2}):(\d{2}(?:\.\d{1,3})?)\]/g)];
     const lyric = line.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, "").trim();
     if (!lyric || CREDIT_LINE.test(lyric)) continue;
     if (matches.length) {
       for (const match of matches) {
         const seconds = Number(match[1]) * 60 + Number(match[2]);
-        if (Number.isFinite(seconds)) timed.push({ seconds, text: lyric });
+        if (Number.isFinite(seconds)) timed.push({ seconds, text: lyric, lyricIndex: timed.length + 1 });
       }
-    } else plain.push(lyric);
+    } else {
+      plain.push(lyric);
+    }
   }
   const lyrics = (timed.length ? timed.map((item) => item.text) : plain).join("\n");
-  const anchors = timed.filter((item, index) => index % 10 === 0 || index === timed.length - 1)
-    .map((item, index) => "第" + (index + 1) + "个时间锚点约" + item.seconds.toFixed(1) + "秒");
-  return { lyrics, anchors, timedLineCount: timed.length };
+  const anchors = timed
+    .filter((item, index) => index % 10 === 0 || index === timed.length - 1)
+    .map((item) => "第" + item.lyricIndex + "句约" + item.seconds.toFixed(1) + "秒");
+  const warnings: string[] = [];
+  if (timed.length && plain.length) warnings.push("检测到混合了带时间戳和不带时间戳的歌词行；提交时仅采用带时间戳的歌词，请检查是否漏行。");
+  if (!timed.length && plain.length) warnings.push("没有识别到 LRC 时间戳；已按普通逐行歌词处理，不会生成时间锚点。");
+  return { lyrics, anchors, timedLineCount: timed.length, warnings };
 }
 
 export type HaimianReferenceItem = { itemId: string; vid: string; duration: string };
