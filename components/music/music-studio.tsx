@@ -49,7 +49,7 @@ export default function MusicStudio() {
   const [characters, setCharacters] = useState<ReturnType<typeof loadCharacters>>([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState("");
   const [generatingCharacter, setGeneratingCharacter] = useState(false);
-  const [creationNote, setCreationNote] = useState("描述你想写的歌，先生成一份可试听、可继续修改的示例编曲。");
+  const [creationNote, setCreationNote] = useState("选择一位角色，TA 就会根据自己的人设为你写歌词、作曲并编排五种乐器。");
   const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
   const [vocalFileName, setVocalFileName] = useState("");
   const projectInputRef = useRef<HTMLInputElement>(null);
@@ -276,8 +276,8 @@ export default function MusicStudio() {
       setSongTitle(draft.title);
       const lyricText = draft.sections.map((section) => {
         const lines = draft.lyrics.filter((line) => line.sectionId === section.id).map((line) => line.text);
-        return lines.length ? `[${section.name}]\\n${lines.join("\\n")}` : "";
-      }).filter(Boolean).join("\\n\\n") || draft.lyrics.map((line) => line.text).join("\\n");
+        return lines.length ? `[${section.name}]\n${lines.join("\n")}` : "";
+      }).filter(Boolean).join("\n\n") || draft.lyrics.map((line) => line.text).join("\n");
       setLyrics(lyricText);
       setSelectedTrackId("piano");
       setInstrument("piano");
