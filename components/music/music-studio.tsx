@@ -117,6 +117,16 @@ export default function MusicStudio() {
 
   useEffect(() => {
     try {
+      const raw = kvGet("music-studio-haimian-config-v1");
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<HaimianConfig>;
+        setHaimianConfig((current) => ({ ...current, ...saved }));
+      }
+    } catch { /* keep defaults */ }
+  }, []);
+
+  useEffect(() => {
+    try {
       const raw = kvGet("music-studio-singing-config-v1");
       if (raw) {
         const saved = JSON.parse(raw) as Partial<SingingConfig>;
@@ -368,7 +378,7 @@ export default function MusicStudio() {
         lyrics,
         prompt,
       });
-      const taskId = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
+      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;\n      const taskId = taskIdValue == null ? "" : String(taskIdValue);
       if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
       setHaimianTaskId(taskId);
       setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
@@ -591,7 +601,7 @@ export default function MusicStudio() {
           如果想让 TA 唱自己创作的旋律，先在编曲页导出 WAV，再到海绵音乐创作页把这份 WAV 导入为参考歌曲；也可以导入已有歌曲。参考音频建议不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
         </div>
         <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
-        <textarea id="ms-haimian-cookie" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="在自己的浏览器登录海绵音乐后，复制完整 Cookie 粘贴到这里" rows={3} autoComplete="off" spellCheck={false} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
+        <input id="ms-haimian-cookie" type="password" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="粘贴完整 Cookie（仅你自己的海绵账号）" autoComplete="off" spellCheck={false} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
         <label className="ms-label" htmlFor="ms-haimian-voice">角色音色 voice_id（数字）</label>
         <input id="ms-haimian-voice" inputMode="numeric" value={haimianConfig.voiceId} onChange={(event) => setHaimianConfig((current) => ({ ...current, voiceId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="克隆完成后得到的数字 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-label">参考歌曲信息</div>
