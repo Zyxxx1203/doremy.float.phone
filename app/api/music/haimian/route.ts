@@ -19,6 +19,17 @@ function jsonError(message: string, status = 400) {
 }
 
 export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  if (origin && host) {
+    try {
+      if (new URL(origin).host !== host) return jsonError("拒绝跨站请求。", 403);
+    } catch {
+      return jsonError("请求来源无效。", 403);
+    }
+  }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 160_000) return jsonError("请求内容过大。", 413);
   let body: RequestBody;
   try {
     body = await request.json() as RequestBody;
@@ -47,7 +58,13 @@ export async function POST(request: Request) {
       if (!body.payload || body.payload.biz_type !== 7 || body.payload.task_type !== 1 || !Array.isArray(body.payload.source_item)) {
         return jsonError("翻唱参数不完整：必须包含 biz_type=7、task_type=1 和 source_item 数组。");
       }
-      if (!Number.isSafeInteger(body.payload.voice_id)) return jsonError("voice_id 必须是数字。");
+      if (!Number.isSafeInteger(body.payload.voice_id) || Number(body.payload.voice_id) <= 0) return jsonError("voice_id 必须是正整数。");
+      if (typeof body.payload.lyrics !== "string" || !body.payload.lyrics.trim() || body.payload.lyrics.length > 24000) return jsonError("歌词不能为空，且不能超过 24000 字符。");
+      if (typeof body.payload.prompt !== "string" || body.payload.prompt.length > 8000) return jsonError("演唱提示词不能超过 8000 字符。");
+      if (typeof body.payload.title !== "string" || body.payload.title.length > 120) return jsonError("歌曲标题不能超过 120 字符。");
+      if (body.payload.source_item.length !== 1 || !body.payload.source_item[0] || typeof body.payload.source_item[0] !== "object") return jsonError("参考歌曲信息不正确。");
+      const sourceItem = body.payload.source_item[0] as { item?: { item_id?: string | number; item_type?: number } };
+      if (sourceItem.item?.item_type !== 4 || !/^\d+$/.test(String(sourceItem.item?.item_id || ""))) return jsonError("参考歌曲 item_id 或 item_type 不正确。");
       method = "POST";
       path = "/jd/api/v1/generate/music";
       requestPayload = body.payload;
