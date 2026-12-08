@@ -382,6 +382,7 @@ export default function MusicStudio() {
     }
     setHaimianBusy(true);
     setHaimianTaskId("");
+    kvRemove("music-studio-haimian-task-v1");
     setHaimianStatus(character.name + " 正在向海绵音乐提交翻唱…");
     try {
       const prompt = [
@@ -625,6 +626,7 @@ export default function MusicStudio() {
           <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲</strong>
           如果想让 TA 唱自己创作的旋律，先在编曲页导出 WAV，再到海绵音乐创作页把这份 WAV 导入为参考歌曲；也可以导入已有歌曲。参考音频建议不超过 5 分钟。导入成功后，从导入记录的响应中复制 item_id；建议同时填写 vid 和 duration，避免绑定错参考音频。
         </div>
+        <div className="ms-sub" style={{ marginBottom: 8 }}>Cookie 获取：用电脑 Chrome / Edge 登录海绵音乐 → F12 → Network → 点开任意海绵请求 → Request Headers → 复制完整 Cookie（不要截断或换行）。Cookie 属于登录凭证；本机 KV 未加密，请勿在公用设备保存，用完可点“清除凭证”。</div>
         <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
         <input id="ms-haimian-cookie" type="password" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="粘贴完整 Cookie（仅你自己的海绵账号）" autoComplete="off" spellCheck={false} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
         <label className="ms-label" htmlFor="ms-haimian-voice">角色音色 voice_id（数字）</label>
