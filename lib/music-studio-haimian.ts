@@ -50,7 +50,7 @@ export function submitHaimianCover(input: {
   const item: Record<string, unknown> = { item_id: itemId, item_type: 4 };
   if (input.referenceVid?.trim()) item.vid = input.referenceVid.trim();
   if (Number.isFinite(input.duration) && Number(input.duration) > 0) item.duration = Number(input.duration);
-  return callProxy<{ task_id?: string; song_id?: string; tasks?: Array<{ task_id?: string; song_id?: string }>; deducted_credit?: number; total_balance?: number }>(
+  return callProxy<{ data?: { task_id?: string; song_id?: string; tasks?: Array<{ task_id?: string; song_id?: string }>; deducted_credit?: number; total_balance?: number } }>(
     input.cookie,
     "submit-cover",
     {
