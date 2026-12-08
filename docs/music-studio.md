@@ -113,6 +113,6 @@
 - 新增 `lib/music-studio-ai.ts`：按所选角色读取其人设/性格，复用角色音乐应用绑定或聊天绑定的文本模型配置，生成严格结构化歌曲草稿；校验五种乐器齐全、音符总量和音轨乐器一致性。
 - `components/music/music-studio.tsx` 的角色创作入口已从固定规则示例改为真实模型创作；生成结果写入现有五条音轨、歌词和 BPM，保留原来的编辑、试听、WAV/MIDI/工程导出能力。
 - 新增 `lib/music-studio-singing.ts`：独立的 ElevenLabs Music API 适配器，按官方 `POST /v1/music` 接口提交歌词/风格提示，接收音频二进制结果。
-- 演唱工作区增加 API Key、模型、时长、可选 Music Finetune ID、演唱风格配置；生成后可试听并保存 MP3。配置保存在本机 KV 数据库。API Key 由客户端发往服务商，不应把它误认为服务端密钥保险箱。
-- 角色性格/人设会影响歌曲和演唱风格，但 ElevenLabs Music Finetune ID 与普通 TTS voice_id、海绵音乐 voice_id 不通用；不能宣称已自动克隆角色音色。
+- 演唱工作区以海绵音乐为首选 Provider，支持 Cookie、数字 voice_id、参考歌曲 item_id/vid/duration、音色状态检查、提交翻唱、轮询任务、恢复未完成任务、试听和保存 MP3；ElevenLabs 作为折叠备用项。
+- 角色性格/人设会影响 AI 创作歌词和海绵音乐演唱提示；海绵 voice_id 必须由用户先在海绵音乐完成克隆，不能把普通 TTS voice_id 当作海绵 voice_id。
 - 已新增 `lib/music-studio-haimian.ts` 与 `app/api/music/haimian/route.ts`：海绵音乐作为首选翻唱 Provider，覆盖音色状态查询、翻唱提交、任务轮询和成品视频地址获取；代理只允许固定的海绵音乐接口路径，不接受任意 URL。Cookie 由用户自行填写，保存在本机 KV，请求时经本站接口转发，不写入服务器数据库或应用日志。\n- 当前接入采用 2026-11-26 教程的 `generate/music` 方案：`biz_type=7`、`task_type=1`、数字 `voice_id`、`source_item` 数组和 `item_type=4`；任务 `status=3` 或 `progress=100` 且已有 `vid` 时视为可取成品。参考歌曲需先在海绵音乐页面导入，用户填写 `item_id`，并建议同时填写 `vid` 与 `duration`。\n- 当前版本尚未在应用内自动完成浏览器音色克隆和本地音频参考上传：教程最新快照要求持久化浏览器上下文、`addInitScript` 注入音频并 patch `decodeAudioData`；本次先提供操作引导和 voice_id 手动导入，避免把旧版 VOD 上传流程与新版页面导入链路混用。\n- 海绵音乐没有公开 API 文档，教程说明接口路径/字段可能随前端更新变化；本接入属于按用户提供的实测教程实现的非官方适配，实际账号权限、跨端可用性和当前线上接口仍需用户配置后实测。请仅使用自己有权使用的账号、声音素材和参考歌曲，并遵守平台规则与版权要求。
