@@ -91,6 +91,23 @@ export default function MusicStudio() {
 
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
 
+  useEffect(() => {
+    if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
+    metronomeTimer.current = null;
+    if (!recording || !metronome) return;
+    let beat = 0;
+    metronomeTimer.current = window.setInterval(() => {
+      engine.metronomeTick(beat % 4 === 0);
+      setBeatPulse((beat % 4) + 1);
+      beat += 1;
+    }, 60000 / bpm);
+    return () => {
+      if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
+      metronomeTimer.current = null;
+    };
+  }, [bpm, engine, metronome, recording]);
+
+
   useEffect(() => () => {
     if (countInTimer.current !== null) window.clearTimeout(countInTimer.current);
     if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
@@ -163,14 +180,6 @@ export default function MusicStudio() {
       setRecording(true);
       setCountingIn(false);
       setMessage("正在录制 · 可以切换乐器继续录其他音轨");
-      if (metronome) {
-        let beat = 0;
-        metronomeTimer.current = window.setInterval(() => {
-          engine.metronomeTick(beat % 4 === 0);
-          setBeatPulse((beat % 4) + 1);
-          beat += 1;
-        }, 60000 / bpm);
-      }
     };
     if (countIn) {
       setCountingIn(true);
@@ -361,7 +370,7 @@ export default function MusicStudio() {
       `}</style>
       <div className="ms-head">
         <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">先把脑海里的旋律，真正弹出来。</div></div>
-        <div className="ms-status">{recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
+        <div className="ms-status">{countingIn ? "♪ 准备倒数" : recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
       </div>
       <div className="ms-panel" style={{ padding: 7 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 4 }}>
