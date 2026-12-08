@@ -392,6 +392,15 @@ export default function MusicStudio() {
     if (haimianBusy) return;
     const timedLyrics = haimianTimedLyrics.trim() ? parseHaimianTimedLyrics(haimianTimedLyrics) : null;
     const submittedLyrics = timedLyrics?.lyrics || lyrics;
+    if (timedLyrics?.warnings.some((warning) => warning.includes("混合了带时间戳"))) {
+      setHaimianStatus("LRC 中混有带时间戳和不带时间戳的歌词，可能导致漏唱。请先补齐或清理这些行，再提交。");
+      return;
+    }
+    const referenceDuration = haimianConfig.referenceDuration.trim() ? Number(haimianConfig.referenceDuration) : undefined;
+    if (referenceDuration !== undefined && (!Number.isFinite(referenceDuration) || referenceDuration <= 0 || referenceDuration > 300)) {
+      setHaimianStatus("参考歌曲时长必须大于 0 且不超过 300 秒。超过 5 分钟可能被海绵音乐静默切换成 AI 写歌。");
+      return;
+    }
     const pitchShift = Number(haimianPitchShift);
     if (pitchShift > 0 && pitchShift < 5) {
       setHaimianStatus("教程实测 1–4 个半音容易造成段落错位。请设为不降调，或从 5 个半音以上开始对照。");
