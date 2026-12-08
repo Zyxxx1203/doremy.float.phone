@@ -5,6 +5,8 @@ import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type Stud
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
+import { loadCharacters } from "@/lib/character-storage";
+import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -44,6 +46,9 @@ export default function MusicStudio() {
   const [songTitle, setSongTitle] = useState("未命名作品");
   const [lyrics, setLyrics] = useState("");
   const [creationPrompt, setCreationPrompt] = useState("");
+  const [characters, setCharacters] = useState<ReturnType<typeof loadCharacters>>([]);
+  const [selectedCharacterId, setSelectedCharacterId] = useState("");
+  const [generatingCharacter, setGeneratingCharacter] = useState(false);
   const [creationNote, setCreationNote] = useState("描述你想写的歌，先生成一份可试听、可继续修改的示例编曲。");
   const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
   const [vocalFileName, setVocalFileName] = useState("");
@@ -88,6 +93,17 @@ export default function MusicStudio() {
       }
     } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
     setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      const next = loadCharacters();
+      setCharacters(next);
+      setSelectedCharacterId((current) => current && next.some((item) => item.id === current) ? current : next[0]?.id ?? "");
+    };
+    refresh();
+    window.addEventListener("characters-updated", refresh);
+    return () => window.removeEventListener("characters-updated", refresh);
   }, []);
 
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
@@ -232,34 +248,47 @@ export default function MusicStudio() {
   };
 
 
-  const generateArrangementDraft = () => {
-    pushUndo();
-    const chords = [
-      { root: 48, notes: [60, 64, 67] },
-      { root: 45, notes: [57, 60, 64] },
-      { root: 41, notes: [53, 57, 60] },
-      { root: 43, notes: [55, 59, 62] },
-    ];
-    const nextTracks = createTracks().map((track) => {
-      let generated: StudioNoteEvent[] = [];
-      if (track.instrument === "piano") generated = chords.flatMap((chord, bar) => chord.notes.map((pitch, index) => ({ id: `draft-p-${bar}-${index}`, instrument: "piano" as const, pitch, velocity: 0.58, startBeat: bar * 4, durationBeats: 3.7 })));
-      if (track.instrument === "guitar") generated = chords.flatMap((chord, bar) => chord.notes.map((pitch, index) => ({ id: `draft-g-${bar}-${index}`, instrument: "guitar" as const, pitch: pitch + 12, velocity: 0.5, startBeat: bar * 4 + index, durationBeats: 0.8 })));
-      if (track.instrument === "synth") generated = chords.map((chord, bar) => ({ id: `draft-s-${bar}`, instrument: "synth" as const, pitch: chord.root, velocity: 0.62, startBeat: bar * 4, durationBeats: 3.5 }));
-      if (track.instrument === "violin") generated = [72, 74, 76, 79, 76, 74, 72, 67].map((pitch, index) => ({ id: `draft-v-${index}`, instrument: "violin" as const, pitch, velocity: 0.48, startBeat: index * 2, durationBeats: 1.7 }));
-      return { ...track, events: generated };
-    });
-    setTracks(nextTracks);
-    setDrumPattern([
-      Array.from({ length: STEP_COUNT }, (_, step) => step % 4 === 0),
-      Array.from({ length: STEP_COUNT }, (_, step) => step % 8 === 4),
-      Array.from({ length: STEP_COUNT }, (_, step) => step % 2 === 0),
-    ]);
-    setBpm(96);
-    if (!songTitle || songTitle === "未命名作品") setSongTitle(creationPrompt.trim() ? creationPrompt.trim().slice(0, 24) : "我们的第一首歌");
-    setCreationNote("已生成 4 小节规则编曲示例：钢琴和弦、吉他分解、合成器低音、小提琴旋律与鼓机节奏。它不是 AI 角色生成，接下来可以逐轨试听和修改。");
-    setSelectedTrackId("piano");
-    setInstrument("piano");
-    setView("arrange");
+  const generateArrangementDraft = async () => {
+    const character = characters.find((item) => item.id === selectedCharacterId);
+    if (!character) {
+      setCreationNote("先选择一位角色，TA 才能以自己的身份写歌。");
+      return;
+    }
+    if (generatingCharacter) return;
+    setGeneratingCharacter(true);
+    setCreationNote(`${character.name} 正在构思旋律、歌词和乐器编排…`);
+    try {
+      const draft = await generateCharacterMusicDraft({ character, prompt: creationPrompt, existingLyrics: lyrics });
+      pushUndo();
+      const nextTracks = createTracks().map((base) => {
+        const generated = draft.tracks.find((track) => track.instrument === base.instrument);
+        return generated ? {
+          ...base,
+          events: generated.events.map((event) => ({ ...event, id: `ai-${Date.now()}-${event.id}` })),
+          volume: Math.round(generated.volume * 100),
+          muted: generated.muted,
+          solo: generated.solo,
+        } : base;
+      });
+      setTracks(nextTracks);
+      setDrumPattern(EMPTY_DRUM_PATTERN());
+      setBpm(draft.bpm);
+      setSongTitle(draft.title);
+      const lyricText = draft.sections.map((section) => {
+        const lines = draft.lyrics.filter((line) => line.sectionId === section.id).map((line) => line.text);
+        return lines.length ? `[${section.name}]\\n${lines.join("\\n")}` : "";
+      }).filter(Boolean).join("\\n\\n") || draft.lyrics.map((line) => line.text).join("\\n");
+      setLyrics(lyricText);
+      setSelectedTrackId("piano");
+      setInstrument("piano");
+      setCreationNote(`${character.name} 已完成《${draft.title}》：${draft.sections.map((section) => section.name).join(" / ")}，${draft.bpm} BPM，${draft.tracks.reduce((sum, track) => sum + track.events.length, 0)} 个音符。你可以试听、修改每条音轨，或继续完善歌词。`);
+      setMessage(`已收到 ${character.name} 为你创作的歌曲`);
+      setView("arrange");
+    } catch (error) {
+      setCreationNote(error instanceof Error ? error.message : "角色创作失败，请稍后重试。");
+    } finally {
+      setGeneratingCharacter(false);
+    }
   };
 
   const exportProject = () => {
@@ -423,9 +452,13 @@ export default function MusicStudio() {
       {view === "character" && <div className="ms-panel">
         <div className="ms-kicker">WRITE A SONG WITH YOUR CHARACTER</div>
         <div className="ms-title" style={{ fontSize: 20 }}>把灵感交给 TA</div>
-        <div className="ms-sub" style={{ marginBottom: 13 }}>写下主题、情绪或一个故事。现在先用规则生成可试听的编曲样例，为后续接入角色模型预留创作入口。</div>
+        <div className="ms-sub" style={{ marginBottom: 13 }}>选一位角色，把灵感交给 TA。TA 会结合自己的人设创作歌词、旋律和五种乐器的编曲，再交给你试听和修改。</div>
+        <label className="ms-label" htmlFor="ms-character-select">让谁来创作？</label>
+        <select id="ms-character-select" value={selectedCharacterId} onChange={(event) => setSelectedCharacterId(event.target.value)} disabled={generatingCharacter} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13, marginBottom: 10 }}>
+          {characters.length ? characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>) : <option value="">还没有创建角色</option>}
+        </select>
         <textarea value={creationPrompt} onChange={(event) => setCreationPrompt(event.target.value)} placeholder="例如：写一首像深夜散步一样温柔的歌，关于终于见到重要的人……" rows={5} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.7 }} />
-        <button className="ms-btn primary" style={{ width: "100%", marginTop: 12 }} onClick={generateArrangementDraft}>✦ 生成一份编曲示例</button>
+        <button className="ms-btn primary" style={{ width: "100%", marginTop: 12 }} onClick={() => void generateArrangementDraft()} disabled={generatingCharacter || !characters.length}>{generatingCharacter ? "♫ TA 正在创作…" : "✦ 让 TA 为我写歌并编曲"}</button>
         <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7 }}>{creationNote}</div>
         <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={() => setView("lyrics")}>去写歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>查看时间轴</button><button className="ms-btn" onClick={() => setView("play")}>去演奏</button></div>
       </div>}
