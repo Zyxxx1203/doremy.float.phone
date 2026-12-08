@@ -9,6 +9,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
 import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, type HaimianConfig } from "@/lib/music-studio-haimian";
+import { parseHaimianTimedLyrics } from "@/lib/music-studio-haimian-lyrics";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -60,6 +61,8 @@ export default function MusicStudio() {
   const [haimianConfig, setHaimianConfig] = useState<HaimianConfig>({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
   const [haimianBusy, setHaimianBusy] = useState(false);
   const [haimianTaskId, setHaimianTaskId] = useState("");
+  const [haimianTimedLyrics, setHaimianTimedLyrics] = useState("");
+  const [haimianPitchShift, setHaimianPitchShift] = useState("0");
   const [haimianStatus, setHaimianStatus] = useState("先填写 Cookie、角色音色 ID 和参考歌曲信息。");
   const projectInputRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
@@ -376,7 +379,14 @@ export default function MusicStudio() {
     const character = characters.find((item) => item.id === selectedCharacterId);
     if (!character) { setHaimianStatus("请先在角色创作页选择演唱角色。"); return; }
     if (haimianBusy) return;
-    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !haimianConfig.itemId.trim() || !lyrics.trim()) {
+    const timedLyrics = haimianTimedLyrics.trim() ? parseHaimianTimedLyrics(haimianTimedLyrics) : null;
+    const submittedLyrics = timedLyrics?.lyrics || lyrics;
+    const pitchShift = Number(haimianPitchShift);
+    if (pitchShift > 0 && pitchShift < 5) {
+      setHaimianStatus("教程实测 1–4 个半音容易造成段落错位。请设为不降调，或从 5 个半音以上开始对照。");
+      return;
+    }
+    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !haimianConfig.itemId.trim() || !submittedLyrics.trim()) {
       setHaimianStatus("请填写 Cookie、角色音色 ID、参考歌曲 item_id，并准备好歌词。");
       return;
     }
@@ -388,10 +398,12 @@ export default function MusicStudio() {
       const prompt = [
         "改编翻唱，保持参考原曲的旋律、和弦、段落结构和节奏速度，不重新编曲。",
         "时间轴优先，保持原曲逐句的咬字速度、字密度、停顿和换气位置，不赶唱、不挤压唱句。",
+        timedLyrics?.anchors.length ? "歌词时间锚点：" + timedLyrics.anchors.join("，") + "。这些时间只作定位，不要唱出时间或编号。" : "",
+        pitchShift >= 5 ? "将整体调性降低" + pitchShift + "个半音，保持原曲节奏和每句时值不变。" : "不调整原曲音高。",
         "严格按照提供的歌词顺序演唱，不改词、不跳句、不加句。前奏、间奏、尾奏保持纯器乐，不要加入人声哼唱或即兴填充。",
         "演唱风格：" + (singingStylePrompt.trim() || "warm expressive lead vocal, breathy close-miked, legato phrasing, dry vocal") + "。",
         "角色声音气质：" + [character.personality, character.persona].filter(Boolean).join("；").slice(0, 700) + "。请自然表达，不要朗读歌词。",
-      ].join("\n");
+      ].filter(Boolean).join("\n");
       const submitted = await submitHaimianCover({
         cookie: haimianConfig.cookie,
         voiceId: haimianConfig.voiceId,
@@ -399,7 +411,7 @@ export default function MusicStudio() {
         referenceVid: haimianConfig.referenceVid,
         duration: haimianConfig.referenceDuration ? Number(haimianConfig.referenceDuration) : undefined,
         title: songTitle || (character.name + " 的歌"),
-        lyrics,
+        lyrics: submittedLyrics,
         prompt,
       });
       const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
@@ -635,6 +647,16 @@ export default function MusicStudio() {
         <input inputMode="numeric" aria-label="参考歌曲 item_id" value={haimianConfig.itemId} onChange={(event) => setHaimianConfig((current) => ({ ...current, itemId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="item_id（必填）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
         <input aria-label="参考歌曲 vid" value={haimianConfig.referenceVid} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceVid: event.target.value.trim() }))} placeholder="vid（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
         <input inputMode="decimal" aria-label="参考歌曲时长" value={haimianConfig.referenceDuration} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceDuration: event.target.value.replace(/[^0-9.]/g, "") }))} placeholder="duration 秒数（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
+        <details style={{ margin: "10px 0", border: "1px solid #eee7f1", borderRadius: 12, padding: 11 }}>
+          <summary style={{ color: "#806b88", fontSize: 12, cursor: "pointer" }}>高级：带时间戳歌词 / 歌词对齐</summary>
+          <div className="ms-sub" style={{ margin: "8px 0" }}>可粘贴 LRC 歌词。提交时会自动去掉时间戳和作词/作曲等制作信息，并每 10 句生成一个定位锚点；留空则直接使用上面的歌词页内容。</div>
+          <textarea aria-label="带时间戳歌词 LRC" value={haimianTimedLyrics} onChange={(event) => setHaimianTimedLyrics(event.target.value)} rows={6} placeholder={"[00:16.30]第一句歌词\n[00:20.10]第二句歌词"} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 11, lineHeight: 1.6, marginBottom: 9 }} />
+          <label className="ms-label" htmlFor="ms-haimian-pitch">整体降调（半音）</label>
+          <select id="ms-haimian-pitch" value={haimianPitchShift} onChange={(event) => setHaimianPitchShift(event.target.value)} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 12 }}>
+            <option value="0">不降调</option>{[5,6,7,8,9,10,11,12].map((value) => <option key={value} value={value}>降低 {value} 个半音</option>)}
+          </select>
+          <div className="ms-sub" style={{ marginTop: 7 }}>按教程经验，1–4 个半音容易造成对齐错位；降调没有通用答案，建议同一首歌分几版试听对照。</div>
+        </details>
         <label className="ms-label" htmlFor="ms-haimian-style">角色演唱风格</label>
         <textarea id="ms-haimian-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-toolbar" style={{ marginBottom: 10 }}>
