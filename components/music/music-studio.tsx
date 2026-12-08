@@ -9,7 +9,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
 import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, type HaimianConfig } from "@/lib/music-studio-haimian";
-import { parseHaimianTimedLyrics } from "@/lib/music-studio-haimian-lyrics";
+import { parseHaimianTimedLyrics, extractHaimianReferenceItem } from "@/lib/music-studio-haimian-lyrics";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -62,6 +62,7 @@ export default function MusicStudio() {
   const [haimianBusy, setHaimianBusy] = useState(false);
   const [haimianTaskId, setHaimianTaskId] = useState("");
   const [haimianTimedLyrics, setHaimianTimedLyrics] = useState("");
+  const [haimianImportReceipt, setHaimianImportReceipt] = useState("");
   const [haimianPitchShift, setHaimianPitchShift] = useState("0");
   const [haimianStatus, setHaimianStatus] = useState("先填写 Cookie、角色音色 ID 和参考歌曲信息。");
   const projectInputRef = useRef<HTMLInputElement>(null);
@@ -645,6 +646,17 @@ export default function MusicStudio() {
         <input id="ms-haimian-voice" inputMode="numeric" value={haimianConfig.voiceId} onChange={(event) => setHaimianConfig((current) => ({ ...current, voiceId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="克隆完成后得到的数字 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-label">参考歌曲信息</div>
         <input inputMode="numeric" aria-label="参考歌曲 item_id" value={haimianConfig.itemId} onChange={(event) => setHaimianConfig((current) => ({ ...current, itemId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="item_id（必填）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
+        <details style={{ marginBottom: 9 }}>
+          <summary style={{ color: "#806b88", fontSize: 11, cursor: "pointer" }}>不想手动抄字段？粘贴导入响应自动识别</summary>
+          <textarea value={haimianImportReceipt} onChange={(event) => setHaimianImportReceipt(event.target.value)} rows={3} placeholder="粘贴海绵音乐上传完成后的 JSON 响应正文" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 11, marginTop: 8 }} />
+          <button className="ms-btn" style={{ marginTop: 7 }} onClick={() => {
+            try {
+              const item = extractHaimianReferenceItem(haimianImportReceipt);
+              setHaimianConfig((current) => ({ ...current, itemId: item.itemId, referenceVid: item.vid, referenceDuration: item.duration }));
+              setHaimianStatus("已识别参考歌曲信息，item_id / vid / duration 已自动填入。");
+            } catch (error) { setHaimianStatus(error instanceof Error ? error.message : "无法识别导入记录。"); }
+          }} disabled={!haimianImportReceipt.trim()}>自动识别并填入</button>
+        </details>
         <input aria-label="参考歌曲 vid" value={haimianConfig.referenceVid} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceVid: event.target.value.trim() }))} placeholder="vid（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
         <input inputMode="decimal" aria-label="参考歌曲时长" value={haimianConfig.referenceDuration} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceDuration: event.target.value.replace(/[^0-9.]/g, "") }))} placeholder="duration 秒数（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <details style={{ margin: "10px 0", border: "1px solid #eee7f1", borderRadius: 12, padding: 11 }}>
