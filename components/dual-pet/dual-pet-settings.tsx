@@ -51,7 +51,7 @@ function PersonParts({target,settings,update}:{target:"user"|"role";settings:Dua
      </div>
      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6}}><span className="card-featured-label">我的预设色</span><button type="button" onClick={saveSwatch} disabled={!/^#[0-9a-f]{6}$/i.test(hexDraft.trim())} style={{border:0,borderRadius:9,padding:"5px 8px",fontSize:10,color:"#7a5b70",background:"#f3e8f1",opacity:/^#[0-9a-f]{6}$/i.test(hexDraft.trim())?1:.45}}>保存为预设</button></div>
      <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-      {settings.customColorSwatches.map(color=><button key={color} type="button" title={color+" · 点击应用，长按删除"} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} onContextMenu={e=>{e.preventDefault();update({customColorSwatches:settings.customColorSwatches.filter(item=>item!==color)});}} style={{width:27,height:27,borderRadius:8,border:"1px solid #d9ced9",background:color}} onTouchStart={e=>{const el=e.currentTarget;el.dataset.longPress="";}} onTouchEnd={e=>{delete e.currentTarget.dataset.longPress;}}/>
+      {settings.customColorSwatches.map(color=><button key={color} type="button" title={color+" · 点击应用；电脑右键删除"} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} onContextMenu={e=>{e.preventDefault();update({customColorSwatches:settings.customColorSwatches.filter(item=>item!==color)});}} style={{width:27,height:27,borderRadius:8,border:"1px solid #d9ced9",background:color}} onTouchStart={e=>{const el=e.currentTarget;el.dataset.longPress="";}} onTouchEnd={e=>{delete e.currentTarget.dataset.longPress;}}/>
       )}
       {settings.customColorSwatches.length===0&&<span className="card-featured-desc">输入色号后保存，之后每个颜色分类都能复用。</span>}
      </div>
