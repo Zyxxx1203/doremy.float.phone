@@ -692,7 +692,6 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
           && nativeBackgroundActions.includes(chosenAction.action)
           && deviceActionConfig.enabled === true
           && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
-        const canSyncAction = canSyncNativeAction || isNativeAppLock;
         return {
           id: rule.id,
           name: rule.name,
