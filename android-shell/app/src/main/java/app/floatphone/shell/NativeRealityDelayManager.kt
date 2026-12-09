@@ -27,7 +27,8 @@ object NativeRealityDelayManager {
             val id = rule.optString("id").trim()
             if (id.isNotEmpty()
                 && rule.optBoolean("enabled", false)
-                && rule.optLong("delayMinutes", 0L) > 0L) {
+                && rule.optLong("delayMinutes", 0L) > 0L
+                && !rule.optBoolean("requiresCloudAI", false)) {
                 enabledIds.add(id)
             }
         }
