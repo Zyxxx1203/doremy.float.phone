@@ -173,9 +173,9 @@
   to{transform:translate(4px,1px) rotate(4deg)}
 }
 
-/* Fixed menu sheet: independent of the pets' screen position. */
+/* Menu is anchored to the long-pressed pet and follows its actual screen position. */
 .dual-pet-menu-sheet{
-  position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);
+  position:fixed;left:50%;top:50%;transform:translate(-50%,-100%);
   width:min(92vw,320px);max-height:min(62vh,420px);overflow:auto;z-index:1200;pointer-events:auto;
   padding:10px;border:1px solid #eadfeb;border-radius:22px;background:rgba(255,252,253,.98);
   box-shadow:0 12px 36px #3a29452e;box-sizing:border-box;
@@ -205,13 +205,13 @@
   animation:dual-pet-hammer-swing .8s cubic-bezier(.22,.7,.25,1) .38s both;
 }
 @keyframes dual-pet-hammer-swing{
-  0%{opacity:0;transform:translate(-50%,-82%) rotate(24deg) scale(.82)}
+  0%{opacity:1;transform:translate(-50%,-82%) rotate(24deg) scale(.82)}
   12%{opacity:1;transform:translate(-50%,-82%) rotate(20deg) scale(.95)}
   42%{opacity:1;transform:translate(-50%,-82%) rotate(-58deg) scale(1.04)}
   56%{opacity:1;transform:translate(-50%,-82%) rotate(-48deg) scale(1)}
   70%{opacity:1;transform:translate(-50%,-82%) rotate(-56deg) scale(1.02)}
   88%{opacity:1;transform:translate(-50%,-82%) rotate(-52deg) scale(.98)}
-  100%{opacity:0;transform:translate(-50%,-82%) rotate(-52deg) scale(.98)}
+  100%{opacity:1;transform:translate(-50%,-82%) rotate(-52deg) scale(.98)}
 }
 
 /* User-uploaded 2:1 double-pet action illustration; replaces the two sprites
