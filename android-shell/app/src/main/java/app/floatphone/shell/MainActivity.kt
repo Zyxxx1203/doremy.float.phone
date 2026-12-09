@@ -2741,11 +2741,16 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                 .putInt("thresholdMinutes", threshold)
                 .putInt("usageSignalMinutes", config.optInt("usageSignalMinutes", 60).coerceIn(0, 720))
                 .putString("usageOverrides", config.optJSONArray("usageOverrides")?.toString() ?: "[]")
+                .putBoolean("batteryEnabled", config.optBoolean("batteryEnabled", false))
+                .putBoolean("networkEnabled", config.optBoolean("networkEnabled", false))
+                .putInt("batteryLowPercent", config.optInt("batteryLowPercent", 20).coerceIn(1, 99))
+                .putInt("batteryStepPercent", config.optInt("batteryStepPercent", 5).coerceIn(1, 50))
                 .putString("ruleFilters", config.optJSONArray("ruleFilters")?.toString() ?: "[]")
                 .putString("targetPackage", config.optString("targetPackage", "").take(160))
                 .putString("targetFilter", config.optString("targetFilter", "").take(160))
                 .putLong("updatedAt", System.currentTimeMillis())
                 .apply()
+            NativeRealityStateMonitor.configure(this@MainActivity)
             true
         } catch (_: Throwable) {
             false
