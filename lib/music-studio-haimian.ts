@@ -86,6 +86,24 @@ export async function getHaimianSongUrl(cookie: string, vid: string): Promise<st
   return url;
 }
 
+export function readHaimianSourceVid(task: HaimianTaskResult): string {
+  const root: unknown = { ...task, payload: typeof task.payload === "string"
+    ? (() => { try { return JSON.parse(task.payload as string); } catch { return task.payload; } })()
+    : task.payload };
+  const visit = (value: unknown, depth = 0): string => {
+    if (!value || typeof value !== "object" || depth > 10) return "";
+    if (Array.isArray(value)) {
+      for (const item of value) { const found = visit(item, depth + 1); if (found) return found; }
+      return "";
+    }
+    const object = value as Record<string, unknown>;
+    if (typeof object.source_vid === "string" && object.source_vid.trim()) return object.source_vid.trim();
+    for (const nested of Object.values(object)) { const found = visit(nested, depth + 1); if (found) return found; }
+    return "";
+  };
+  return visit(root);
+}
+
 export function readHaimianTaskPayload(task: HaimianTaskResult): Record<string, unknown> {
   if (task.payload && typeof task.payload === "object") return task.payload as Record<string, unknown>;
   if (typeof task.payload === "string") {
