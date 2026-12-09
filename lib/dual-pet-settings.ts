@@ -41,8 +41,8 @@ export const OUTFIT_COLOR_PRESETS = [
   { id: "mint", label: "薄荷冷调", main: "#dcebe0", secondary: "#e7dff2", accent: "#7c8fb5" },
   { id: "navy", label: "雾蓝学院", main: "#dfe8f5", secondary: "#f4eadb", accent: "#7c8fb5" },
 ] as const;
-export const DEFAULT_USER_PARTS: PetParts = { hair: "09", features: "02", clothing: "08", accessory: "03" };
-export const DEFAULT_ROLE_PARTS: PetParts = { hair: "01", features: "04", clothing: "01", accessory: "00" };
+export const DEFAULT_USER_PARTS: PetParts = { hair: "15", features: "02", clothing: "08", accessory: "03" };
+export const DEFAULT_ROLE_PARTS: PetParts = { hair: "01", features: "01", clothing: "01", accessory: "01" };
 export const DEFAULT_USER_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#7a4b35", outfitMain: "#dfe8f5", outfitSecondary: "#ffffff", outfitAccent: "#d77f9e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
 export const DEFAULT_ROLE_COLORS: PetColors = { skin: "#f7d9c4", hair: "#6f4a3a", eyes: "#5f9e6e", outfitMain: "#f4eadb", outfitSecondary: "#dfe8f5", outfitAccent: "#c9798e", outfitExtra: "#ff6420", hairAccessory: "#e0a84e", prop: "#9aa0aa" };
 const KEY = "ai_phone_dual_pet_settings_v1";
@@ -186,6 +186,19 @@ export function loadDualPetSettings(): DualPetSettings {
         const userParts = result.userParts, userColors = result.userColors;
         result.userParts = result.roleParts; result.userColors = result.roleColors;
         result.roleParts = userParts; result.roleColors = userColors;
+        kvSet(KEY, JSON.stringify(result));
+      }
+    }
+    // Apply the revised factory defaults only to profiles that still match the untouched
+    // post-swap defaults; never overwrite a user's manually selected parts.
+    const PART_DEFAULTS_V2_KEY = "ai_phone_dual_pet_part_defaults_v2";
+    if (!kvGet(PART_DEFAULTS_V2_KEY)) {
+      kvSet(PART_DEFAULTS_V2_KEY, "1");
+      const previousUserDefaults: PetParts = { hair: "09", features: "02", clothing: "08", accessory: "03" };
+      const previousRoleDefaults: PetParts = { hair: "01", features: "04", clothing: "01", accessory: "00" };
+      if (sameRecord(result.userParts, previousUserDefaults) && sameRecord(result.roleParts, previousRoleDefaults)) {
+        result.userParts = { ...result.userParts, hair: "15" };
+        result.roleParts = { ...result.roleParts, features: "01", accessory: "01" };
         kvSet(KEY, JSON.stringify(result));
       }
     }
