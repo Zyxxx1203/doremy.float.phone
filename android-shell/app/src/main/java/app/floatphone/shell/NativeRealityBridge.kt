@@ -442,8 +442,10 @@ class NativeRealityBridgeReceiver : android.content.BroadcastReceiver() {
                 NativeRealityBridge.capture(context, "充电开始", "手机开始充电")
             Intent.ACTION_POWER_DISCONNECTED ->
                 NativeRealityBridge.capture(context, "充电结束", "手机停止充电")
-            Intent.ACTION_BATTERY_LOW ->
+            Intent.ACTION_BATTERY_LOW -> {
+                NativeRealityStateMonitor.observeBatteryLow(context)
                 NativeRealityBridge.capture(context, "电量偏低", "手机电量偏低")
+            }
         }
     }
 }
