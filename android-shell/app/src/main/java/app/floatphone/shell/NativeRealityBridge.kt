@@ -22,6 +22,7 @@ object NativeRealityBridge {
     private const val KEY_LOG = "execution_log"
     private const val KEY_RULES = "rules_json"
     private const val KEY_CHAT_QUEUE = "pending_chat_messages"
+    private const val KEY_PROCESSED_EVENT_IDS = "processed_event_ids"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_DEVICE_ACTIONS_ENABLED = "device_actions_enabled"
     private const val KEY_ALLOWED_DEVICE_ACTIONS = "allowed_device_actions"
@@ -49,12 +50,15 @@ object NativeRealityBridge {
         true
     } catch (_: Throwable) { false }
 
+    @Synchronized
     fun capture(context: Context, type: String, payload: String, eventId: String? = null): Boolean {
         val now = System.currentTimeMillis()
         val stableId = eventId?.takeIf { it.isNotBlank() } ?: "local_$now"
         val event = JSONObject().put("id", stableId).put("type", type)
             .put("payload", payload.take(1200)).put("createdAt", now)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val processedIds = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))
+        if ((0 until processedIds.length()).any { processedIds.optString(it) == stableId }) return false
         synchronized(this) {
             val queue = readArray(prefs.getString(KEY_EVENTS, "[]"))
             queue.put(event)
@@ -63,6 +67,7 @@ object NativeRealityBridge {
         }
         if (!prefs.getBoolean(KEY_ENABLED, false)) {
             record(context, event, null, "未执行：现实桥总开关关闭")
+            rememberProcessedEvent(prefs, stableId)
             return false
         }
         val rules = readArray(prefs.getString(KEY_RULES, "[]"))
@@ -120,6 +125,7 @@ object NativeRealityBridge {
             record(context, event, rule.optString("name", ruleId), result)
         }
         if (!matched) record(context, event, null, "未执行：没有启用且匹配的本机规则")
+        rememberProcessedEvent(prefs, stableId)
         return notifiedAny
     }
 
@@ -388,6 +394,15 @@ object NativeRealityBridge {
         if (raw.startsWith("{") || raw.startsWith("[")) return "收到一条${typeText}信号。"
         return if (Regex("[。！？.!?]$").containsMatchIn(raw) || raw.length > 12) ensure(raw)
         else "${typeText}：${raw.take(120)}。"
+    }
+
+    /** Persist a bounded idempotency window so cloud retries or repeated native callbacks cannot re-run actions. */
+    private fun rememberProcessedEvent(prefs: android.content.SharedPreferences, eventId: String) {
+        if (eventId.isBlank()) return
+        val ids = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))
+        if ((0 until ids.length()).none { ids.optString(it) == eventId }) ids.put(eventId)
+        trim(ids, 300)
+        prefs.edit().putString(KEY_PROCESSED_EVENT_IDS, ids.toString()).commit()
     }
 
     private fun record(context: Context, event: JSONObject, rule: String?, result: String) {
