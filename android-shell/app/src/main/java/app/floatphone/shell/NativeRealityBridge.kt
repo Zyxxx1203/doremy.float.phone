@@ -51,6 +51,28 @@ object NativeRealityBridge {
         true
     } catch (_: Throwable) { false }
 
+    /** Advance native cooldown only after the cloud actually confirms delivery. */
+    fun markCloudDelivered(context: Context, type: String, payload: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val now = System.currentTimeMillis()
+        val edit = prefs.edit()
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            if (!rule.optBoolean("enabled", false) || !rule.optBoolean("requiresCloudAI", false)) continue
+            if (rule.optJSONObject("schedule") != null) continue
+            val matchType = rule.optString("matchType", "").trim()
+            if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
+            val filter = rule.optString("payloadFilter", "").trim()
+            if (filter.isNotEmpty() && filter.split('|', ',').none {
+                it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
+            }) continue
+            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
+            edit.putLong("last_run_$ruleId", now)
+        }
+        edit.apply()
+    }
+
     /** Cloud is reserved for rules whose configured response actually needs model generation. */
     fun requiresCloudAI(context: Context, type: String, payload: String): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
