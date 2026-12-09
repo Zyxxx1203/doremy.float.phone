@@ -53,6 +53,17 @@ object NativeRealityStateMonitor {
         schedule(app, nextAt)
     }
 
+    /** The protected system BATTERY_LOW broadcast already emitted this transition. */
+    @Synchronized
+    fun observeBatteryLow(context: Context) {
+        val percent = runCatching { PerceptionBridge(context.applicationContext).batteryJson().optInt("percent", -1) }
+            .getOrDefault(-1)
+        if (percent in 0..100) {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putInt("last_battery_percent", percent).apply()
+        }
+    }
+
     /** Keep native baselines aligned with the existing foreground/web sampler. */
     @Synchronized
     fun observeWebSnapshot(context: Context, json: String) {
@@ -97,7 +108,7 @@ object NativeRealityStateMonitor {
             val low = source.getInt("batteryLowPercent", 20).coerceIn(1, 99)
             if (percent in 0..100 && previous in 0..100 && percent < previous && previous - percent >= step) {
                 val type = if (percent <= low) "电量偏低" else "电量变化"
-                NativeRealityBridge.capture(app, type, "${percent}%", "native_battery_${now / INTERVAL_MS}_${percent}")
+                runCatching { NativeRealityBridge.capture(app, type, "${percent}%", "native_battery_${now / INTERVAL_MS}_${percent}") }
             }
             if (percent in 0..100) prefs.edit().putInt("last_battery_percent", percent).apply()
         }
@@ -110,7 +121,7 @@ object NativeRealityStateMonitor {
                 val eventType = if (type == "wifi") "连接到 WiFi"
                     else "网络切换到" + if (type == "cellular") "移动网络" else type
                 val payload = if (type == "cellular" && network.optBoolean("metered", true)) "计费网络" else ""
-                NativeRealityBridge.capture(app, eventType, payload, "native_network_${now / INTERVAL_MS}_$type")
+                runCatching { NativeRealityBridge.capture(app, eventType, payload, "native_network_${now / INTERVAL_MS}_$type") }
             }
             if (type.isNotBlank()) prefs.edit().putString("last_network_type", type).apply()
         }
