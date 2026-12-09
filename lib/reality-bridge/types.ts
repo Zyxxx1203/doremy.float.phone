@@ -85,7 +85,9 @@ export type BridgeRule = {
    *
    * 为什么需要它：「先安静一会儿再说」是很自然的需求——角色发现你熬夜，
    * 不该立刻弹消息，而是十分钟后再提醒；外卖到了，隔五分钟再问他吃没吃。
-   * 延迟队列落 IndexedDB，App 中途关掉再打开，到点照样执行。
+   * Browser/PWA uses IndexedDB and resumes when the app opens again. Android shell moves
+   * raw/template rules that do not require AI into a persistent AlarmManager queue, so they
+   * can execute after WebView/process death. Rules requiring model generation remain cloud-dependent.
    */
   delayMinutes?: number;
   /**
