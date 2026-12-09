@@ -82,6 +82,7 @@ object NativeRealityBridge {
         type: String,
         payload: String,
         eventId: String,
+        dueAt: Long,
     ): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_ENABLED, false)) return false
@@ -100,6 +101,7 @@ object NativeRealityBridge {
             payload,
             eventId,
             rule.optLong("delayMinutes", 1L),
+            dueAt,
         ) ?: return false
         record(
             context,
