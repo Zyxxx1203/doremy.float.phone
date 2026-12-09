@@ -640,8 +640,25 @@ export async function processBridgeItem(item: BridgeItem): Promise<BridgeFeedEnt
       if (text !== item.payload) entry.processed = text.slice(0, 2000);
       const delay = Math.max(0, Number(rule.delayMinutes) || 0);
       if (delay > 0) {
-        // 延迟执行：加工结果先存起来，到点直接用它，不再加工一次
-        // （否则「AI 先处理」会在延迟前后各跑一遍模型，结果还可能不一样）。
+        // Android 壳把不需要 AI 的延迟规则交给原生 AlarmManager；
+        // AI 规则仍保留 Web/云端加工结果队列，避免在本机重新生成模型文本。
+        if (isShellEnvironment() && !ruleRequiresCloudAI(rule)) {
+          const shell = (window as Window & {
+            AndroidShell?: {
+              scheduleNativeRealityDelay?: (
+                ruleId: string, type: string, payload: string, eventId: string,
+              ) => boolean;
+            };
+          }).AndroidShell;
+          const nativeQueued = shell?.scheduleNativeRealityDelay?.(
+            rule.id, item.type, item.payload, item.id,
+          ) === true;
+          if (nativeQueued) {
+            entry.actions.push(`${delay} 分钟后由 Android 原生执行（已排队）`);
+            continue;
+          }
+        }
+        // 浏览器/PWA 或 AI 规则：加工结果先存起来，到点直接用它，不再加工一次。
         const task = enqueueDelayedTask({
           ruleId: rule.id,
           ruleName: rule.name,
