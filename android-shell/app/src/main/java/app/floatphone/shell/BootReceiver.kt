@@ -20,6 +20,8 @@ class BootReceiver : BroadcastReceiver() {
             runCatching { DualPetOverlayService.restoreIfEnabled(context) }
             // 锁机会话恢复（elapsed 基准重锚；改系统时间无法绕过剩余计算）
             runCatching { FocusLockService.restore(context) }
+            // 角色应用限制：重启后恢复尚未到期的本机应用限制，不重新生成口令或延长时限。
+            runCatching { PlayfulAppLockService.restore(context) }
             // 长时段定时锁机：重启后补排/补启动
             runCatching { FocusLockScheduler.restore(context) }
             // 勿扰自动恢复：重启后若已过截止时间，立即恢复
