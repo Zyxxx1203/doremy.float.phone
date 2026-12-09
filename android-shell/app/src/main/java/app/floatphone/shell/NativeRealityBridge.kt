@@ -194,7 +194,6 @@ object NativeRealityBridge {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_ENABLED, false)) return false
         val rules = readArray(prefs.getString(KEY_RULES, "[]"))
-        var matchedRule = false
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
             if (!rule.optBoolean("enabled", false)) continue
@@ -202,7 +201,6 @@ object NativeRealityBridge {
             if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
             val filter = rule.optString("payloadFilter", "").trim()
             if (filter.isNotEmpty() && filter.split("|", ",").none { it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true) }) continue
-            matchedRule = true
             val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
             val now = System.currentTimeMillis()
             val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
@@ -236,7 +234,7 @@ object NativeRealityBridge {
             }
             return shown || queued
         }
-        return matchedRule
+        return false
     }
     /** 离线回复随机取一条（避免连续重复：跳过上次用过的那条）。 */
     private fun pickOfflineReply(prefs: android.content.SharedPreferences, ruleId: String, candidates: List<String>): String {
