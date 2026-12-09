@@ -272,13 +272,36 @@ object NativeRealityBridge {
                 "应用限制启动失败：" + result.optString("reason", "手机未能启动原生应用限制服务")
             }
         }
-        if (name != "torch") return "未执行设备动作：该动作暂不支持原生后台自动执行"
-        val rawOn = args.opt("on")
-        val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
-        val result = DeviceActionBridge(context.applicationContext).setTorch(on)
-        return if (result.optBoolean("ok", false)) {
-            if (on) "设备动作已执行：已自动打开手电筒" else "设备动作已执行：已自动关闭手电筒"
-        } else "设备动作失败：" + result.optString("reason", "设备未能执行该动作")
+        val bridge = DeviceActionBridge(context.applicationContext)
+        val result = when (name) {
+            "torch" -> {
+                val rawOn = args.opt("on")
+                val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
+                bridge.setTorch(on)
+            }
+            "volume" -> bridge.setVolume(
+                args.optString("stream", "media"),
+                args.optString("mode", args.optString("action", "up")),
+                args.optInt("level", 0),
+            )
+            "brightness" -> bridge.setBrightness(args.optInt("level", 50))
+            "dnd" -> {
+                val rawOn = args.opt("on")
+                val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
+                bridge.setDnd(on, args.optLong("untilEpochMs", 0L))
+            }
+            else -> return "未执行设备动作：该动作暂不支持原生后台自动执行"
+        }
+        if (!result.optBoolean("ok", false)) {
+            return "设备动作失败：" + result.optString("reason", "设备未能执行该动作")
+        }
+        return when (name) {
+            "torch" -> if (result.optBoolean("on", false)) "设备动作已执行：已自动打开手电筒" else "设备动作已执行：已自动关闭手电筒"
+            "volume" -> "设备动作已执行：系统音量已调整"
+            "brightness" -> "设备动作已执行：屏幕亮度已调整"
+            "dnd" -> if (result.optBoolean("on", false)) "设备动作已执行：已开启勿扰模式" else "设备动作已执行：已恢复勿扰模式"
+            else -> "设备动作已执行"
+        }
     }
 
     fun recentLog(context: Context): String =
