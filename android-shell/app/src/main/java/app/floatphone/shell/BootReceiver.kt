@@ -16,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
                 // do not restart unrelated services on a simple clock adjustment.
                 runCatching { BackgroundEnhancementManager.rescheduleAfterClockChange(context) }
                 runCatching { NativeRealityScheduleManager.restore(context) }
+                runCatching { NativeRealityStateMonitor.restore(context) }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
                 // Restore one-shot reminders first. Background-only intervals restart from boot;
