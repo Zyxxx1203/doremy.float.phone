@@ -130,7 +130,28 @@ class NativeRealityRealtimeMonitorService : Service() {
                 }
             }
 
-            override fun onLost(network: Network) = Unit
+            override fun onLost(network: Network) {
+                val active = cm.activeNetwork
+                val activeCaps = active?.let { cm.getNetworkCapabilities(it) }
+                if (activeCaps != null) {
+                    // During Wi-Fi/mobile handover Android may report the old network lost
+                    // after the replacement is already active. CapabilitiesChanged handles it.
+                    return
+                }
+                val settings = getSharedPreferences("native_background_perception", Context.MODE_PRIVATE)
+                if (!settings.getBoolean("enabled", false) || !settings.getBoolean("networkEnabled", false)) return
+                if (lastNetworkType.isNotBlank() && lastNetworkType != "none") {
+                    NativeRealityBridge.capture(
+                        this@NativeRealityRealtimeMonitorService,
+                        "网络断开",
+                        "当前没有可用网络",
+                        "native_network_lost_${System.currentTimeMillis()}",
+                    )
+                    lastNetworkType = "none"
+                    getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putString("last_network_type", "none").apply()
+                }
+            }
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) cm.registerDefaultNetworkCallback(callback)
