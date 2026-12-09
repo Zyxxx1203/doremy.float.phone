@@ -40,7 +40,9 @@ object NativeRealityBridge {
             .putString(KEY_ALLOWED_DEVICE_ACTIONS, config.optJSONArray("allowedDeviceActions")?.toString() ?: "[]")
             .putString(KEY_RULES, config.optJSONArray("rules")?.toString() ?: "[]")
             .apply()
-        NativeRealityScheduleManager.configure(app, if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray())
+        val nativeRules = if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray()
+        NativeRealityScheduleManager.configure(app, nativeRules)
+        NativeRealityDelayManager.configure(app, nativeRules)
         val monitorIntent = Intent(app, AmbientLightMonitorService::class.java)
         runCatching {
             if (watchAmbientLight) {
@@ -99,7 +101,13 @@ object NativeRealityBridge {
     }
 
     @Synchronized
-    fun capture(context: Context, type: String, payload: String, eventId: String? = null): Boolean {
+    fun capture(
+        context: Context,
+        type: String,
+        payload: String,
+        eventId: String? = null,
+        onlyRuleId: String? = null,
+    ): Boolean {
         val now = System.currentTimeMillis()
         val stableId = eventId?.takeIf { it.isNotBlank() } ?: "local_$now"
         val event = JSONObject().put("id", stableId).put("type", type)
@@ -124,6 +132,8 @@ object NativeRealityBridge {
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
             if (!rule.optBoolean("enabled", false)) continue
+            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
+            if (onlyRuleId != null && ruleId != onlyRuleId) continue
             val scheduleRule = rule.optJSONObject("schedule")
             if (scheduleRule != null) {
                 if (type != "__native_schedule__" || payload != rule.optString("id")) continue
@@ -135,14 +145,30 @@ object NativeRealityBridge {
             if (filter.isNotEmpty() && filter.split('|', ',').none {
                 it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
             }) continue
-            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
             val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
             val lastRun = prefs.getLong("last_run_$ruleId", 0L)
-            if (cooldown > 0 && now - lastRun < cooldown * 60_000L) {
+            if (onlyRuleId == null && cooldown > 0 && now - lastRun < cooldown * 60_000L) {
                 record(context, event, rule.optString("name", ruleId), "未执行：仍在冷却期")
                 continue
             }
             matched = true
+            val delayMinutes = rule.optLong("delayMinutes", 0L).coerceIn(0L, 10080L)
+            if (onlyRuleId == null && delayMinutes > 0L) {
+                if (rule.optBoolean("requiresCloudAI", false)) {
+                    // AI 规则的加工文本必须先由云端模型生成；本机不提前执行延迟动作。
+                    record(context, event, rule.optString("name", ruleId), "延迟规则需要 AI，交由云端链路处理")
+                    continue
+                }
+                val taskId = NativeRealityDelayManager.enqueue(
+                    context, ruleId, type, payload, stableId, delayMinutes,
+                )
+                if (taskId != null) {
+                    prefs.edit().putLong("last_run_$ruleId", now).apply()
+                    record(context, event, rule.optString("name", ruleId), "已排入原生延迟队列：${delayMinutes} 分钟后执行")
+                    continue
+                }
+                record(context, event, rule.optString("name", ruleId), "原生延迟队列写入失败，改为立即执行")
+            }
             // 优先从预先写好的角色回复库抽取，确保断网时不临时请求模型。
             // 占位符语义：{signal}=完整可读状态，{payload}=原始数据，{type}=事件类型。
             // 未配置回复库时再尝试模板/通用兜底。
