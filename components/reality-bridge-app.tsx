@@ -447,7 +447,7 @@ const RULE_SCENE_TEMPLATES: RuleSceneTemplate[] = [
       payloadFilter: "",
       actions: {
         tool: {
-          name: "startAppLock",
+          name: "锁应用",
           args: { app: "{payload}", threshold: 60 },
           characterId,
         },
@@ -682,7 +682,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
       .map(rule => {
         const chosenAction = rule.actions.deviceAction;
         const chosenTool = rule.actions.tool;
-        const isNativeAppLock = chosenTool?.name === "startAppLock";
+        const isNativeAppLock = chosenTool?.name === "startAppLock" || chosenTool?.name === "锁应用";
         // WebView 关闭后只同步可由手机原生可靠执行的动作：手电筒与角色应用限制。
         const canSyncTorch = !!chosenAction && chosenAction.action === "torch"
           && deviceActionConfig.enabled === true
