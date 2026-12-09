@@ -103,6 +103,7 @@ object NativeRealityBridge {
             rule.optLong("delayMinutes", 1L),
             dueAt,
         ) ?: return false
+        prefs.edit().putLong("last_run_$ruleId", System.currentTimeMillis()).apply()
         record(
             context,
             JSONObject().put("id", eventId).put("type", type).put("payload", payload),
