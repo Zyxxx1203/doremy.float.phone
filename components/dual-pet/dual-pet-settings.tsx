@@ -24,6 +24,16 @@ const COLOR_RECOMMENDATIONS: Record<keyof PetColors, string[]> = {
  hairAccessory:["#E7C6D8","#D5A24C","#C9798E","#8DA88B","#8EA8C7","#B7A0C9"],
  prop:["#9AA0AA","#8B7566","#D5A24C","#7C8FB5","#8DA88B","#B77D91"]
 };
+const OUTFIT_RECOMMENDATIONS = [
+ {name:"奶油学院",colors:{outfitMain:"#F1E5D2",outfitSecondary:"#FFF9EF",outfitAccent:"#8C6570",outfitExtra:"#C9A66B"}},
+ {name:"雾蓝海盐",colors:{outfitMain:"#AFC5D8",outfitSecondary:"#EAF0F3",outfitAccent:"#526D86",outfitExtra:"#D6B78C"}},
+ {name:"樱桃奶霜",colors:{outfitMain:"#D99AA8",outfitSecondary:"#F8E9E7",outfitAccent:"#873F55",outfitExtra:"#E7C47B"}},
+ {name:"森林茶会",colors:{outfitMain:"#829985",outfitSecondary:"#E8E9D9",outfitAccent:"#465D50",outfitExtra:"#C6A16B"}},
+ {name:"暮紫月光",colors:{outfitMain:"#A99ABF",outfitSecondary:"#EEEAF4",outfitAccent:"#625477",outfitExtra:"#D8B7C5"}},
+ {name:"焦糖可可",colors:{outfitMain:"#B9825F",outfitSecondary:"#F0DDC5",outfitAccent:"#65483B",outfitExtra:"#D5B16E"}},
+ {name:"黑白红",colors:{outfitMain:"#34343B",outfitSecondary:"#F4F1EC",outfitAccent:"#B84F59",outfitExtra:"#B9A6A0"}},
+ {name:"薄荷汽水",colors:{outfitMain:"#9BCFC1",outfitSecondary:"#F2F5E9",outfitAccent:"#4E8D83",outfitExtra:"#F0C77C"}}
+] as const;
 function PersonParts({target,settings,update}:{target:"user"|"role";settings:DualPetSettings;update:(p:Partial<DualPetSettings>)=>void}){
  const parts=target==="user"?settings.userParts:settings.roleParts,colors=target==="user"?settings.userColors:settings.roleColors;
  const [activeColor,setActiveColor]=useState<keyof PetColors|null>(null);
@@ -44,6 +54,15 @@ function PersonParts({target,settings,update}:{target:"user"|"role";settings:Dua
      <div style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:6}}>
       {COLOR_RECOMMENDATIONS[k].map(color=><button key={color} type="button" aria-label={color} title={color} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} style={{height:28,borderRadius:8,border:colors[k].toLowerCase()===color.toLowerCase()?"2px solid #6d5576":"1px solid #d9ced9",background:color}}/>)}
      </div>
+     {(k==="outfitMain"||k==="outfitSecondary"||k==="outfitAccent"||k==="outfitExtra")&&<div style={{display:"grid",gap:7}}>
+      <div className="card-featured-label">服装推荐配色 · 一键搭配</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7}}>
+       {OUTFIT_RECOMMENDATIONS.map(preset=><button key={preset.name} type="button" onClick={()=>{const next={...colors,...preset.colors};update(target==="user"?{userColors:next}:{roleColors:next});setActiveColor(null);}} style={{display:"grid",gap:6,padding:8,textAlign:"left",border:"1px solid #e4d8e5",borderRadius:11,background:"#fff",cursor:"pointer"}}>
+        <span style={{fontSize:11,color:"#625265",fontWeight:600}}>{preset.name}</span>
+        <span style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:3}}>{Object.values(preset.colors).map((color,i)=><i key={i} style={{height:17,borderRadius:5,background:color,border:"1px solid #0000000c"}}/>)}</span>
+       </button>)}
+      </div>
+     </div>}
      <div className="card-featured-label">自定义色号</div>
      <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:6}}>
       <input className="input" aria-label="自定义十六进制色号" value={hexDraft} onChange={e=>setHexDraft(e.target.value)} placeholder="#AABBCC" maxLength={7}/>
