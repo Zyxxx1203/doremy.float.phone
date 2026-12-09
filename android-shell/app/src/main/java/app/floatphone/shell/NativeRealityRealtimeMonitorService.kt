@@ -30,7 +30,6 @@ class NativeRealityRealtimeMonitorService : Service() {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var connectivityManager: ConnectivityManager? = null
     private var lastBattery = -1
-    private var lastCharging: Boolean? = null
     private var lastNetworkType = ""
 
     override fun onCreate() {
@@ -102,17 +101,11 @@ class NativeRealityRealtimeMonitorService : Service() {
                 NativeRealityBridge.capture(this, type, "${percent}%",
                     "native_battery_${System.currentTimeMillis()}_${percent}")
             }
-            val oldCharging = lastCharging
-            if (oldCharging != null && oldCharging != charging) {
-                NativeRealityBridge.capture(this, if (charging) "充电开始" else "充电结束", "${percent}%",
-                    "native_charging_${System.currentTimeMillis()}")
-            }
         }
         if (percent in 0..100) {
             lastBattery = percent
             monitorPrefs.edit().putInt("last_battery_percent", percent).apply()
         }
-        lastCharging = charging
     }
 
     private fun registerNetworkMonitor() {
