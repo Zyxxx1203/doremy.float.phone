@@ -69,6 +69,35 @@ export function submitHaimianCover(input: {
   );
 }
 
+export function submitHaimianOriginal(input: {
+  cookie: string;
+  voiceId: string;
+  title: string;
+  lyrics: string;
+  prompt: string;
+}) {
+  const voiceId = Number(input.voiceId.trim());
+  if (!Number.isSafeInteger(voiceId) || voiceId <= 0) throw new Error("海绵音色 ID 必须是有效数字。");
+  if (!input.lyrics.trim()) throw new Error("请先准备原创歌词。");
+  if (!input.prompt.trim()) throw new Error("请先准备原创歌曲描述。");
+  return callProxy<{ data?: { task_id?: string; song_id?: string; tasks?: Array<{ task_id?: string; song_id?: string }>; deducted_credit?: number; total_balance?: number } }>(
+    input.cookie,
+    "submit-original",
+    {
+      payload: {
+        prompt: input.prompt,
+        lyrics: input.lyrics,
+        is_original_prompt: false,
+        voice_id: voiceId,
+        task_type: 1,
+        biz_type: 7,
+        batch_size: 1,
+        title: input.title || "角色原创歌曲",
+      },
+    },
+  );
+}
+
 export function getHaimianTask(cookie: string, taskId: string) {
   if (!taskId.trim()) throw new Error("缺少翻唱任务 ID。");
   return callProxy<{ data?: HaimianTaskResult }>(cookie, "task", { taskId: taskId.trim() });
