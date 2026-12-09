@@ -367,9 +367,14 @@ object NativeRealityBridge {
             val app = context.packageManager.getInstalledApplications(0)
                 .mapNotNull { info ->
                     val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrDefault("")
-                    if (label.isBlank() || !payload.contains(label, ignoreCase = true)) null
-                    else if (filter.isNotBlank() && !label.contains(filter, ignoreCase = true)) null
-                    else Triple(info.packageName, label, info)
+                    val packageName = info.packageName
+                    val payloadMatches = payload.contains(label, ignoreCase = true) ||
+                        payload.contains(packageName, ignoreCase = true)
+                    val filterMatches = filter.isBlank() ||
+                        label.contains(filter, ignoreCase = true) ||
+                        packageName.contains(filter, ignoreCase = true)
+                    if (label.isBlank() || !payloadMatches || !filterMatches) null
+                    else Triple(packageName, label, info)
                 }
                 .maxByOrNull { it.second.length }
                 ?: return "应用限制未执行：没有从使用时长事件中识别到目标应用，请把规则关键词填写为准确的应用名"
