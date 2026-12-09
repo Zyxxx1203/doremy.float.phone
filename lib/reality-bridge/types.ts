@@ -96,7 +96,7 @@ export type BridgeRule = {
    * 快捷指令的定时自动化，而安卓没有那条线。定时触发把这件事收回本机。
    *
    * 配了 schedule 的规则不参与信号名匹配（matchType 被忽略）。
-   * 触发只在小手机开着或后台保活时发生——完全关闭时没有任何东西在跑。
+   * Android 壳使用 AlarmManager 与原生广播接收器执行，WebView 关闭或进程被系统回收后仍可触发；浏览器/PWA 则仍由网页运行时处理。系统强行停止应用、厂商后台管控或 Doze 可能阻止/延迟触发。
    */
   schedule?: {
     kind: "daily" | "weekly" | "interval";
