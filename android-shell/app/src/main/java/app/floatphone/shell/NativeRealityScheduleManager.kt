@@ -41,6 +41,7 @@ object NativeRealityScheduleManager {
             val schedule = rule.optJSONObject("schedule") ?: continue
             val id = rule.optString("id").trim()
             if (id.isEmpty()) continue
+            if (rule.optBoolean("requiresCloudAI", false)) continue
             activeIds.add(id)
             val enabled = rule.optBoolean("enabled", false)
             val previous = oldById[id]
