@@ -1,5 +1,5 @@
 import type { StudioInstrument, StudioNoteEvent, StudioTrack } from "@/lib/music-studio-engine";
-import { loadStudioSample } from "@/lib/music-studio-samples";
+
 
 type DrumPattern = boolean[][];
 type RenderOptions = {
@@ -19,6 +19,7 @@ async function addTone(
   velocity: number,
   startAt: number,
   duration: number,
+  tone?: string,
 ) {
   const gain = context.createGain();
   gain.gain.setValueAtTime(0.0001, startAt);
@@ -56,37 +57,22 @@ async function addTone(
     return;
   }
 
-  const sampled = await loadStudioSample(context, instrument, pitch);
-  if (sampled) {
-    const source = context.createBufferSource();
-    source.buffer = sampled.buffer;
-    source.playbackRate.setValueAtTime(Math.pow(2, (pitch - sampled.rootMidi) / 12), startAt);
-    source.connect(gain);
-    source.start(startAt);
-    if (instrument === "violin") {
-      const noteLength = Math.max(duration, 0.35);
-      gain.gain.setTargetAtTime(0.0001, startAt + noteLength, 0.12);
-      source.stop(startAt + noteLength + 0.55);
-    }
-    return;
-  }
-
   const hz = 440 * Math.pow(2, (pitch - 69) / 12);
   const filter = context.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.value = instrument === "violin" ? 3600 : instrument === "synth" ? 5200 : instrument === "guitar" ? 3000 : 2400;
+  filter.frequency.value = instrument === "violin" ? 3200 : instrument === "synth" ? (tone === "dream-pad" ? 2600 : 5200) : instrument === "guitar" ? 4200 : tone === "warm-keys" ? 2100 : 3400;
   const envelope = context.createGain();
   envelope.gain.setValueAtTime(0.0001, startAt);
-  envelope.gain.linearRampToValueAtTime(1, startAt + (instrument === "violin" ? 0.09 : 0.008));
-  const release = instrument === "violin" ? Math.max(duration, 0.4) : duration;
-  envelope.gain.setTargetAtTime(0.0001, startAt + release, instrument === "violin" ? 0.12 : instrument === "guitar" ? 0.08 : 0.12);
+  envelope.gain.linearRampToValueAtTime(1, startAt + (instrument === "violin" || tone === "dream-pad" || tone === "soft-strings" ? 0.16 : 0.008));
+  const release = instrument === "violin" || tone === "dream-pad" || tone === "soft-strings" ? Math.max(duration, 0.5) : duration;
+  envelope.gain.setTargetAtTime(0.0001, startAt + release, instrument === "violin" ? 0.12 : instrument === "guitar" || tone === "soft-pluck" ? 0.055 : 0.12);
   filter.connect(envelope).connect(gain);
 
-  const frequencies = [hz, hz * (instrument === "piano" ? 2.001 : 1.005), hz * (instrument === "piano" ? 3.98 : 3.01)];
+  const frequencies = [hz, hz * (instrument === "piano" ? 2.01 : 1.005), hz * (instrument === "piano" ? 3.98 : 3.01)];
   frequencies.forEach((frequency, index) => {
     const oscillator = context.createOscillator();
     oscillator.type = index === 0
-      ? instrument === "guitar" ? "triangle" : instrument === "violin" ? "sawtooth" : instrument === "synth" ? "square" : "sine"
+      ? instrument === "guitar" || tone === "soft-pluck" ? "triangle" : instrument === "violin" ? "sawtooth" : instrument === "synth" ? (tone === "synth-lead" ? "square" : "sine") : tone === "retro-keys" ? "square" : "sine"
       : index === 1 ? "triangle" : instrument === "violin" ? "sawtooth" : "sine";
     oscillator.frequency.value = frequency;
     const partial = context.createGain();
@@ -163,7 +149,7 @@ export async function renderStudioWav({ tracks, drumPattern, bpm, masterVolume }
   for (const item of events) {
     await addTone(context, master, item.event.instrument, item.event.pitch,
       item.event.velocity * item.gain, item.event.startBeat * beatSeconds,
-      item.event.durationBeats * beatSeconds);
+      item.event.durationBeats * beatSeconds, item.event.tone);
   }
   const rendered = await context.startRendering();
   return encodeWav(rendered);
