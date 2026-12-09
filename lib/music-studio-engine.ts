@@ -63,6 +63,8 @@ export class MusicStudioEngine {
   async preloadInstrument(instrument: StudioInstrument): Promise<boolean> {
     const roots = getStudioSampleRoots(instrument);
     if (!roots.length) return false;
+    const cached = this.sampleBuffers.get(instrument);
+    if (cached && cached.size === roots.length) return true;
     const ctx = this.audio;
     const loaded = await Promise.all(roots.map((root) => loadStudioSample(ctx, instrument, root.midi)));
     const buffers = new Map<number, AudioBuffer>();
