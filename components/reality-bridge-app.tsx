@@ -700,7 +700,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             mode: rule.process?.mode || "raw",
             template: rule.process?.mode === "template" ? rule.process?.template || "" : "",
           },
-          offlineReplies: (rule.offlineReplies === undefined ? defaultOfflineReplies(rule.matchType) : rule.offlineReplies).filter(line => line.trim()).slice(0, 80),
+          offlineReplies: (rule.offlineReplies === undefined ? (rule.schedule ? [] : defaultOfflineReplies(rule.matchType)) : rule.offlineReplies).filter(line => line.trim()).slice(0, 80),
           notificationEnabled: !!rule.actions.chat || !!rule.actions.notify,
           characterId: rule.actions.chat?.characterId || "",
           sessionId: (() => {
