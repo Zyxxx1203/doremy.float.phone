@@ -1,4 +1,5 @@
 import type { StudioInstrument, StudioNoteEvent, StudioTrack } from "@/lib/music-studio-engine";
+import { loadStudioSample } from "@/lib/music-studio-samples";
 
 type DrumPattern = boolean[][];
 type RenderOptions = {
@@ -10,7 +11,7 @@ type RenderOptions = {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-function addTone(
+async function addTone(
   context: OfflineAudioContext,
   destination: AudioNode,
   instrument: StudioInstrument,
@@ -52,6 +53,21 @@ function addTone(
       body.stop(startAt + 0.16);
     }
     gain.gain.setTargetAtTime(0.0001, startAt + 0.25, 0.04);
+    return;
+  }
+
+  const sampled = await loadStudioSample(context, instrument, pitch);
+  if (sampled) {
+    const source = context.createBufferSource();
+    source.buffer = sampled.buffer;
+    source.playbackRate.setValueAtTime(Math.pow(2, (pitch - sampled.rootMidi) / 12), startAt);
+    source.connect(gain);
+    source.start(startAt);
+    if (instrument === "violin") {
+      const noteLength = Math.max(duration, 0.35);
+      gain.gain.setTargetAtTime(0.0001, startAt + noteLength, 0.12);
+      source.stop(startAt + noteLength + 0.55);
+    }
     return;
   }
 
@@ -145,7 +161,7 @@ export async function renderStudioWav({ tracks, drumPattern, bpm, masterVolume }
   master.gain.value = clamp(masterVolume / 100, 0, 1);
   master.connect(context.destination);
   for (const item of events) {
-    addTone(context, master, item.event.instrument, item.event.pitch,
+    await addTone(context, master, item.event.instrument, item.event.pitch,
       item.event.velocity * item.gain, item.event.startBeat * beatSeconds,
       item.event.durationBeats * beatSeconds);
   }
