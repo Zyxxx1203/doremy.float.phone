@@ -727,6 +727,7 @@ export default function MusicStudio() {
           <div className="ms-sub" style={{ marginTop: 7 }}>按教程经验，1–4 个半音容易造成对齐错位；降调没有通用答案，建议同一首歌分几版试听对照。</div>
         </details>
         <label className="ms-label" htmlFor="ms-haimian-style">角色演唱风格</label>
+        <div className="ms-sub" style={{ marginBottom: 6 }}>唱法请用英文音乐术语，例如 breathy、close-miked、legato、dry vocal。角色性格会自动转换为中性的演唱气质，不会把整段角色设定直接塞进接口。</div>
         <textarea id="ms-haimian-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-toolbar" style={{ marginBottom: 10 }}>
           <button className="ms-btn" onClick={saveHaimianConfig}>保存海绵配置</button>
