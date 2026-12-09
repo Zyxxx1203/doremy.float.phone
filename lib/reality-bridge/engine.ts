@@ -405,9 +405,14 @@ async function runActions(rule: BridgeRule, item: BridgeItem, text: string): Pro
       toolArgs[key] = typeof value === "string" ? fillTemplate(value, item) : value;
     }
     const toolName = actions.tool.name;
+    // 现实桥的原生应用锁规则使用稳定的桥接别名 startAppLock，
+    // 但通用工具执行器注册的真实内置子工具名是「锁应用」。
+    // 试跑与前台真实事件都必须经过同一个工具执行器，才能实际调用 Android 锁应用服务，
+    // 而不是把桥接别名直接丢给工具箱后得到「动作未找到」。
+    const executableToolName = toolName === "startAppLock" ? "锁应用" : toolName;
     try {
       const { executeToolCalls } = await import("../tool-executor");
-      const results = await executeToolCalls([{ name: toolName, args: toolArgs }], {
+      const results = await executeToolCalls([{ name: executableToolName, args: toolArgs }], {
         appId: "chat",
         sourceEngine: "chat",
         characterId: actions.tool.characterId || actions.chat?.characterId,
