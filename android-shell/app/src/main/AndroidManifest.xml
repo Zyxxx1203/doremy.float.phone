@@ -243,6 +243,16 @@
             android:name=".PushWatchdogReceiver"
             android:exported="false" />
 
+        <!-- Visible, user-enabled event-driven battery/network monitoring. -->
+        <service
+            android:name=".NativeRealityRealtimeMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled real-time battery and network state automation for device rules" />
+        </service>
+
         <!-- Visible, user-enabled ambient-light automation; notification includes a stop action. -->
         <service
             android:name=".AmbientLightMonitorService"
@@ -261,7 +271,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
                 <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
-                <action android:name="android.intent.action.BATTERY_LOW" />
             </intent-filter>
         </receiver>
 
