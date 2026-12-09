@@ -40,6 +40,7 @@ object NativeRealityBridge {
             .putString(KEY_ALLOWED_DEVICE_ACTIONS, config.optJSONArray("allowedDeviceActions")?.toString() ?: "[]")
             .putString(KEY_RULES, config.optJSONArray("rules")?.toString() ?: "[]")
             .apply()
+        NativeRealityScheduleManager.configure(app, config.optJSONArray("rules") ?: JSONArray())
         val monitorIntent = Intent(app, AmbientLightMonitorService::class.java)
         runCatching {
             if (watchAmbientLight) {
@@ -76,9 +77,14 @@ object NativeRealityBridge {
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
             if (!rule.optBoolean("enabled", false)) continue
-            val matchType = rule.optString("matchType", "").trim()
-            if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
-            val filter = rule.optString("payloadFilter", "").trim()
+            val scheduleRule = rule.optJSONObject("schedule")
+            if (scheduleRule != null) {
+                if (type != "__native_schedule__" || payload != rule.optString("id")) continue
+            } else {
+                val matchType = rule.optString("matchType", "").trim()
+                if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
+            }
+            val filter = if (scheduleRule != null) "" else rule.optString("payloadFilter", "").trim()
             if (filter.isNotEmpty() && filter.split('|', ',').none {
                 it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
             }) continue
