@@ -4,7 +4,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, OUTFIT_COLOR_PRESETS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, OUTFIT_COLOR_PRESETS, PET_COLOR_PRESETS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
 import { loadCustomActionCgs, saveCustomActionCgs, subscribeCustomActionCgs, fileToActionCg, type CustomActionCgs, type CustomActionKey } from "@/lib/dual-pet-custom";
 import { CHARACTERS_UPDATED_EVENT, loadCharacters } from "@/lib/character-storage";
 import { MOOD_IDLE_DECAY, resolvePetCharacterId, settlePetMood } from "@/lib/dual-pet-mood";
@@ -15,14 +15,26 @@ const LABELS:Record<PartKey,string>={hair:"发型",features:"五官",clothing:"�
 const COLOR_LABELS: Record<keyof PetColors,string> = { skin:"皮肤", hair:"头发", eyes:"眼睛", outfitMain:"衣服主色", outfitSecondary:"衣服副色", outfitAccent:"衣服点缀", outfitExtra:"衣服第四色", hairAccessory:"发饰", prop:"道具颜色" };
 function PersonParts({target,settings,update}:{target:"user"|"role";settings:DualPetSettings;update:(p:Partial<DualPetSettings>)=>void}){
  const parts=target==="user"?settings.userParts:settings.roleParts,colors=target==="user"?settings.userColors:settings.roleColors;
+ const [hexDraft,setHexDraft]=useState(colors.outfitMain);
+ const [hexTarget,setHexTarget]=useState<keyof PetColors>("outfitMain");
  const patch=(k:PartKey,v:string)=>update(target==="user"?{userParts:{...settings.userParts,[k]:v}}:{roleParts:{...settings.roleParts,[k]:v}});
- const patchColor=(k:keyof PetColors,v:string)=>update(target==="user"?{userColors:{...settings.userColors,[k]:v}}:{roleColors:{...settings.roleColors,[k]:v}});
+ const patchColor=(k:keyof PetColors,v:string)=>{setHexTarget(k);setHexDraft(v);update(target==="user"?{userColors:{...settings.userColors,[k]:v}}:{roleColors:{...settings.roleColors,[k]:v}});};
+ const applyPalette=(palette:typeof PET_COLOR_PRESETS[number])=>update(target==="user"?{userColors:{...settings.userColors,...palette.colors}}:{roleColors:{...settings.roleColors,...palette.colors}});
+ const saveSwatch=()=>{const value=hexDraft.trim();if(/^#[0-9a-f]{6}$/i.test(value))update({customColorSwatches:[...new Set([...settings.customColorSwatches,value.toLowerCase()])].slice(-48)});};
  const patchOutfitPreset=(preset:typeof OUTFIT_COLOR_PRESETS[number])=>update(target==="user"?{userColors:{...settings.userColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.userColors.outfitExtra}}:{roleColors:{...settings.roleColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.roleColors.outfitExtra}});
  return <div style={{display:"grid",gap:10,padding:12,border:"1px solid var(--c-border,#e5dce6)",borderRadius:16}}>
   <div className="card-featured-label">{target==="user"?"我的小人":"角色小人"}</div>
   {(Object.keys(LABELS) as PartKey[]).map(k=><label key={k} style={{display:"grid",gap:4}}><span className="card-featured-label">{LABELS[k]}</span><select className="input" value={parts[k]} onChange={e=>patch(k,e.target.value)}>{k==="accessory"&&<option value="00">无</option>}{Array.from({length:PET_PART_LIMITS[k]},(_,i)=>String(i+1).padStart(2,"0")).map(id=><option key={id} value={id}>{LABELS[k]} {id}</option>)}</select></label>)}
   <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
    {(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><label key={k} style={{display:"grid",gap:3}}><span className="card-featured-label">{COLOR_LABELS[k]}</span><input aria-label={COLOR_LABELS[k]} type="color" value={colors[k]} onChange={e=>patchColor(k,e.target.value)} style={{width:"100%",height:34,border:0,background:"transparent"}}/></label>)}
+  </div>
+  <div style={{display:"grid",gap:7}}>
+   <span className="card-featured-label">整套氛围色卡</span>
+   <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6}}>
+    {PET_COLOR_PRESETS.map(p=><button key={p.id} type="button" onClick={()=>applyPalette(p)} style={{border:"1px solid #eadde8",borderRadius:11,padding:"7px 5px",background:"#fffafd",fontSize:10,color:"#66576b"}}><span style={{display:"flex",justifyContent:"center",gap:2,marginBottom:4}}>{[p.colors.outfitMain,p.colors.outfitSecondary,p.colors.outfitAccent,p.colors.hair].map(color=><i key={color} style={{width:13,height:13,borderRadius:"50%",background:color,border:"1px solid #00000012"}}/>)}</span>{p.label}</button>)}
+   </div>
+   <div style={{display:"grid",gridTemplateColumns:"1fr auto auto",gap:6,alignItems:"center"}}><select className="input" value={hexTarget} onChange={e=>{const k=e.target.value as keyof PetColors;setHexTarget(k);setHexDraft(colors[k]);}}>{(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><option key={k} value={k}>{COLOR_LABELS[k]}</option>)}</select><input aria-label="十六进制颜色" className="input" value={hexDraft} onChange={e=>setHexDraft(e.target.value)} placeholder="#AABBCC" style={{width:104}}/><button type="button" onClick={saveSwatch} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4"}}>存色卡</button></div>
+   <div style={{display:"flex",flexWrap:"wrap",gap:6}}>{settings.customColorSwatches.map(color=><button key={color} title={color+" · 点按应用，右键删除"} type="button" onClick={()=>patchColor(hexTarget,color)} onContextMenu={e=>{e.preventDefault();update({customColorSwatches:settings.customColorSwatches.filter(item=>item!==color)});}} style={{width:30,height:30,borderRadius:9,border:"1px solid #d9ced9",background:color}}/>)}{settings.customColorSwatches.length===0&&<span className="card-featured-desc">输入色号后点「存色卡」，保存到自己的常用色卡。</span>}</div>
   </div>
   <div style={{display:"grid",gap:4}}>
    <span className="card-featured-label">服装推荐配色</span>
