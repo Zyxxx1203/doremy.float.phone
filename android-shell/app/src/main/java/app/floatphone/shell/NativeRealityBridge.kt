@@ -364,6 +364,7 @@ object NativeRealityBridge {
                 val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
                 bridge.setDnd(on, args.optLong("untilEpochMs", 0L))
             }
+            "media" -> bridge.mediaControl(args.optString("mode", args.optString("action", "play")))
             else -> return "未执行设备动作：该动作暂不支持原生后台自动执行"
         }
         if (!result.optBoolean("ok", false)) {
@@ -374,6 +375,8 @@ object NativeRealityBridge {
             "volume" -> "设备动作已执行：系统音量已调整"
             "brightness" -> "设备动作已执行：屏幕亮度已调整"
             "dnd" -> if (result.optBoolean("on", false)) "设备动作已执行：已开启勿扰模式" else "设备动作已执行：已恢复勿扰模式"
+            "media" -> if (result.optBoolean("confirmed", false)) "设备动作已执行：播放器已确认媒体操作"
+                else "媒体操作指令已发送，但播放器未确认是否生效"
             else -> "设备动作已执行"
         }
     }
