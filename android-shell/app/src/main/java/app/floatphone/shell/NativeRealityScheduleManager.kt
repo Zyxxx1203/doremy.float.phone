@@ -82,7 +82,7 @@ object NativeRealityScheduleManager {
         var changed = false
         for (i in 0 until rules.length()) {
             val item = rules.optJSONObject(i) ?: continue
-            if (!item.optBoolean("enabled", false)) continue
+            if (!item.optBoolean("enabled", false) || item.optBoolean("requiresCloudAI", false)) continue
             val id = item.optString("id").trim()
             val schedule = item.optJSONObject("schedule") ?: continue
             if (id.isEmpty()) continue
@@ -112,7 +112,7 @@ object NativeRealityScheduleManager {
         val now = System.currentTimeMillis()
         for (i in 0 until rules.length()) {
             val item = rules.optJSONObject(i) ?: continue
-            if (!item.optBoolean("enabled", false)) continue
+            if (!item.optBoolean("enabled", false) || item.optBoolean("requiresCloudAI", false)) continue
             val id = item.optString("id").trim()
             val schedule = item.optJSONObject("schedule") ?: continue
             if (id.isEmpty()) continue
@@ -135,6 +135,10 @@ object NativeRealityScheduleManager {
             .mapNotNull { rules.optJSONObject(it) }
             .firstOrNull { it.optString("id") == ruleId && it.optBoolean("enabled", false) }
             ?: return
+        if (item.optBoolean("requiresCloudAI", false)) {
+            cancel(app, ruleId)
+            return
+        }
         val schedule = item.optJSONObject("schedule") ?: return
         val now = System.currentTimeMillis()
         val previousDue = item.optLong("nextAt", now)
