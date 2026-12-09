@@ -17,12 +17,15 @@ class BootReceiver : BroadcastReceiver() {
                 runCatching { BackgroundEnhancementManager.rescheduleAfterClockChange(context) }
                 runCatching { NativeRealityScheduleManager.rescheduleAfterClockChange(context) }
                 runCatching { NativeRealityStateMonitor.restore(context) }
+                runCatching { NativeRealityDelayManager.restore(context) }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
                 // Restore one-shot reminders first. Background-only intervals restart from boot;
                 // powered-off time is not counted as active background time.
                 runCatching { BackgroundEnhancementManager.restore(context) }
                 runCatching { NativeRealityScheduleManager.restore(context) }
+                runCatching { NativeRealityStateMonitor.restore(context) }
+                runCatching { NativeRealityDelayManager.restore(context) }
                 runCatching { FocusPassCheckInScheduler.restore(context) }
                 runCatching { NativeRealityBridge.capture(context, "设备启动", "手机已重新启动") }
                 runCatching { PushService.start(context) }
