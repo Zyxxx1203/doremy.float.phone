@@ -286,6 +286,11 @@
             android:enabled="true"
             android:exported="false" />
 
+        <receiver
+            android:name=".NativeRealityDelayReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- One-shot inexact alarms only store a due marker and show a user-visible reminder. -->
         <receiver
             android:name=".BackgroundTaskAlarmReceiver"
