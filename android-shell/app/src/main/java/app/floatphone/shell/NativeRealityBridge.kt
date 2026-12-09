@@ -66,7 +66,7 @@ object NativeRealityBridge {
             trim(queue, MAX_ITEMS)
             prefs.edit().putString(KEY_EVENTS, queue.toString()).commit()
         }
-        if (!prefs.getBoolean(KEY_ENABLED, false)) {
+        if (!prefs.getBoolean(KEY_ENABLED, false) && type != "__native_schedule__") {
             record(context, event, null, "未执行：现实桥总开关关闭")
             rememberProcessedEvent(prefs, stableId)
             return false
