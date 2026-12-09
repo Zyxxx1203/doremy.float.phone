@@ -398,7 +398,7 @@ export default function MusicStudio() {
           throw new Error("海绵音乐返回的 source_vid 与你选择的参考歌曲不一致。为避免把错误版本当成角色翻唱，已停止获取成品；请检查 item_id / vid 后重试。");
         }
         if (expectedSourceVid && !actualSourceVid) {
-          setHaimianStatus("任务已完成，但响应中没有 source_vid，暂时无法自动核验参考歌曲。请到海绵音乐任务记录核对 source_vid 是否等于你填写的 vid。");
+          throw new Error("任务已完成，但海绵音乐响应没有 source_vid，无法确认是否使用了你选的参考歌曲。请到海绵音乐任务记录核对 source_vid；确认无误后再继续。");
         }
         return vid;
       }
@@ -426,6 +426,10 @@ export default function MusicStudio() {
       return;
     }
     const pitchShift = Number(haimianPitchShift);
+    if (/[㐀-鿿]/.test(singingStylePrompt)) {
+      setHaimianStatus("按海绵音乐教程，唱法描述请使用英文音乐术语（例如 breathy、legato、dry vocal），避免中文描述触发内容审核。");
+      return;
+    }
     if (pitchShift > 0 && pitchShift < 5) {
       setHaimianStatus("教程实测 1–4 个半音容易造成段落错位。请设为不降调，或从 5 个半音以上开始对照。");
       return;
