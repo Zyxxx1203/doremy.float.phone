@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { MusicStudioEngine, STUDIO_INSTRUMENTS, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
+import { MusicStudioEngine, STUDIO_INSTRUMENTS, STUDIO_TONES, type StudioInstrument, type StudioNoteEvent } from "@/lib/music-studio-engine";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
@@ -40,6 +40,8 @@ function buildCharacterVocalMood(character: { personality?: string; persona?: st
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
   const [instrument, setInstrument] = useState<StudioInstrument>("piano");
+  const [toneByInstrument, setToneByInstrument] = useState<Record<StudioInstrument, string>>({ piano: "epiano", drums: "electro", synth: "dream-pad", guitar: "clean-guitar", violin: "soft-strings" });
+  const selectedTone = toneByInstrument[instrument];
   const [bpm, setBpm] = useState(96);
   const [volume, setVolume] = useState(72);
   const [tracks, setTracks] = useState(createTracks);
@@ -211,21 +213,17 @@ export default function MusicStudio() {
       return;
     }
     if (activeKeys.current.get(pitch) !== id) return;
-    if (instrument === "piano" || instrument === "guitar" || instrument === "violin") {
-      const sampled = await engine.preloadInstrument(instrument);
-      if (!sampled) setMessage("采样音源暂不可用，已切换备用音色");
-    }
     if (activeKeys.current.get(pitch) !== id) return;
     const trackId = selectedTrackId;
     const startBeat = recording ? Math.round(((performance.now() - startedAt.current) / 1000) * bpm / 60 * 4) / 4 : 0;
     activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
-    engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id);
+    engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id, undefined, selectedTone);
     if (recording) {
       pushUndo();
       recordingStarts.current.set(id, startBeat);
-      setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125 }]);
+      setEvents((prev) => [...prev, { id, instrument, pitch, velocity: 0.82, startBeat, durationBeats: instrument === "drums" ? 0.25 : 0.125, tone: selectedTone }]);
     }
-  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording, selectedTrackId, setEvents, pushUndo]);
+  }, [bpm, engine, ensureAudio, instrument, playing, ready, recording, selectedTrackId, selectedTone, setEvents, pushUndo]);
 
   const noteOff = useCallback((pitch: number) => {
     const meta = activeNoteMeta.current.get(pitch);
@@ -845,6 +843,10 @@ export default function MusicStudio() {
               <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
             </button>
           ))}
+        </div>
+        <div className="ms-toolbar" style={{ marginTop: 10 }}>
+          <span className="ms-label" style={{ margin: 0, alignSelf: "center" }}>音色</span>
+          {STUDIO_TONES[instrument].map((tone) => <button key={tone.id} type="button" className="ms-btn" aria-pressed={selectedTone === tone.id} onClick={() => setToneByInstrument((current) => ({ ...current, [instrument]: tone.id }))} style={{ background: selectedTone === tone.id ? "#8d6b9b" : "#eee7f1", color: selectedTone === tone.id ? "#fff" : "#72567f" }}>{tone.name}</button>)}
         </div>
       </div>
 
