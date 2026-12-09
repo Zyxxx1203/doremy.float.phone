@@ -60,6 +60,14 @@ object NativeRealityDelayManager {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val tasks = readTasks(prefs.getString(KEY_TASKS, "[]"))
+        val existing = (0 until tasks.length())
+            .mapNotNull { tasks.optJSONObject(it) }
+            .firstOrNull { it.optString("sourceEventId") == sourceEventId && it.optString("ruleId") == ruleId }
+        if (existing != null) {
+            val existingId = existing.optString("id")
+            scheduleAt(app, existingId, existing.optLong("dueAt", 0L))
+            return existingId
+        }
         val id = "dly_" + UUID.randomUUID().toString().replace("-", "").take(20)
         val minutes = delayMinutes.coerceIn(1L, 10080L)
         val task = JSONObject()
