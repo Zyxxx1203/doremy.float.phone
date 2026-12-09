@@ -1416,7 +1416,10 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
         ? result.actions.join("、")
         : "这条规则没有配置任何动作，收到信号也只会存档";
       lines.push(`实际执行：${acted}`);
-      setRuleTestResult({ ok: true, text: lines.join("\n") });
+      // 匹配通过不等于动作成功；试跑会真实执行动作，必须把原生执行失败显示为失败状态。
+      const actionFailed = result.actions.some(action => /失败|未能送达/.test(action));
+      if (actionFailed) lines.push("✕ 信号匹配成功，但动作执行失败；请查看上面的具体原因。");
+      setRuleTestResult({ ok: !actionFailed, text: lines.join("\n") });
     } catch (err) {
       setRuleTestResult({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
