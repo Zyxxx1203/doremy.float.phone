@@ -258,16 +258,17 @@ class CallControlService : AccessibilityService() {
 
     private fun enqueueEvent(event: JSONObject) {
         val id = event.optString("id")
-        // 本机现实桥先执行：应用时长/前台停留属于手机本地事件，不应等待 Supabase
-        // 接单、模型调用或推送回执后才触发设备动作。云端仅作为角色对话/跨端同步补充。
+        val type = event.optString("type")
+        val payload = event.optString("payload")
+        // 先在本机判定是否真的需要 AI。纯设备动作/预设离线回复不再上传 Supabase；
+        // 只有用户配置了 AI 生成或要求角色生成回复的规则，才进入云端队列。
+        val requiresCloudAI = runCatching {
+            NativeRealityBridge.requiresCloudAI(applicationContext, type, payload)
+        }.getOrDefault(false)
         runCatching {
-            NativeRealityBridge.capture(
-                applicationContext,
-                event.optString("type"),
-                event.optString("payload"),
-                id,
-            )
+            NativeRealityBridge.capture(applicationContext, type, payload, id)
         }
+        if (!requiresCloudAI) return
         synchronized(pendingLock) {
             val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val queue = try { JSONArray(prefs.getString(QUEUE_KEY, "[]") ?: "[]") } catch (_: Throwable) { JSONArray() }
