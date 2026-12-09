@@ -220,6 +220,34 @@ class PlayfulAppLockService : Service() {
         private const val NOTIFICATION_ID = 4621
         private val random = SecureRandom()
 
+        /** Restore an active lock after reboot without changing its password or expiry. */
+        fun restore(context: Context) {
+            val app = context.applicationContext
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("running", false)) return
+            val expiresAt = prefs.getLong("expiresAt", 0L)
+            if (expiresAt <= System.currentTimeMillis()) {
+                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).remove("password").apply()
+                return
+            }
+            val target = prefs.getString("target", "").orEmpty()
+            if (target.isBlank() || isProtectedTarget(app, target)) return
+            val intent = Intent(app, PlayfulAppLockService::class.java)
+                .putExtra("target", target)
+                .putExtra("label", prefs.getString("label", "").orEmpty())
+                .putExtra("charId", prefs.getString("charId", "").orEmpty())
+                .putExtra("charName", prefs.getString("charName", "").orEmpty())
+                .putExtra("avatar", prefs.getString("avatar", "").orEmpty())
+                .putExtra("style", prefs.getString("style", "{}").orEmpty())
+                .putExtra("password", prefs.getString("password", "").orEmpty())
+                .putExtra("sessionId", prefs.getString("sessionId", "").orEmpty())
+                .putExtra("expiresAt", expiresAt)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(intent)
+                else app.startService(intent)
+            }
+        }
+
         private fun hasUsageStatsAccess(context: Context): Boolean = runCatching {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
             @Suppress("DEPRECATION")
