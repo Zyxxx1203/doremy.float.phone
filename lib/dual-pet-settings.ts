@@ -172,6 +172,7 @@ export function loadDualPetSettings(): DualPetSettings {
       moodStateNames: typeof value.moodStateNames === "string" ? value.moodStateNames.slice(0, 80) : DEFAULT_DUAL_PET_SETTINGS.moodStateNames,
       recordInteractions: value.recordInteractions !== false,
       lineAiHint: typeof value.lineAiHint === "string" ? value.lineAiHint.slice(0, 500) : "",
+      customColorSwatches: Array.isArray(value.customColorSwatches) ? [...new Set(value.customColorSwatches.filter(color => typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)))].slice(0, 48) : [],
     };
     // v2 defaults swapped the two pets. Existing untouched default saves are
     // migrated once so current users see the intended assignment immediately.
