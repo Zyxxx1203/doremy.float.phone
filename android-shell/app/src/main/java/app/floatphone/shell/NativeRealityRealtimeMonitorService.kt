@@ -83,9 +83,6 @@ class NativeRealityRealtimeMonitorService : Service() {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val percent = if (level >= 0) (level * 100 / scale).coerceIn(0, 100) else -1
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
         val settings = getSharedPreferences("native_background_perception", Context.MODE_PRIVATE)
         val monitorPrefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val batteryEnabled = settings.getBoolean("enabled", false) && settings.getBoolean("batteryEnabled", false)
