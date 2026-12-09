@@ -29,10 +29,12 @@ export async function POST(request: Request) {
     }
   }
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 160_000) return jsonError("请求内容过大。", 413);
+  if (Number.isFinite(contentLength) && contentLength > 160_000) return jsonError("请求内容过大。", 413);
   let body: RequestBody;
   try {
-    body = await request.json() as RequestBody;
+    const rawBody = await request.text();
+    if (new TextEncoder().encode(rawBody).byteLength > 160_000) return jsonError("请求内容过大。", 413);
+    body = JSON.parse(rawBody) as RequestBody;
   } catch {
     return jsonError("请求内容不是有效 JSON。");
   }
