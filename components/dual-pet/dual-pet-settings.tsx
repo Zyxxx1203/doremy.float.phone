@@ -107,7 +107,7 @@ function LineLibrary({ settings, update }: { settings: DualPetSettings; update: 
   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">台词库</div><div className="card-featured-desc">角色小人会说的每一句都在这里：一行一句，加一行就是加一句，触发时随机抽。改完立即生效，原生悬浮窗用的也是这份；清空某一类就回到该类的默认台词。「被点一下 · 平静」最常听到，默认就给了最多几句。</div></div><button type="button" onClick={() => setLines(resetPetLines())} style={chipButton}>全部恢复默认</button></div>
   <div style={{ display: "grid", gap: 8, padding: 12, borderRadius: 14, background: "#faf5f8" }}>
    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">让角色自己写</div><div className="card-featured-desc">{authorId ? <>调用 {authorName} 聊天绑定的模型和人设，一次请求写完全部情况（每类 5 句，「被点一下 · 平静」10 句）；生成后可以先改，再追加或替换。</> : <>先在「心情值」里绑定角色，或者打开一次私聊。</>}</div></div><button type="button" onClick={generate} disabled={!authorId || generating} style={{ ...chipButton, opacity: authorId && !generating ? 1 : .5 }}>{generating ? "正在写…" : "生成台词"}</button></div>
-   <input className="input" aria-label="生成要求" value={settings.lineAiHint} onChange={event => update({ lineAiHint: event.target.value })} placeholder="额外要求（可不填），例如：带点口头禅、语气更黏人"/>
+   <textarea className="input" aria-label="生成要求" rows={3} value={settings.lineAiHint} onChange={event => update({ lineAiHint: event.target.value })} placeholder="额外要求（可不填），例如：带点口头禅、语气更黏人" style={{fontSize:12,lineHeight:1.6,whiteSpace:"pre-wrap",overflowWrap:"anywhere",resize:"vertical"}}/>
    {generateError && <div role="alert" style={{ fontSize: 11, color: "#b4546f" }}>{generateError}</div>}
   </div>
   {draft && <div data-testid="pet-lines-draft" style={{ display: "grid", gap: 8, padding: 12, border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14 }}>
@@ -124,7 +124,7 @@ function LineLibrary({ settings, update }: { settings: DualPetSettings; update: 
   <div style={{ display: "grid", gap: 8 }}>
    {PET_LINE_GROUPS.map(({ key, label, hint }) => <div key={key} style={{ border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14, padding: 10, display: "grid", gap: 8 }}>
     <button type="button" onClick={() => setOpen(open === key ? null : key)} style={{ border: 0, background: "transparent", padding: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}><span className="card-featured-label">{label}<span className="card-featured-desc" style={{ display: "block", fontWeight: 400 }}>{hint}</span></span><span className="card-featured-desc">{lines[key].length} 句 · {open === key ? "收起" : "点开加一句"}</span></button>
-    {open === key && <textarea className="input" aria-label={label} rows={Math.min(12, Math.max(4, lines[key].length + 1))} value={lines[key].join("\n")} onChange={event => saveCategory(key, event.target.value)} style={{ fontSize: 12, lineHeight: 1.6 }}/>}
+    {open === key && <textarea className="input" aria-label={label} rows={Math.min(16, Math.max(5, lines[key].length + 1))} wrap="soft" value={lines[key].join("\n")} onChange={event => saveCategory(key, event.target.value)} style={{ fontSize: 12, lineHeight: 1.7, whiteSpace:"pre-wrap", overflowWrap:"anywhere", resize:"vertical", minHeight:110 }}/>}
    </div>)}
   </div>
  </section>;
