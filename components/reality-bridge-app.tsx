@@ -705,7 +705,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             template: rule.process?.mode === "template" ? rule.process?.template || "" : "",
           },
           requiresCloudAI: rule.process?.mode === "ai" || rule.actions.chat?.requestReply === true,
-          offlineReplies: (rule.offlineReplies === undefined ? (rule.schedule ? [] : defaultOfflineReplies(rule.matchType)) : rule.offlineReplies).filter(line => line.trim()).slice(0, 80),
+          offlineReplies: (rule.offlineReplies === undefined ? defaultOfflineReplies(rule.matchType) : rule.offlineReplies).filter(line => line.trim()).slice(0, 80),
           notificationEnabled: !!rule.actions.chat || !!rule.actions.notify,
           characterId: rule.actions.chat?.characterId || "",
           sessionId: (() => {
