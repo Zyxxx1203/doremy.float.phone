@@ -15,7 +15,7 @@ class BootReceiver : BroadcastReceiver() {
                 // timezone, or app-update changes. Restore only this manager here;
                 // do not restart unrelated services on a simple clock adjustment.
                 runCatching { BackgroundEnhancementManager.rescheduleAfterClockChange(context) }
-                runCatching { NativeRealityScheduleManager.restore(context) }
+                runCatching { NativeRealityScheduleManager.rescheduleAfterClockChange(context) }
                 runCatching { NativeRealityStateMonitor.restore(context) }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
