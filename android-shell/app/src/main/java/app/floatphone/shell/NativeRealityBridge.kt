@@ -75,6 +75,41 @@ object NativeRealityBridge {
         edit.apply()
     }
 
+    /** Transfer a WebView-created local delay into the persistent native AlarmManager queue. */
+    fun scheduleDelayedFromWeb(
+        context: Context,
+        ruleId: String,
+        type: String,
+        payload: String,
+        eventId: String,
+    ): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val rule = (0 until rules.length()).mapNotNull { rules.optJSONObject(it) }
+            .firstOrNull {
+                it.optString("id") == ruleId
+                    && it.optBoolean("enabled", false)
+                    && it.optLong("delayMinutes", 0L) > 0L
+                    && !it.optBoolean("requiresCloudAI", false)
+            } ?: return false
+        val taskId = NativeRealityDelayManager.enqueue(
+            context,
+            ruleId,
+            type,
+            payload,
+            eventId,
+            rule.optLong("delayMinutes", 1L),
+        ) ?: return false
+        record(
+            context,
+            JSONObject().put("id", eventId).put("type", type).put("payload", payload),
+            rule.optString("name", ruleId),
+            "WebView 延迟任务已移交 Android 原生队列：$taskId",
+        )
+        return true
+    }
+
     /** Cloud is reserved for rules whose configured response actually needs model generation. */
     fun requiresCloudAI(context: Context, type: String, payload: String): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
