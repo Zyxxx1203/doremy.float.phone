@@ -49,9 +49,10 @@ object NativeRealityBridge {
         true
     } catch (_: Throwable) { false }
 
-    fun capture(context: Context, type: String, payload: String): Boolean {
+    fun capture(context: Context, type: String, payload: String, eventId: String? = null): Boolean {
         val now = System.currentTimeMillis()
-        val event = JSONObject().put("id", "local_$now").put("type", type)
+        val stableId = eventId?.takeIf { it.isNotBlank() } ?: "local_$now"
+        val event = JSONObject().put("id", stableId).put("type", type)
             .put("payload", payload.take(1200)).put("createdAt", now)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(this) {
