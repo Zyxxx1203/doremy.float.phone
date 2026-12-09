@@ -106,7 +106,9 @@ object NativeRealityStateMonitor {
             val previous = prefs.getInt("last_battery_percent", -1)
             val step = source.getInt("batteryStepPercent", 5).coerceIn(1, 50)
             val low = source.getInt("batteryLowPercent", 20).coerceIn(1, 99)
-            if (percent in 0..100 && previous in 0..100 && percent < previous && previous - percent >= step) {
+            val crossedLow = percent in 0..100 && previous in 0..100 && previous > low && percent <= low
+            val droppedStep = percent in 0..100 && previous in 0..100 && percent < previous && previous - percent >= step
+            if (crossedLow || droppedStep) {
                 val type = if (percent <= low) "电量偏低" else "电量变化"
                 runCatching { NativeRealityBridge.capture(app, type, "${percent}%", "native_battery_${now / INTERVAL_MS}_${percent}") }
             }
