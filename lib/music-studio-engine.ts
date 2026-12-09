@@ -1,3 +1,5 @@
+import { getStudioSampleRoot, getStudioSampleRoots, loadStudioSample } from "@/lib/music-studio-samples";
+
 export type StudioInstrument = "piano" | "drums" | "synth" | "guitar" | "violin";
 
 export type StudioNoteEvent = {
@@ -34,6 +36,7 @@ export class MusicStudioEngine {
   private master: GainNode | null = null;
   private active = new Map<string, { nodes: AudioNode[]; stop: () => void }>();
   private scheduled: number[] = [];
+  private sampleBuffers = new Map<StudioInstrument, Map<number, AudioBuffer>>();
 
   async unlock(): Promise<void> {
     if (typeof window === "undefined") return;
@@ -57,6 +60,17 @@ export class MusicStudioEngine {
     return this.context;
   }
 
+  async preloadInstrument(instrument: StudioInstrument): Promise<boolean> {
+    const roots = getStudioSampleRoots(instrument);
+    if (!roots.length) return false;
+    const ctx = this.audio;
+    const loaded = await Promise.all(roots.map((root) => loadStudioSample(ctx, instrument, root.midi)));
+    const buffers = new Map<number, AudioBuffer>();
+    loaded.forEach((sample) => { if (sample) buffers.set(sample.rootMidi, sample.buffer); });
+    if (buffers.size) this.sampleBuffers.set(instrument, buffers);
+    return buffers.size > 0;
+  }
+
   play(instrument: StudioInstrument, pitch: number, velocity = 0.8, duration = 0.32, key = `note-${Math.random()}`, scheduledAt?: number): void {
     const ctx = this.audio;
     this.stop(key);
@@ -67,8 +81,28 @@ export class MusicStudioEngine {
     gain.connect(this.master!);
     const nodes: AudioNode[] = [gain];
     let stop: () => void = () => {};
+    const sampleRoot = getStudioSampleRoot(instrument, pitch);
+    const sampleBuffer = sampleRoot ? this.sampleBuffers.get(instrument)?.get(sampleRoot.midi) : undefined;
 
-    if (instrument === "drums") {
+    if (sampleBuffer && sampleRoot) {
+      const source = ctx.createBufferSource();
+      source.buffer = sampleBuffer;
+      source.playbackRate.setValueAtTime(Math.pow(2, (pitch - sampleRoot.midi) / 12), now);
+      source.connect(gain);
+      source.start(now);
+      if (instrument === "violin") {
+        const noteLength = Math.max(duration, 0.35);
+        gain.gain.setTargetAtTime(0.0001, now + noteLength, 0.12);
+        try { source.stop(now + noteLength + 0.55); } catch { /* source already stopped */ }
+      }
+      nodes.push(source);
+      stop = () => {
+        const t = ctx.currentTime;
+        gain.gain.cancelScheduledValues(t);
+        gain.gain.setTargetAtTime(0.0001, t, 0.018);
+        try { source.stop(t + 0.12); } catch { /* source already stopped */ }
+      };
+    } else if (instrument === "drums") {
       const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.22), ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -150,7 +184,7 @@ export class MusicStudioEngine {
       };
     }
 
-    gain.gain.setTargetAtTime(0.0001, now + Math.max(0.08, duration) + 0.5, 0.12);
+    if (!sampleBuffer) gain.gain.setTargetAtTime(0.0001, now + Math.max(0.08, duration) + 0.5, 0.12);
     this.active.set(key, { nodes, stop });
     for (const node of nodes) {
       if (node instanceof AudioScheduledSourceNode) {
@@ -189,8 +223,10 @@ export class MusicStudioEngine {
     this.scheduled = [];
   }
 
-  playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): void {
+  async playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): Promise<void> {
     this.stopAll();
+    const sampledInstruments = [...new Set(events.map((event) => event.instrument).filter((item) => item === "piano" || item === "guitar" || item === "violin"))];
+    await Promise.all(sampledInstruments.map((item) => this.preloadInstrument(item)));
     const ctx = this.audio;
     const beatSeconds = 60 / clamp(bpm, 40, 220);
     const startAt = ctx.currentTime + 0.08;
