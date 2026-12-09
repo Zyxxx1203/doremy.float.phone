@@ -380,8 +380,9 @@ object NativeRealityBridge {
                 args.optString("characterId", ""),
                 args.optString("characterName", "角色"),
                 "",
-                "{}",
+                args.optJSONObject("style")?.toString() ?: "{}",
                 args.optInt("durationMinutes", 30).coerceIn(1, 360),
+                args.optString("sessionId", ""),
             )
             return if (result.optBoolean("ok", false)) {
                 "设备动作已执行：已为「${app.second}」开启角色应用限制"
