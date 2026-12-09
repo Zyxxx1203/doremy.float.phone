@@ -98,7 +98,9 @@ export class MusicStudioEngine {
       if (instrument === "violin" || tone === "dream-strings") {
         const vibrato = ctx.createOscillator(), depth = ctx.createGain();
         vibrato.frequency.value = 5.1; depth.gain.value = instrument === "violin" ? 5 : 2.5;
-        vibrato.connect(depth).connect(nodes.find((node) => node instanceof OscillatorNode) as OscillatorNode).detune;
+        const targetOsc = nodes.find((node) => node instanceof OscillatorNode);
+        vibrato.connect(depth);
+        if (targetOsc instanceof OscillatorNode) depth.connect(targetOsc.detune);
         vibrato.start(now + 0.12); vibrato.stop(now + release + 0.5); nodes.push(vibrato, depth);
       }
       stop = () => {
