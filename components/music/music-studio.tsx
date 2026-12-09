@@ -204,13 +204,18 @@ export default function MusicStudio() {
 
   const noteOn = useCallback(async (pitch: number) => {
     if (playing || activeKeys.current.has(pitch)) return;
-    if (!ready && !(await ensureAudio())) return;
+    const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    activeKeys.current.set(pitch, id);
+    if (!ready && !(await ensureAudio())) {
+      if (activeKeys.current.get(pitch) === id) activeKeys.current.delete(pitch);
+      return;
+    }
+    if (activeKeys.current.get(pitch) !== id) return;
     if (instrument === "piano" || instrument === "guitar" || instrument === "violin") {
       const sampled = await engine.preloadInstrument(instrument);
       if (!sampled) setMessage("采样音源暂不可用，已切换备用音色");
     }
-    const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    activeKeys.current.set(pitch, id);
+    if (activeKeys.current.get(pitch) !== id) return;
     const trackId = selectedTrackId;
     const startBeat = recording ? Math.round(((performance.now() - startedAt.current) / 1000) * bpm / 60 * 4) / 4 : 0;
     activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
