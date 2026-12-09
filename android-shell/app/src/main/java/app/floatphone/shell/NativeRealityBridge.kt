@@ -43,6 +43,7 @@ object NativeRealityBridge {
         val nativeRules = if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray()
         NativeRealityScheduleManager.configure(app, nativeRules)
         NativeRealityDelayManager.configure(app, nativeRules)
+        NativeRealityStateMonitor.configure(app)
         val monitorIntent = Intent(app, AmbientLightMonitorService::class.java)
         runCatching {
             if (watchAmbientLight) {
