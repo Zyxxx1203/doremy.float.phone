@@ -129,10 +129,11 @@ object NativeRealityBridge {
                 .mapNotNull { replies.optString(it).trim().takeIf(String::isNotBlank) }
             val template = rule.optJSONObject("process")?.optString("template", "").orEmpty()
             val configuredAction = rule.optJSONObject("deviceAction")
-            // 定时规则的 template 是给云端 AI 的指令，不是发给用户看的台词。
-            // 本机只使用用户预先配置的离线回复；没有离线回复时仍记录触发并执行设备动作，
-            // AI 台词由原有云端生成链路负责，绝不把括号里的提示词当角色消息发出去。
-            val selected = if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
+            // AI 规则先在本机执行可执行的设备动作，但不抢先发离线台词；
+            // 云端成功时只显示 AI 回复，云端失败后再由 postOfflineNotificationFallback 兜底。
+            // 定时规则的 template 同样是 AI 指令，绝不能作为角色消息直接发给用户。
+            val selected = if (rule.optBoolean("requiresCloudAI", false)) ""
+                else if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
                 else if (scheduleRule != null) "" else template
             val normalizedSignal = normalizeSignal(type, payload)
             val replyMessage = fillSignalTemplate(selected, type, payload, normalizedSignal).take(360)
@@ -190,7 +191,8 @@ object NativeRealityBridge {
             val candidates = (0 until replies.length()).mapNotNull { replies.optString(it).trim().takeIf(String::isNotBlank) }
             val template = rule.optJSONObject("process")?.optString("template", "").orEmpty()
             val normalizedPayload = normalizeSignal(type, payload)
-            val selectedReply = pickOfflineReply(prefs, ruleId, candidates).ifBlank { template }
+            val selectedReply = pickOfflineReply(prefs, ruleId, candidates)
+                .ifBlank { if (rule.optBoolean("requiresCloudAI", false)) "" else template }
             val body = fillSignalTemplate(selectedReply, type, payload, normalizedPayload).take(360)
             if (body.isBlank() || !rule.optBoolean("notificationEnabled", true)) continue
             val title = rule.optString("characterName").ifBlank { rule.optString("name", "现实桥") }
