@@ -21,6 +21,22 @@ type StudioView = "play" | "arrange" | "lyrics" | "character" | "vocal";
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
 const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, solo: false, volume: 100 }));
 
+function buildCharacterVocalMood(character: { personality?: string; persona?: string }): string {
+  const traits = [character.personality, character.persona].filter(Boolean).join(" ");
+  const descriptors = [
+    [/温柔|温和|柔和|体贴/, "warm restrained vocal tone"],
+    [/活泼|开朗|阳光|热情/, "bright lively vocal delivery"],
+    [/冷静|理性|沉稳|成熟/, "calm controlled phrasing"],
+    [/内向|害羞|腼腆|安静/, "soft understated delivery"],
+    [/傲娇|嘴硬/, "playful restrained expression"],
+    [/忧郁|悲伤|敏感|孤独/, "subtle melancholic expression"],
+    [/自信|强势|果断/, "confident focused delivery"],
+    [/温暖|可靠|稳重/, "gentle steady vocal character"],
+  ];
+  const matched = descriptors.filter(([pattern]) => (pattern as RegExp).test(traits)).map(([, phrase]) => phrase as string);
+  return [...new Set(matched)].slice(0, 3).join(", ") || "natural expressive vocal delivery";
+}
+
 export default function MusicStudio() {
   const engine = useMemo(() => new MusicStudioEngine(), []);
   const [instrument, setInstrument] = useState<StudioInstrument>("piano");
@@ -56,7 +72,7 @@ export default function MusicStudio() {
   const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
   const [vocalFileName, setVocalFileName] = useState("");
   const [singingConfig, setSingingConfig] = useState<SingingConfig>({ apiKey: "", finetuneId: "", modelId: "music_v2_5", lengthMs: 120000 });
-  const [singingStylePrompt, setSingingStylePrompt] = useState("温柔、真挚、有情绪起伏的流行歌曲，清晰主唱，钢琴与吉他伴奏，旋律优美耐听。");
+  const [singingStylePrompt, setSingingStylePrompt] = useState("warm expressive lead vocal, clear melodic phrasing, piano and gentle guitar accompaniment, emotionally nuanced pop arrangement");
   const [singing, setSinging] = useState(false);
   const [haimianConfig, setHaimianConfig] = useState<HaimianConfig>({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
   const [haimianBusy, setHaimianBusy] = useState(false);
@@ -430,7 +446,7 @@ export default function MusicStudio() {
         pitchShift >= 5 ? "将整体调性降低" + pitchShift + "个半音，保持原曲节奏和每句时值不变。" : "不调整原曲音高。",
         "严格按照提供的歌词顺序演唱，不改词、不跳句、不加句。前奏、间奏、尾奏保持纯器乐，不要加入人声哼唱或即兴填充。",
         "演唱风格：" + (singingStylePrompt.trim() || "warm expressive lead vocal, breathy close-miked, legato phrasing, dry vocal") + "。",
-        "角色声音气质：" + [character.personality, character.persona].filter(Boolean).join("；").slice(0, 700) + "。请自然表达，不要朗读歌词。",
+        "角色声音气质：" + buildCharacterVocalMood(character) + ". Natural expressive singing, never read the lyrics aloud.",
       ].filter(Boolean).join("\n");
       const submitted = await submitHaimianCover({
         cookie: haimianConfig.cookie,
