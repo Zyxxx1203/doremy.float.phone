@@ -154,7 +154,11 @@ object NativeRealityBridge {
             matched = true
             val delayMinutes = rule.optLong("delayMinutes", 0L).coerceIn(0L, 10080L)
             if (onlyRuleId == null && delayMinutes > 0L) {
-                // 延迟本身是本地计时；AI 文本仍由云端生成，但设备动作可在本机到点执行。
+                if (rule.optBoolean("requiresCloudAI", false)) {
+                    // AI 规则的延迟加工由 Web/云端链路处理；本机不重复排队。
+                    record(context, event, rule.optString("name", ruleId), "AI 延迟规则交由云端链路处理")
+                    continue
+                }
                 val taskId = NativeRealityDelayManager.enqueue(
                     context, ruleId, type, payload, stableId, delayMinutes,
                 )
