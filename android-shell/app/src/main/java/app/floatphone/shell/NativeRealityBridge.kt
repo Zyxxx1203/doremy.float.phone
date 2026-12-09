@@ -104,8 +104,11 @@ object NativeRealityBridge {
                 .mapNotNull { replies.optString(it).trim().takeIf(String::isNotBlank) }
             val template = rule.optJSONObject("process")?.optString("template", "").orEmpty()
             val configuredAction = rule.optJSONObject("deviceAction")
+            // 定时规则的 template 是给云端 AI 的指令，不是发给用户看的台词。
+            // 本机只使用用户预先配置的离线回复；没有离线回复时仍记录触发并执行设备动作，
+            // AI 台词由原有云端生成链路负责，绝不把括号里的提示词当角色消息发出去。
             val selected = if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
-                else template
+                else if (scheduleRule != null) "" else template
             val normalizedSignal = normalizeSignal(type, payload)
             val replyMessage = fillSignalTemplate(selected, type, payload, normalizedSignal).take(360)
             val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it, payload) }.orEmpty()
