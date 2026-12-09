@@ -151,7 +151,10 @@ object NativeRealityBridge {
             // 前台由现有聊天室横幅提醒；后台才发 Android heads-up，避免同一消息双重通知。
             val notified = shouldNotify && ((MainActivity.isForeground && queuedChat) || postNotification(context, title, message, now, rule.optString("sessionId")))
             if (notified) notifiedAny = true
-            prefs.edit().putLong("last_run_$ruleId", now).apply()
+            // AI 规则的冷却由云端成功投递/本机离线兜底后推进；不能在「只登记本机触发」时提前锁住回退。
+            if (!rule.optBoolean("requiresCloudAI", false)) {
+                prefs.edit().putLong("last_run_$ruleId", now).apply()
+            }
             val result = when {
                 !shouldNotify -> "已匹配；未配置可显示的离线回复，跳过原始事件通知"
                 notified -> "已匹配；本机离线回复：$message；系统已接受通知提交"
