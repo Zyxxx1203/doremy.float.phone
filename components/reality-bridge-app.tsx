@@ -682,9 +682,13 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
       .filter(rule => !rule.schedule)
       .map(rule => {
         const chosenAction = rule.actions.deviceAction;
-        // Native rules that run with the WebView closed intentionally sync only torch:
-        // other actions often need foreground UI, permissions, or user confirmation.
-        const canSyncAction = !!chosenAction && chosenAction.action === "torch" && deviceActionConfig.enabled === true && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
+        const chosenTool = rule.actions.tool;
+        const isNativeAppLock = chosenTool?.name === "startAppLock";
+        // WebView 关闭后只同步可由手机原生可靠执行的动作：手电筒与角色应用限制。
+        const canSyncTorch = !!chosenAction && chosenAction.action === "torch"
+          && deviceActionConfig.enabled === true
+          && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
+        const canSyncAction = canSyncTorch || isNativeAppLock;
         return {
           id: rule.id,
           name: rule.name,
@@ -705,7 +709,18 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             return chatSessions.find(session => session.characterId === characterId || session.contactId === characterId || contactIds.has(session.contactId))?.id || "";
           })(),
           characterName: loadCharacters().find(character => character.id === rule.actions.chat?.characterId)?.name || "",
-          ...(canSyncAction ? { deviceAction: { action: chosenAction!.action, args: chosenAction!.args ?? {} } } : {}),
+          ...(canSyncTorch ? { deviceAction: { action: chosenAction!.action, args: chosenAction!.args ?? {} } } : {}),
+          ...(isNativeAppLock ? {
+            deviceAction: {
+              action: "appLock",
+              args: {
+                appFilter: String(rule.payloadFilter || chosenTool?.args?.app || "").replace("{payload}", "").trim(),
+                durationMinutes: Number(chosenTool?.args?.durationMinutes ?? 30),
+                characterId: String(chosenTool?.characterId || ""),
+                characterName: loadCharacters().find(character => character.id === chosenTool?.characterId)?.name || "角色",
+              },
+            },
+          } : {}),
         };
       });
     const watchesAmbientLight = rules.some(rule => rule.enabled === true && !rule.schedule && rule.matchType === "环境光线" && rule.actions.deviceAction?.action === "torch" && String(rule.actions.deviceAction.args?.on).toLowerCase() === "true" && deviceActionConfig.enabled === true && deviceActionConfig.actions.torch === true);
@@ -714,7 +729,10 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
       shell.configureNativeRealityBridge(JSON.stringify({
         enabled: settings.enabled !== false,
         deviceActionsEnabled: deviceActionConfig.enabled === true,
-        allowedDeviceActions: TOGGLEABLE_ACTIONS.filter(action => deviceActionConfig.actions[action] === true),
+        allowedDeviceActions: [
+          ...TOGGLEABLE_ACTIONS.filter(action => deviceActionConfig.actions[action] === true),
+          ...(nativeRules.some(rule => rule.deviceAction?.action === "appLock") ? ["appLock"] : []),
+        ],
         watchAmbientLight: watchesAmbientLight,
         rules: nativeRules,
       }));
