@@ -2768,7 +2768,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
         /** 将 WebView 产生的纯本地延迟规则交给持久化 AlarmManager。 */
         @JavascriptInterface
-        fun scheduleNativeRealityDelay(ruleId: String, type: String, payload: String, eventId: String): Boolean {
+        fun scheduleNativeRealityDelay(ruleId: String, type: String, payload: String, eventId: String, dueAt: Long): Boolean {
             if (!isTrustedShellPage()) return false
             return NativeRealityBridge.scheduleDelayedFromWeb(
                 this@MainActivity,
@@ -2776,6 +2776,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                 type.take(120),
                 payload.take(1200),
                 eventId.take(200),
+                dueAt,
             )
         }
 
