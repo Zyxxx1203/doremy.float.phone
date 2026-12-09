@@ -159,7 +159,9 @@ object NativeRealityBridge {
                     context, ruleId, type, payload, stableId, delayMinutes,
                 )
                 if (taskId != null) {
-                    prefs.edit().putLong("last_run_$ruleId", now).apply()
+                    if (!rule.optBoolean("requiresCloudAI", false)) {
+                        prefs.edit().putLong("last_run_$ruleId", now).apply()
+                    }
                     record(context, event, rule.optString("name", ruleId), "已排入原生延迟队列：${delayMinutes} 分钟后执行")
                     continue
                 }
