@@ -8,7 +8,7 @@ import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
-import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, readHaimianSourceVid, type HaimianConfig } from "@/lib/music-studio-haimian";
+import { getHaimianVoiceInfo, submitHaimianCover, submitHaimianOriginal, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, readHaimianSourceVid, type HaimianConfig } from "@/lib/music-studio-haimian";
 import { parseHaimianTimedLyrics, extractHaimianReferenceItem } from "@/lib/music-studio-haimian-lyrics";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -77,6 +77,7 @@ export default function MusicStudio() {
   const [haimianConfig, setHaimianConfig] = useState<HaimianConfig>({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
   const [haimianBusy, setHaimianBusy] = useState(false);
   const [haimianTaskId, setHaimianTaskId] = useState("");
+  const [haimianTaskMode, setHaimianTaskMode] = useState<"cover" | "original">("cover");
   const [haimianTimedLyrics, setHaimianTimedLyrics] = useState("");
   const [haimianImportReceipt, setHaimianImportReceipt] = useState("");
   const [haimianPitchShift, setHaimianPitchShift] = useState("0");
@@ -144,6 +145,7 @@ export default function MusicStudio() {
       }
       const savedTaskId = kvGet("music-studio-haimian-task-v1");
       if (savedTaskId) setHaimianTaskId(savedTaskId);
+      setHaimianTaskMode(kvGet("music-studio-haimian-task-mode-v1") === "original" ? "original" : "cover");
     } catch { /* keep defaults */ }
   }, []);
 
@@ -382,7 +384,7 @@ export default function MusicStudio() {
     }
   };
 
-  const waitForHaimianSong = async (taskId: string): Promise<string> => {
+  const waitForHaimianSong = async (taskId: string, verifyReference = true): Promise<string> => {
     for (let attempt = 0; attempt < 36; attempt += 1) {
       await new Promise((resolve) => window.setTimeout(resolve, 10000));
       const response = await getHaimianTask(haimianConfig.cookie, taskId);
@@ -392,7 +394,7 @@ export default function MusicStudio() {
       const progress = Number(payload.progress ?? 0);
       if (Number(task.status) === 3 || (vid && progress >= 100)) {
         if (!vid) throw new Error("任务已结束，但没有返回成品 vid。请在海绵音乐任务记录中检查。");
-        const expectedSourceVid = haimianConfig.referenceVid.trim();
+        const expectedSourceVid = verifyReference ? haimianConfig.referenceVid.trim() : "";
         const actualSourceVid = readHaimianSourceVid(task);
         if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
           throw new Error("海绵音乐返回的 source_vid 与你选择的参考歌曲不一致。为避免把错误版本当成角色翻唱，已停止获取成品；请检查 item_id / vid 后重试。");
@@ -466,6 +468,8 @@ export default function MusicStudio() {
       const taskId = taskIdValue == null ? "" : String(taskIdValue);
       if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
       setHaimianTaskId(taskId);
+      setHaimianTaskMode("cover");
+      kvSet("music-studio-haimian-task-mode-v1", "cover");
       kvSet("music-studio-haimian-task-v1", taskId);
       setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
       const finishedVid = await waitForHaimianSong(taskId);
@@ -481,15 +485,68 @@ export default function MusicStudio() {
     }
   };
 
+  const generateHaimianOriginal = async () => {
+    const character = characters.find((item) => item.id === selectedCharacterId);
+    if (!character) { setHaimianStatus("请先在角色创作页选择演唱角色。"); return; }
+    if (haimianBusy) return;
+    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !lyrics.trim()) {
+      setHaimianStatus("原创模式需要 Cookie、已训练完成的角色 voice_id 和歌词；不需要参考歌曲 item_id。");
+      return;
+    }
+    if (/[㐀-鿿]/.test(singingStylePrompt)) {
+      setHaimianStatus("唱法描述请使用英文音乐术语，例如 warm、breathy、legato、dry vocal。");
+      return;
+    }
+    setHaimianBusy(true);
+    setHaimianTaskId("");
+    kvRemove("music-studio-haimian-task-v1");
+    setHaimianTaskMode("original");
+    kvSet("music-studio-haimian-task-mode-v1", "original");
+    setHaimianStatus("正在尝试海绵音乐原创写歌。当前使用无 source_item 的写歌路径；克隆音色能否用于原创仍需账号实测。");
+    try {
+      const prompt = [
+        "Create a completely original full-length vocal song. Do not imitate or reproduce any existing song.",
+        "Compose a memorable, singable piano-led main melody. Piano is the lead melodic instrument; violin is only a secondary countermelody and emotional accompaniment.",
+        "Use a complete song structure with intro, verse, chorus, and outro. Keep the arrangement warm and coherent.",
+        "Style and mood: " + (singingStylePrompt.trim() || "warm expressive pop, piano-led, gentle guitar, clear melodic vocal"),
+        "Character vocal delivery: " + buildCharacterVocalMood(character) + ".",
+        "Sing the supplied lyrics in order. Do not speak or read them aloud.",
+      ].join("\n");
+      const submitted = await submitHaimianOriginal({
+        cookie: haimianConfig.cookie,
+        voiceId: haimianConfig.voiceId,
+        title: songTitle || (character.name + " 的原创歌曲"),
+        lyrics,
+        prompt,
+      });
+      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
+      const taskId = taskIdValue == null ? "" : String(taskIdValue);
+      if (!taskId) throw new Error("海绵音乐没有返回 task_id。当前原创接口参数可能已变化，请检查海绵音乐任务记录。");
+      setHaimianTaskId(taskId);
+      kvSet("music-studio-haimian-task-v1", taskId);
+      setHaimianStatus("原创任务已提交（" + taskId + "），正在等待生成…");
+      const finishedVid = await waitForHaimianSong(taskId, false);
+      setHaimianStatus("原创歌曲已生成，正在获取成品音频…");
+      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
+      setVocalPreviewUrl(audioUrl);
+      setVocalFileName((songTitle || character.name + "原创") + ".mp3");
+      setHaimianStatus(character.name + " 的原创歌曲已生成，可以试听或保存。请试听确认实际演唱音色是否为所填克隆音色。");
+    } catch (error) {
+      setHaimianStatus(error instanceof Error ? error.message : "海绵音乐原创生成失败。");
+    } finally {
+      setHaimianBusy(false);
+    }
+  };
+
   const resumeHaimianTask = async () => {
     if (haimianBusy || !haimianTaskId || !haimianConfig.cookie.trim()) return;
     setHaimianBusy(true);
     setHaimianStatus("正在继续检查海绵音乐任务…");
     try {
-      const vid = await waitForHaimianSong(haimianTaskId);
+      const vid = await waitForHaimianSong(haimianTaskId, haimianTaskMode === "cover");
       const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, vid);
       setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || "角色翻唱") + ".mp3");
+      setVocalFileName((songTitle || (haimianTaskMode === "original" ? "角色原创" : "角色翻唱")) + ".mp3");
       setHaimianStatus("歌曲已生成，可以试听或保存成品。");
     } catch (error) {
       setHaimianStatus(error instanceof Error ? error.message : "任务检查失败。");
@@ -736,6 +793,8 @@ export default function MusicStudio() {
           <button className="ms-btn" onClick={clearHaimianConfig}>清除凭证</button>
         </div>
         <button className="ms-btn primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianCover()} disabled={haimianBusy || !lyrics.trim()}>{haimianBusy ? "♫ 海绵音乐正在处理…" : "♫ 让 TA 用海绵音乐唱出来"}</button>
+        <button className="ms-btn" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianOriginal()} disabled={haimianBusy || !lyrics.trim()}>✦ 尝试原创写歌并演唱</button>
+        <div className="ms-sub" style={{ margin: "0 0 10px", padding: 9, borderRadius: 9, background: "#f7f1f8", lineHeight: 1.6 }}>原创模式不需要参考歌曲。当前根据教程中“缺少 source_item 即进入写歌路径”的线索接入；海绵没有公开 API 文档，克隆 voice_id 是否能用于原创尚未验证。首次建议用少量积分测试。</div>
         {haimianTaskId && <button className="ms-btn" style={{ width: "100%", marginBottom: 10 }} onClick={() => void resumeHaimianTask()} disabled={haimianBusy}>继续检查上次任务</button>}
         <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\n任务 ID：" + haimianTaskId : ""}</div>
         <div className="ms-label" style={{ marginTop: 14 }}>当前歌词</div>
