@@ -8,7 +8,7 @@ import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { loadCharacters } from "@/lib/character-storage";
 import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
 import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
-import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, type HaimianConfig } from "@/lib/music-studio-haimian";
+import { getHaimianVoiceInfo, submitHaimianCover, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, readHaimianSourceVid, type HaimianConfig } from "@/lib/music-studio-haimian";
 import { parseHaimianTimedLyrics, extractHaimianReferenceItem } from "@/lib/music-studio-haimian-lyrics";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -393,7 +393,7 @@ export default function MusicStudio() {
       if (Number(task.status) === 3 || (vid && progress >= 100)) {
         if (!vid) throw new Error("任务已结束，但没有返回成品 vid。请在海绵音乐任务记录中检查。");
         const expectedSourceVid = haimianConfig.referenceVid.trim();
-        const actualSourceVid = typeof payload.source_vid === "string" ? payload.source_vid : "";
+        const actualSourceVid = readHaimianSourceVid(task);
         if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
           throw new Error("海绵音乐返回的 source_vid 与你选择的参考歌曲不一致。为避免把错误版本当成角色翻唱，已停止获取成品；请检查 item_id / vid 后重试。");
         }
