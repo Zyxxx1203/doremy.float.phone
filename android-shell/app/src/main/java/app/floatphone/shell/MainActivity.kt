@@ -2766,6 +2766,19 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         fun configureNativeRealityBridge(json: String): Boolean =
             NativeRealityBridge.configure(this@MainActivity, json)
 
+        /** 将 WebView 产生的纯本地延迟规则交给持久化 AlarmManager。 */
+        @JavascriptInterface
+        fun scheduleNativeRealityDelay(ruleId: String, type: String, payload: String, eventId: String): Boolean {
+            if (!isTrustedShellPage()) return false
+            return NativeRealityBridge.scheduleDelayedFromWeb(
+                this@MainActivity,
+                ruleId.take(160),
+                type.take(120),
+                payload.take(1200),
+                eventId.take(200),
+            )
+        }
+
         /** 读取本机现实桥执行流水，供网页诊断面板显示。 */
         @JavascriptInterface
         fun getNativeRealityBridgeLog(): String =
