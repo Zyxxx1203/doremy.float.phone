@@ -2701,7 +2701,12 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
         /** 设备状态快照 JSON：{ battery:{percent,charging}, network:{type,metered} }。 */
         @JavascriptInterface
-        fun getPerceptionSnapshot(): String = perception.snapshotJson()
+        fun getPerceptionSnapshot(): String {
+            val snapshot = perception.snapshotJson()
+            // 网页仍在正常采样时由网页引擎负责阈值/限流；原生闹钟只接管 WebView 停止采样后的空窗。
+            runCatching { NativeRealityStateMonitor.observeWebSnapshot(this@MainActivity, snapshot) }
+            return snapshot
+        }
 
         /** 包名 → 应用显示名；取不到返回空串。 */
         @JavascriptInterface
