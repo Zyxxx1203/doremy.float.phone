@@ -40,7 +40,7 @@ object NativeRealityBridge {
             .putString(KEY_ALLOWED_DEVICE_ACTIONS, config.optJSONArray("allowedDeviceActions")?.toString() ?: "[]")
             .putString(KEY_RULES, config.optJSONArray("rules")?.toString() ?: "[]")
             .apply()
-        NativeRealityScheduleManager.configure(app, config.optJSONArray("rules") ?: JSONArray())
+        NativeRealityScheduleManager.configure(app, if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray())
         val monitorIntent = Intent(app, AmbientLightMonitorService::class.java)
         runCatching {
             if (watchAmbientLight) {
