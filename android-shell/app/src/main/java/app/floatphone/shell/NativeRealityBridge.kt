@@ -51,6 +51,31 @@ object NativeRealityBridge {
         true
     } catch (_: Throwable) { false }
 
+    /** Cloud is reserved for rules whose configured response actually needs model generation. */
+    fun requiresCloudAI(context: Context, type: String, payload: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val now = System.currentTimeMillis()
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            if (!rule.optBoolean("enabled", false) || rule.optJSONObject("schedule") != null) continue
+            if (!rule.optBoolean("requiresCloudAI", false)) continue
+            val matchType = rule.optString("matchType", "").trim()
+            if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
+            val filter = rule.optString("payloadFilter", "").trim()
+            if (filter.isNotEmpty() && filter.split('|', ',').none {
+                it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
+            }) continue
+            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
+            val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
+            val lastRun = prefs.getLong("last_run_$ruleId", 0L)
+            if (cooldown > 0 && now - lastRun < cooldown * 60_000L) continue
+            return true
+        }
+        return false
+    }
+
     @Synchronized
     fun capture(context: Context, type: String, payload: String, eventId: String? = null): Boolean {
         val now = System.currentTimeMillis()
