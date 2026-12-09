@@ -687,7 +687,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
         const canSyncTorch = !!chosenAction && chosenAction.action === "torch"
           && deviceActionConfig.enabled === true
           && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
-        const nativeBackgroundActions = ["torch", "volume", "brightness", "dnd"];
+        const nativeBackgroundActions = ["torch", "volume", "brightness", "dnd", "media"];
         const canSyncNativeAction = !!chosenAction
           && nativeBackgroundActions.includes(chosenAction.action)
           && deviceActionConfig.enabled === true
