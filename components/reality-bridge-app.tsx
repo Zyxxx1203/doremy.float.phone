@@ -733,7 +733,8 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
 
     try {
       shell.configureNativeRealityBridge(JSON.stringify({
-        enabled: settings.enabled !== false,
+        // 本机规则不依赖「接收云端快捷指令」开关；只要有启用规则，原生执行器就保持工作。
+        enabled: nativeRules.some(rule => rule.enabled),
         deviceActionsEnabled: deviceActionConfig.enabled === true,
         allowedDeviceActions: [
           ...TOGGLEABLE_ACTIONS.filter(action => deviceActionConfig.actions[action] === true),
