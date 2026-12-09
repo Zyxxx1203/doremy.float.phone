@@ -720,10 +720,16 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             deviceAction: {
               action: "appLock",
               args: {
-                appFilter: String(rule.payloadFilter || chosenTool?.args?.app || "").replace("{payload}", "").trim(),
+                appFilter: String(chosenTool?.args?.app || rule.payloadFilter || "").replace("{payload}", "").trim(),
                 durationMinutes: Number(chosenTool?.args?.durationMinutes ?? 30),
-                characterId: String(chosenTool?.characterId || ""),
-                characterName: loadCharacters().find(character => character.id === chosenTool?.characterId)?.name || "角色",
+                characterId: String(chosenTool?.characterId || rule.actions.chat?.characterId || ""),
+                characterName: loadCharacters().find(character => character.id === (chosenTool?.characterId || rule.actions.chat?.characterId))?.name || "角色",
+                sessionId: (() => {
+                  const characterId = String(chosenTool?.characterId || rule.actions.chat?.characterId || "");
+                  const contactIds = new Set(chatContacts.filter(contact => contact.characterId === characterId).map(contact => contact.id));
+                  return chatSessions.find(session => session.characterId === characterId || session.contactId === characterId || contactIds.has(session.contactId))?.id || "";
+                })(),
+                style: chosenTool?.args?.style && typeof chosenTool.args.style === "object" ? chosenTool.args.style : {},
               },
             },
           } : {}),
@@ -3030,7 +3036,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
                   })} />
                 调用一个工具
               </label>
-              <p className="rb-help">这里执行已在工具箱启用的内置能力、REST/组合工具、MCP 或自定义 APP 工具。规则在小手机运行时调用工具执行器；界面完全关闭后，目前不会在原生后台任意执行工具，只有单独支持的手电筒规则例外。</p>
+              <p className="rb-help">这里执行已在工具箱启用的内置能力、REST/组合工具、MCP 或自定义 APP 工具。规则在小手机运行时调用工具执行器；界面完全关闭后，目前不会在原生后台任意执行工具，角色应用限制与部分设备动作有专门的原生执行通道。</p>
               {editing.actions.tool ? (
                 <div className="rb-action-body">
                   {availableTools.length === 0 ? (
