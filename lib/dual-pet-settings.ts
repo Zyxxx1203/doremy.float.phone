@@ -24,8 +24,17 @@ export type DualPetSettings = {
   recordInteractions: boolean;
   /** Extra requirements appended when the character's AI writes lines for the library. */
   lineAiHint: string;
+  customColorSwatches: string[];
 };
 export const PET_PART_LIMITS = { hair: 20, features: 8, clothing: 12, accessory: 10 } as const;
+export const PET_COLOR_PRESETS = [
+  { id: "sakura", label: "樱花奶霜", colors: { skin:"#f6d9cf", hair:"#76566d", eyes:"#8b647d", outfitMain:"#f4dce7", outfitSecondary:"#e8e3f3", outfitAccent:"#c78cae", outfitExtra:"#d8b8c9", hairAccessory:"#e7c6d8", prop:"#b99aae" } },
+  { id: "ocean", label: "海盐雾蓝", colors: { skin:"#f1d6c4", hair:"#46566f", eyes:"#64839a", outfitMain:"#cbdce8", outfitSecondary:"#e9edf0", outfitAccent:"#829fb5", outfitExtra:"#a9c2cf", hairAccessory:"#d3c5dc", prop:"#8299a8" } },
+  { id: "matcha", label: "抹茶拿铁", colors: { skin:"#f1d9c6", hair:"#665b48", eyes:"#71836a", outfitMain:"#d9e2ce", outfitSecondary:"#f1e8d6", outfitAccent:"#9eaa83", outfitExtra:"#c5d0b6", hairAccessory:"#d8bd8e", prop:"#929b83" } },
+  { id: "lavender", label: "薰衣草紫", colors: { skin:"#f3d9d0", hair:"#5e526f", eyes:"#8d79a4", outfitMain:"#ded8ee", outfitSecondary:"#f2eaf1", outfitAccent:"#a994c4", outfitExtra:"#c6b6dc", hairAccessory:"#e3c8dc", prop:"#9c8bad" } },
+  { id: "caramel", label: "焦糖可可", colors: { skin:"#eec9ad", hair:"#594235", eyes:"#8c6049", outfitMain:"#d8b99f", outfitSecondary:"#f0e2d0", outfitAccent:"#a87565", outfitExtra:"#c9a47c", hairAccessory:"#d8b77e", prop:"#92735d" } },
+  { id: "berry", label: "莓果奶油", colors: { skin:"#f4d7cd", hair:"#493f58", eyes:"#936b88", outfitMain:"#e9cbd8", outfitSecondary:"#f4e8e8", outfitAccent:"#a86f91", outfitExtra:"#d6a9bd", hairAccessory:"#dfc2d0", prop:"#96788e" } },
+] as const;
 export const OUTFIT_COLOR_PRESETS = [
   { id: "cream", label: "奶油日常", main: "#f4eadb", secondary: "#dfe8f5", accent: "#c9798e" },
   { id: "berry", label: "莓果甜酷", main: "#efd6dc", secondary: "#4e5568", accent: "#e0a84e" },
@@ -208,7 +217,8 @@ export function saveDualPetSettings(settings: DualPetSettings): DualPetSettings 
     moodStateNames: typeof settings.moodStateNames === "string" && settings.moodStateNames.trim() ? settings.moodStateNames.slice(0, 80) : DEFAULT_DUAL_PET_SETTINGS.moodStateNames,
     recordInteractions: settings.recordInteractions !== false,
     followWhileHolding: settings.followWhileHolding === true,
-    lineAiHint: typeof settings.lineAiHint === "string" ? settings.lineAiHint.slice(0, 500) : "" };
+    lineAiHint: typeof settings.lineAiHint === "string" ? settings.lineAiHint.slice(0, 500) : "",
+    customColorSwatches: Array.isArray(settings.customColorSwatches) ? [...new Set(settings.customColorSwatches.filter(value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)))].slice(0, 48) : [] };
   if (typeof window !== "undefined") { kvSet(KEY,JSON.stringify(next)); window.dispatchEvent(new CustomEvent("dual-pet-settings-updated")); }
   return next;
 }
