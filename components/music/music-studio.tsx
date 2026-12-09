@@ -205,6 +205,10 @@ export default function MusicStudio() {
   const noteOn = useCallback(async (pitch: number) => {
     if (playing || activeKeys.current.has(pitch)) return;
     if (!ready && !(await ensureAudio())) return;
+    if (instrument === "piano" || instrument === "guitar" || instrument === "violin") {
+      const sampled = await engine.preloadInstrument(instrument);
+      if (!sampled) setMessage("采样音源暂不可用，已切换备用音色");
+    }
     const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     activeKeys.current.set(pitch, id);
     const trackId = selectedTrackId;
@@ -294,7 +298,7 @@ export default function MusicStudio() {
     const mixedEvents = audibleTracks.flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
     const combinedEvents = [...mixedEvents, ...patternEvents];
     if (!combinedEvents.length) return;
-    engine.playSequence(combinedEvents, bpm, () => {
+    await engine.playSequence(combinedEvents, bpm, () => {
       setPlaying(false);
       setMessage("播放完成");
     });
