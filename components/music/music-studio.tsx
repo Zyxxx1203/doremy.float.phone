@@ -694,6 +694,7 @@ export default function MusicStudio() {
         <label className="ms-label" htmlFor="ms-haimian-voice">角色音色 voice_id（数字）</label>
         <input id="ms-haimian-voice" inputMode="numeric" value={haimianConfig.voiceId} onChange={(event) => setHaimianConfig((current) => ({ ...current, voiceId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="克隆完成后得到的数字 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
         <div className="ms-label">参考歌曲信息</div>
+        <div role="note" style={{ margin: "0 0 10px", padding: 10, borderRadius: 10, background: "#fff7e9", color: "#8a6738", fontSize: 11, lineHeight: 1.65 }}>这里必须填写海绵音乐页面导入的<strong>带清晰主唱人声的原曲</strong>。纯伴奏、工作室导出的五轨 MIDI/WAV，单纯转成 MP3 也不能当作有效翻唱参考；海绵会依照参考歌曲的旋律和人声轨翻唱。当前版本还不能把 TA 自己编的纯器乐工程自动变成歌声导唱。</div>
         <input inputMode="numeric" aria-label="参考歌曲 item_id" value={haimianConfig.itemId} onChange={(event) => setHaimianConfig((current) => ({ ...current, itemId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="item_id（必填）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
         <details style={{ marginBottom: 9 }}>
           <summary style={{ color: "#806b88", fontSize: 11, cursor: "pointer" }}>不想手动抄字段？粘贴导入响应自动识别</summary>
