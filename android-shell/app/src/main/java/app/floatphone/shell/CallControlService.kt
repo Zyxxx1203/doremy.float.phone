@@ -258,6 +258,16 @@ class CallControlService : AccessibilityService() {
 
     private fun enqueueEvent(event: JSONObject) {
         val id = event.optString("id")
+        // 本机现实桥先执行：应用时长/前台停留属于手机本地事件，不应等待 Supabase
+        // 接单、模型调用或推送回执后才触发设备动作。云端仅作为角色对话/跨端同步补充。
+        runCatching {
+            NativeRealityBridge.capture(
+                applicationContext,
+                event.optString("type"),
+                event.optString("payload"),
+                id,
+            )
+        }
         synchronized(pendingLock) {
             val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val queue = try { JSONArray(prefs.getString(QUEUE_KEY, "[]") ?: "[]") } catch (_: Throwable) { JSONArray() }
