@@ -53,6 +53,21 @@ object NativeRealityStateMonitor {
         schedule(app, nextAt)
     }
 
+    /** Keep native baselines aligned with the existing foreground/web sampler. */
+    @Synchronized
+    fun observeWebSnapshot(context: Context, json: String) {
+        val snapshot = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val battery = snapshot.optJSONObject("battery") ?: JSONObject()
+        val network = snapshot.optJSONObject("network") ?: JSONObject()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val edit = prefs.edit().putLong("web_snapshot_at", System.currentTimeMillis())
+        val percent = battery.optInt("percent", -1)
+        if (percent in 0..100) edit.putInt("last_battery_percent", percent)
+        val type = network.optString("type", "")
+        if (type.isNotBlank()) edit.putString("last_network_type", type)
+        edit.apply()
+    }
+
     @Synchronized
     fun onAlarm(context: Context) {
         val app = context.applicationContext
@@ -62,8 +77,17 @@ object NativeRealityStateMonitor {
         if (!source.getBoolean("enabled", false) || (!batteryEnabled && !networkEnabled)) return
 
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val snapshot = PerceptionBridge(app).snapshotJson().let(::JSONObject)
         val now = System.currentTimeMillis()
+        val lastWebSample = prefs.getLong("web_snapshot_at", 0L)
+        // WebView 仍在采样时让网页引擎负责事件判定，避免同一状态变化双重触发。
+        // 不推进本机基线：若 WebView 此后关闭，下一轮原生采样仍能补到这次变化。
+        if (lastWebSample > 0L && now - lastWebSample < 3 * 60 * 1000L) {
+            val nextAt = now + INTERVAL_MS
+            prefs.edit().putLong(KEY_NEXT_AT, nextAt).commit()
+            schedule(app, nextAt)
+            return
+        }
+        val snapshot = JSONObject(PerceptionBridge(app).snapshotJson())
 
         if (batteryEnabled) {
             val battery = snapshot.optJSONObject("battery") ?: JSONObject()
