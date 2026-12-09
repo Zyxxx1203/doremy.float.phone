@@ -97,7 +97,7 @@ object NativeRealityBridge {
                 else template
             val normalizedSignal = normalizeSignal(type, payload)
             val replyMessage = fillSignalTemplate(selected, type, payload, normalizedSignal).take(360)
-            val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it) }.orEmpty()
+            val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it, payload) }.orEmpty()
             val visibleParts = listOf(actionResult, replyMessage).filter { it.isNotBlank() }
             val message = visibleParts.joinToString("\n").take(500)
             val title = rule.optString("characterName").ifBlank { rule.optString("name", "现实桥") }
@@ -219,13 +219,45 @@ object NativeRealityBridge {
     } catch (_: Throwable) { false }
 
     /** Background rules use an explicit user-controlled allow-list and only native-supported actions. */
-    private fun executeBackgroundDeviceAction(context: Context, prefs: android.content.SharedPreferences, action: JSONObject): String {
+    private fun executeBackgroundDeviceAction(
+        context: Context,
+        prefs: android.content.SharedPreferences,
+        action: JSONObject,
+        payload: String,
+    ): String {
         if (!prefs.getBoolean(KEY_DEVICE_ACTIONS_ENABLED, false)) return "未执行设备动作：设置中的「操作设备」总开关未开启"
         val name = action.optString("action", "").trim()
         val allowed = readArray(prefs.getString(KEY_ALLOWED_DEVICE_ACTIONS, "[]"))
         if ((0 until allowed.length()).none { allowed.optString(it) == name }) return "未执行设备动作：该动作未在设置中明确授权"
-        if (name != "torch") return "未执行设备动作：该动作暂不支持原生后台自动执行，请保持小手机运行中"
         val args = action.optJSONObject("args") ?: JSONObject()
+        if (name == "appLock") {
+            val filter = args.optString("appFilter", "").trim()
+            val app = context.packageManager.getInstalledApplications(0)
+                .mapNotNull { info ->
+                    val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrDefault("")
+                    if (label.isBlank() || !payload.contains(label, ignoreCase = true)) null
+                    else if (filter.isNotBlank() && !label.contains(filter, ignoreCase = true)) null
+                    else Triple(info.packageName, label, info)
+                }
+                .maxByOrNull { it.second.length }
+                ?: return "应用限制未执行：没有从使用时长事件中识别到目标应用，请把规则关键词填写为准确的应用名"
+            val result = PlayfulAppLockService.start(
+                context.applicationContext,
+                app.first,
+                app.second,
+                args.optString("characterId", ""),
+                args.optString("characterName", "角色"),
+                "",
+                "{}",
+                args.optInt("durationMinutes", 30).coerceIn(1, 360),
+            )
+            return if (result.optBoolean("ok", false)) {
+                "设备动作已执行：已为「${app.second}」开启角色应用限制"
+            } else {
+                "应用限制启动失败：" + result.optString("reason", "手机未能启动原生应用限制服务")
+            }
+        }
+        if (name != "torch") return "未执行设备动作：该动作暂不支持原生后台自动执行"
         val rawOn = args.opt("on")
         val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
         val result = DeviceActionBridge(context.applicationContext).setTorch(on)
