@@ -708,7 +708,7 @@ export function migrateNativeDelayedTasks(): number {
   if (tasks.length === 0) return 0;
   const rules = loadBridgeRules();
   const now = Date.now();
-  const keep = [];
+  const keep: typeof tasks = [];
   let migrated = 0;
   for (const task of tasks) {
     const rule = rules.find(item => item.id === task.ruleId && item.enabled);
