@@ -14,7 +14,7 @@ class BootReceiver : BroadcastReceiver() {
                 // RTC alarms may be invalidated or need recalculation after clock,
                 // timezone, or app-update changes. Restore only this manager here;
                 // do not restart unrelated services on a simple clock adjustment.
-                runCatching { BackgroundEnhancementManager.restore(context) }
+                runCatching { BackgroundEnhancementManager.rescheduleAfterClockChange(context) }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
                 // Restore one-shot reminders first. Background-only intervals restart from boot;
