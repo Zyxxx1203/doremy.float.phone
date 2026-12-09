@@ -700,6 +700,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
           payloadFilter: rule.payloadFilter || "",
           enabled: rule.enabled === true,
           cooldownMinutes: rule.cooldownMinutes || 0,
+          delayMinutes: rule.delayMinutes || 0,
           process: {
             mode: rule.process?.mode || "raw",
             template: rule.process?.mode === "template" ? rule.process?.template || "" : "",
