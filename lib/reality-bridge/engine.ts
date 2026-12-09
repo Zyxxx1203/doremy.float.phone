@@ -646,12 +646,12 @@ export async function processBridgeItem(item: BridgeItem): Promise<BridgeFeedEnt
           const shell = (window as Window & {
             AndroidShell?: {
               scheduleNativeRealityDelay?: (
-                ruleId: string, type: string, payload: string, eventId: string,
+                ruleId: string, type: string, payload: string, eventId: string, dueAt: number,
               ) => boolean;
             };
           }).AndroidShell;
           const nativeQueued = shell?.scheduleNativeRealityDelay?.(
-            rule.id, item.type, item.payload, item.id,
+            rule.id, item.type, item.payload, item.id, 0,
           ) === true;
           if (nativeQueued) {
             entry.actions.push(`${delay} 分钟后由 Android 原生执行（已排队）`);
@@ -687,6 +687,43 @@ export async function processBridgeItem(item: BridgeItem): Promise<BridgeFeedEnt
   if (rules.length === 0 && entry.actions.length === 0) entry.actions.push("仅存档（无匹配规则）");
   appendBridgeFeed(entry);
   return entry;
+}
+
+/**
+ * Android 壳启动后，把旧版本遗留在 IndexedDB 的纯本地延迟任务迁移到 AlarmManager。
+ * 已经过期的任务留给网页调度器立即补跑，AI 任务也留在原有队列中。
+ */
+export function migrateNativeDelayedTasks(): number {
+  if (!isShellEnvironment() || typeof window === "undefined") return 0;
+  const shell = (window as Window & {
+    AndroidShell?: {
+      scheduleNativeRealityDelay?: (
+        ruleId: string, type: string, payload: string, eventId: string, dueAt: number,
+      ) => boolean;
+    };
+  }).AndroidShell;
+  if (!shell?.scheduleNativeRealityDelay) return 0;
+
+  const tasks = loadDelayedTasks();
+  if (tasks.length === 0) return 0;
+  const rules = loadBridgeRules();
+  const now = Date.now();
+  const keep = [];
+  let migrated = 0;
+  for (const task of tasks) {
+    const rule = rules.find(item => item.id === task.ruleId && item.enabled);
+    if (!rule || ruleRequiresCloudAI(rule) || task.dueAt <= now) {
+      keep.push(task);
+      continue;
+    }
+    const ok = shell.scheduleNativeRealityDelay(
+      rule.id, task.item.type, task.item.payload, task.id, task.dueAt,
+    ) === true;
+    if (ok) migrated += 1;
+    else keep.push(task);
+  }
+  if (migrated > 0) saveDelayedTasks(keep);
+  return migrated;
 }
 
 /**
