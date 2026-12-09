@@ -56,6 +56,7 @@ object NativeRealityDelayManager {
         payload: String,
         sourceEventId: String,
         delayMinutes: Long,
+        dueAtOverride: Long = 0L,
     ): String? {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -68,7 +69,8 @@ object NativeRealityDelayManager {
             .put("type", type)
             .put("payload", payload.take(1200))
             .put("sourceEventId", sourceEventId)
-            .put("dueAt", System.currentTimeMillis() + minutes * 60_000L)
+            .put("dueAt", dueAtOverride.takeIf { it > System.currentTimeMillis() }
+                ?: (System.currentTimeMillis() + minutes * 60_000L))
             .put("createdAt", System.currentTimeMillis())
         while (tasks.length() >= MAX_TASKS) {
             val oldest = tasks.optJSONObject(0)
