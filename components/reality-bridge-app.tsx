@@ -687,7 +687,12 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
         const canSyncTorch = !!chosenAction && chosenAction.action === "torch"
           && deviceActionConfig.enabled === true
           && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
-        const canSyncAction = canSyncTorch || isNativeAppLock;
+        const nativeBackgroundActions = ["torch", "volume", "brightness", "dnd"];
+        const canSyncNativeAction = !!chosenAction
+          && nativeBackgroundActions.includes(chosenAction.action)
+          && deviceActionConfig.enabled === true
+          && deviceActionConfig.actions[chosenAction.action as keyof typeof deviceActionConfig.actions] === true;
+        const canSyncAction = canSyncNativeAction || isNativeAppLock;
         return {
           id: rule.id,
           name: rule.name,
@@ -709,7 +714,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             return chatSessions.find(session => session.characterId === characterId || session.contactId === characterId || contactIds.has(session.contactId))?.id || "";
           })(),
           characterName: loadCharacters().find(character => character.id === rule.actions.chat?.characterId)?.name || "",
-          ...(canSyncTorch ? { deviceAction: { action: chosenAction!.action, args: chosenAction!.args ?? {} } } : {}),
+          ...(canSyncNativeAction ? { deviceAction: { action: chosenAction!.action, args: chosenAction!.args ?? {} } } : {}),
           ...(isNativeAppLock ? {
             deviceAction: {
               action: "appLock",
