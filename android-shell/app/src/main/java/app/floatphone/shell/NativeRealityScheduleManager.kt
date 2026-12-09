@@ -102,6 +102,29 @@ object NativeRealityScheduleManager {
         if (changed) prefs.edit().putString(KEY_RULES, rules.toString()).commit()
     }
 
+    /** Recalculate wall-clock schedules after the user changes local time or timezone. */
+    @Synchronized
+    fun rescheduleAfterClockChange(context: Context) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rules = readRules(prefs.getString(KEY_RULES, "[]"))
+        val now = System.currentTimeMillis()
+        for (i in 0 until rules.length()) {
+            val item = rules.optJSONObject(i) ?: continue
+            if (!item.optBoolean("enabled", false)) continue
+            val id = item.optString("id").trim()
+            val schedule = item.optJSONObject("schedule") ?: continue
+            if (id.isEmpty()) continue
+            val nextAt = when (schedule.optString("kind")) {
+                "daily", "weekly" -> nextOccurrence(schedule, now)
+                else -> item.optLong("nextAt", 0L).takeIf { it > now } ?: nextOccurrence(schedule, now)
+            }
+            item.put("nextAt", nextAt)
+            scheduleAt(app, id, nextAt)
+        }
+        prefs.edit().putString(KEY_RULES, rules.toString()).commit()
+    }
+
     @Synchronized
     fun onAlarm(context: Context, ruleId: String) {
         val app = context.applicationContext
