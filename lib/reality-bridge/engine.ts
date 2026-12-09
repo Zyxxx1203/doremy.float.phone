@@ -20,6 +20,7 @@ import { appendCustomAppTimelineEntry } from "../custom-app-storage";
 import { upsertCalendarScheduleItem } from "../calendar-storage";
 import { getWeekStartIso } from "../calendar-utils";
 import { sendBrowserNotification } from "../browser-notification";
+import { isShellEnvironment } from "../shell-detect";
 import { dispatchChatMessageNotice } from "../chat-notification-events";
 import { createShortcutCommand } from "../shortcut-command-client";
 import { runDeviceAction } from "../device-action";
@@ -48,6 +49,10 @@ import {
 } from "./delayed-queue";
 
 const BRIDGE_SOURCE = { id: "reality_bridge", name: "现实桥" };
+
+function ruleRequiresCloudAI(rule: BridgeRule): boolean {
+  return rule.process?.mode === "ai" || rule.actions.chat?.requestReply === true;
+}
 
 function fillTemplate(template: string, item: BridgeItem): string {
   return template
@@ -778,7 +783,11 @@ function isScheduleDue(
  * @returns 本次真正触发的规则数（调度器据此决定要不要刷新界面）
  */
 export async function runDueScheduledRules(): Promise<number> {
-  const rules = loadBridgeRules().filter(rule => rule.enabled && rule.schedule);
+  // Android 本机已接管不需要 AI 的定时规则；这里只保留必须生成模型回复的规则，
+  // 避免 WebView 与 AlarmManager 在同一时刻重复执行本地动作。
+  const rules = loadBridgeRules().filter(rule =>
+    rule.enabled && rule.schedule && (!isShellEnvironment() || ruleRequiresCloudAI(rule))
+  );
   if (rules.length === 0) return 0;
 
   let fired = 0;
