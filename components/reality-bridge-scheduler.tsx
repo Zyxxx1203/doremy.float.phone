@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 import { bgSetTimeout } from "@/lib/bg-timer";
 import { hydrateKvDb } from "@/lib/kv-db";
-import { processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages } from "@/lib/reality-bridge/engine";
+import { migrateNativeDelayedTasks, processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages } from "@/lib/reality-bridge/engine";
 import { bridgeConnection, loadBridgeSettings, pullBridgeInbox } from "@/lib/reality-bridge/storage";
 
 export const REALITY_BRIDGE_FEED_UPDATED_EVENT = "reality-bridge-feed-updated";
@@ -29,6 +29,7 @@ async function pollOnce(force = false): Promise<number> {
     // 于是那个开关一关，连「每天早上说句早安」这种纯本地的定时规则
     // 都不会被检查——到点不触发、历史里也没有任何记录（实测反馈）。
     // 注释当时写着「与云端无关」，但代码没做到，这里补上。
+    migrateNativeDelayedTasks();
     const localFired = (await runDueScheduledRules()) + (await runDueDelayedTasks());
 
     // ── 再处理需要云端的那条路 ──
