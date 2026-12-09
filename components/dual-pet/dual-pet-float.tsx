@@ -602,6 +602,13 @@ export function DualPetFloat() {
         const written = isReplyHead(message) ? replyMoodValue(message, petMoodFieldNames(settingsRef.current.moodStateNames)) : null;
         applied = written === null ? touchPetMood(character, stamp) : setPetMoodFromChat(character, written, stamp);
         const raw = String(message.rawResponseText || message.content || "");
+        // Explicit markers let the character speak through the pet bubble without
+        // turning ordinary chat sentences into unexpected popups.
+        const bubbleMatch = raw.match(/(?:\[气泡\]|【气泡】|<bubble>)\s*([\s\S]{1,100}?)\s*(?:\[\/气泡\]|【\/气泡】|<\/bubble>)/i);
+        if (bubbleMatch && character === resolvePetCharacterId(settingsRef.current.roleCharacterId)) {
+          const bubbleText = bubbleMatch[1].replace(/\s+/g, " ").trim().slice(0, 60);
+          if (bubbleText) sayText(bubbleText);
+        }
         const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\s*:\s*["']([^"']{1,24})["']/i)
           || raw.match(/\[(?:emotion|mood|情绪|心情|表情)\s*[:：]\s*([^\]\n]{1,24})\]/i);
         const chatMood = match ? moodFromLabel(match[1]) : null;
