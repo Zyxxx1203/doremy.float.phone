@@ -258,6 +258,7 @@ export function DualPetFloat() {
   const [mood, setMood] = useState<MoodRecord>(() => settlePetMood(resolvePetCharacterId(settings.roleCharacterId)).record);
   const moodRef = useRef(mood);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{x:number;y:number;below:boolean}>({x:180,y:300,below:false});
   const [collapsed, setCollapsed] = useState(false);
   const [roleBubble, setRoleBubble] = useState("");
   const [speechRequest, setSpeechRequest] = useState<{ id: string; text: string } | null>(null);
@@ -946,7 +947,14 @@ export function DualPetFloat() {
     movedDuringDrag.current = false; longPressed.current = false;
     setDragging(who); setPull(0); try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic/test pointer */ }
     if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
-    longPressTimer.current = window.setTimeout(() => { longPressed.current = true; setMenu(who); }, 520);
+    longPressTimer.current = window.setTimeout(() => {
+      longPressed.current = true;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = Math.max(150, Math.min(window.innerWidth - 150, rect.left + rect.width / 2));
+      const below = rect.top < 230;
+      setMenuAnchor({ x, y: below ? rect.bottom + 10 : rect.top - 10, below });
+      setMenu(who);
+    }, 520);
   };
   const onPetPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (!dragStart.current || !dragging || longPressed.current) return;
@@ -1119,8 +1127,8 @@ export function DualPetFloat() {
       {roleBubble && <div ref={bubbleRef} className={apologyOpen ? "dual-pet-speech-bubble raised" : "dual-pet-speech-bubble"} style={{ left: bubbleLeft, "--tail-x": `${Math.max(12, Math.min(bubbleWidth - 12, roleCenterX - bubbleLeft))}px` } as React.CSSProperties}>{roleBubble}<i /></div>}
       {menu && !customActionCg && !kissStage && !hugStage && <>
         <button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} />
-        <div className={`dual-pet-menu-sheet ${menu}`} onPointerDown={event => event.stopPropagation()}>
-          <div className="dual-pet-menu-title">{menu === "role" ? "角色动作" : "我的表情"}</div>
+        <div className={`dual-pet-menu-sheet ${menu}`} style={{ left: menuAnchor.x, top: menuAnchor.y, bottom: "auto", transform: menuAnchor.below ? "translate(-50%, 0)" : "translate(-50%, -100%)" }} onPointerDown={event => event.stopPropagation()}>
+          <div className="dual-pet-menu-title">{menu === "role" ? "角色动作" : "我的表情"}<button type="button" aria-label="关闭菜单" onClick={()=>setMenu(null)} style={{position:"absolute",right:10,top:5,border:0,background:"transparent",fontSize:20,lineHeight:1,color:"#9b8499",padding:4}}>×</button></div>
           <div className="dual-pet-menu-grid">
             {menu === "role"
               ? ACTIONS.map(({ id: actionId, label, icon: Icon }) => {
