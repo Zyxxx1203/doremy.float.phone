@@ -65,7 +65,7 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   allowAutonomousInteractions: true, interactionFrequency: "normal", followWhileHolding: false,
   kissRoleVariant: "03", kissUserVariant: "02",
   roleCharacterId: "", moodStateNames: "心情值,心情,好感度",
-  recordInteractions: true, lineAiHint: "",
+  recordInteractions: true, lineAiHint: "", customColorSwatches: [],
 };
 const enumValues: Record<string, string[]> = {
   body: ["soft","round","slim"],
