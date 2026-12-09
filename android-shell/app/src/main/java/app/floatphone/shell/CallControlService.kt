@@ -327,7 +327,14 @@ class CallControlService : AccessibilityService() {
         if (cloudAccepted) {
             // Realtime push normally arrives quickly. Do not hold the native queue for minutes.
             repeat(6) {
-                if (hasPostedBridgeReceipt(id)) return true
+                if (hasPostedBridgeReceipt(id)) {
+                    NativeRealityBridge.markCloudDelivered(
+                        applicationContext,
+                        event.optString("type"),
+                        event.optString("payload"),
+                    )
+                    return true
+                }
                 try { Thread.sleep(1_500L) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
             }
         }
