@@ -56,6 +56,20 @@ export async function POST(request: Request) {
       if (!/^[\w-]{1,160}$/.test(String(body.taskId || ""))) return jsonError("任务 ID 格式不正确。");
       path = `/jd/api/v1/generate/task/${body.taskId}`;
       break;
+    case "submit-original":
+      if (!body.payload || body.payload.biz_type !== 7 || body.payload.task_type !== 1) {
+        return jsonError("原创歌曲参数不完整：必须包含 biz_type=7 和 task_type=1。");
+      }
+      if ("source_item" in body.payload) return jsonError("原创歌曲不能携带 source_item，避免误走翻唱流程。");
+      if (!Number.isSafeInteger(body.payload.voice_id) || Number(body.payload.voice_id) <= 0) return jsonError("voice_id 必须是正整数。");
+      if (typeof body.payload.lyrics !== "string" || !body.payload.lyrics.trim() || body.payload.lyrics.length > 24000) return jsonError("原创歌词不能为空，且不能超过 24000 字符。");
+      if (typeof body.payload.prompt !== "string" || !body.payload.prompt.trim() || body.payload.prompt.length > 8000) return jsonError("原创歌曲描述不能为空，且不能超过 8000 字符。");
+      if (typeof body.payload.title !== "string" || !body.payload.title.trim() || body.payload.title.length > 120) return jsonError("歌曲标题不能为空，且不能超过 120 字符。");
+      if (body.payload.is_original_prompt !== false) return jsonError("原创模式必须明确使用自定义创作描述。");
+      method = "POST";
+      path = "/jd/api/v1/generate/music";
+      requestPayload = body.payload;
+      break;
     case "submit-cover":
       if (!body.payload || body.payload.biz_type !== 7 || body.payload.task_type !== 1 || !Array.isArray(body.payload.source_item)) {
         return jsonError("翻唱参数不完整：必须包含 biz_type=7、task_type=1 和 source_item 数组。");
