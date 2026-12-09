@@ -679,7 +679,6 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
     const chatSessions = loadChatSessions();
     const chatContacts = loadChatContacts();
     const nativeRules = rules
-      .filter(rule => !rule.schedule)
       .map(rule => {
         const chosenAction = rule.actions.deviceAction;
         const chosenTool = rule.actions.tool;
@@ -693,6 +692,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
           id: rule.id,
           name: rule.name,
           matchType: rule.matchType,
+          ...(rule.schedule ? { schedule: rule.schedule } : {}),
           payloadFilter: rule.payloadFilter || "",
           enabled: rule.enabled === true,
           cooldownMinutes: rule.cooldownMinutes || 0,
