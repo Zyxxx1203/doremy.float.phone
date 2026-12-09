@@ -376,6 +376,14 @@ export default function MusicStudio() {
       const progress = Number(payload.progress ?? 0);
       if (Number(task.status) === 3 || (vid && progress >= 100)) {
         if (!vid) throw new Error("任务已结束，但没有返回成品 vid。请在海绵音乐任务记录中检查。");
+        const expectedSourceVid = haimianConfig.referenceVid.trim();
+        const actualSourceVid = typeof payload.source_vid === "string" ? payload.source_vid : "";
+        if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
+          throw new Error("海绵音乐返回的 source_vid 与你选择的参考歌曲不一致。为避免把错误版本当成角色翻唱，已停止获取成品；请检查 item_id / vid 后重试。");
+        }
+        if (expectedSourceVid && !actualSourceVid) {
+          setHaimianStatus("任务已完成，但响应中没有 source_vid，暂时无法自动核验参考歌曲。请到海绵音乐任务记录核对 source_vid 是否等于你填写的 vid。");
+        }
         return vid;
       }
       if ([4, 5].includes(Number(task.status))) {
