@@ -32,7 +32,10 @@ const SAMPLE_ROOTS: Partial<Record<StudioInstrument, SampleRoot[]>> = {
   ],
 };
 
-const SAMPLE_BASE = "https://raw.githubusercontent.com/nbrosowsky/tonejs-instruments/master/samples";
+const SAMPLE_BASES = [
+  "https://cdn.jsdelivr.net/gh/nbrosowsky/tonejs-instruments@master/samples",
+  "https://raw.githubusercontent.com/nbrosowsky/tonejs-instruments/master/samples",
+];
 const audioDataCache = new Map<string, Promise<ArrayBuffer>>();
 const decodedCache = new WeakMap<BaseAudioContext, Map<string, Promise<AudioBuffer>>>();
 
@@ -46,7 +49,7 @@ export function getStudioSampleRoot(instrument: StudioInstrument, pitch: number)
 
 function sampleUrl(instrument: StudioInstrument, root: SampleRoot): string {
   const folder = instrument === "guitar" ? "guitar-acoustic" : instrument;
-  return `${SAMPLE_BASE}/${folder}/${root.file}.mp3`;
+  return `${SAMPLE_BASES[0]}/${folder}/${root.file}.mp3`;
 }
 
 export function getStudioSampleRoots(instrument: StudioInstrument): SampleRoot[] {
@@ -70,10 +73,20 @@ export async function loadStudioSample(
   if (!decoded) {
     let audioData = audioDataCache.get(url);
     if (!audioData) {
-      audioData = fetch(url, { cache: "force-cache" }).then(async (response) => {
-        if (!response.ok) throw new Error(`采样下载失败：${response.status}`);
-        return response.arrayBuffer();
-      });
+      audioData = (async () => {
+        let lastError: unknown;
+        for (const base of SAMPLE_BASES) {
+          const sourceUrl = url.replace(SAMPLE_BASES[0], base);
+          try {
+            const response = await fetch(sourceUrl, { cache: "force-cache", signal: AbortSignal.timeout(12000) });
+            if (!response.ok) throw new Error(`采样下载失败：${response.status}`);
+            return await response.arrayBuffer();
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw lastError instanceof Error ? lastError : new Error("采样下载失败");
+      })();
       audioDataCache.set(url, audioData);
     }
     decoded = audioData.then((data) => context.decodeAudioData(data.slice(0)));
