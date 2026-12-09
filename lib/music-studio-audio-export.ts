@@ -35,10 +35,10 @@ async function addTone(
     noise.buffer = buffer;
     const filter = context.createBiquadFilter();
     filter.type = pitch === 36 ? "lowpass" : pitch === 42 ? "highpass" : "bandpass";
-    filter.frequency.value = pitch === 36 ? 130 : pitch === 42 ? 8500 : 1800;
+    filter.frequency.value = pitch === 36 ? (tone === "punchy" ? 180 : 125) : pitch === 42 ? 8500 : tone === "lofi" ? 1200 : 2100;
     const drumGain = context.createGain();
-    drumGain.gain.setValueAtTime(pitch === 36 ? 0.9 : 0.55, startAt);
-    drumGain.gain.exponentialRampToValueAtTime(0.001, startAt + (pitch === 36 ? 0.18 : 0.13));
+    drumGain.gain.setValueAtTime(pitch === 36 ? 0.5 : pitch === 42 ? 0.22 : 0.42, startAt);
+    drumGain.gain.exponentialRampToValueAtTime(0.001, startAt + (pitch === 42 ? 0.055 : tone === "lofi" ? 0.19 : 0.13));
     noise.connect(filter).connect(drumGain).connect(gain);
     noise.start(startAt);
     noise.stop(startAt + 0.23);
