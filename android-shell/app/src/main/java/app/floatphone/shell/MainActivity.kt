@@ -2701,7 +2701,12 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
         /** 设备状态快照 JSON：{ battery:{percent,charging}, network:{type,metered} }。 */
         @JavascriptInterface
-        fun getPerceptionSnapshot(): String = perception.snapshotJson()
+        fun getPerceptionSnapshot(): String {
+            val snapshot = perception.snapshotJson()
+            // 网页仍在正常采样时由网页引擎负责阈值/限流；原生闹钟只接管 WebView 停止采样后的空窗。
+            runCatching { NativeRealityStateMonitor.observeWebSnapshot(this@MainActivity, snapshot) }
+            return snapshot
+        }
 
         /** 包名 → 应用显示名；取不到返回空串。 */
         @JavascriptInterface
@@ -2741,11 +2746,16 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                 .putInt("thresholdMinutes", threshold)
                 .putInt("usageSignalMinutes", config.optInt("usageSignalMinutes", 60).coerceIn(0, 720))
                 .putString("usageOverrides", config.optJSONArray("usageOverrides")?.toString() ?: "[]")
+                .putBoolean("batteryEnabled", config.optBoolean("batteryEnabled", false))
+                .putBoolean("networkEnabled", config.optBoolean("networkEnabled", false))
+                .putInt("batteryLowPercent", config.optInt("batteryLowPercent", 20).coerceIn(1, 99))
+                .putInt("batteryStepPercent", config.optInt("batteryStepPercent", 5).coerceIn(1, 50))
                 .putString("ruleFilters", config.optJSONArray("ruleFilters")?.toString() ?: "[]")
                 .putString("targetPackage", config.optString("targetPackage", "").take(160))
                 .putString("targetFilter", config.optString("targetFilter", "").take(160))
                 .putLong("updatedAt", System.currentTimeMillis())
                 .apply()
+            NativeRealityStateMonitor.configure(this@MainActivity)
             true
         } catch (_: Throwable) {
             false
@@ -2755,6 +2765,20 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun configureNativeRealityBridge(json: String): Boolean =
             NativeRealityBridge.configure(this@MainActivity, json)
+
+        /** 将 WebView 产生的纯本地延迟规则交给持久化 AlarmManager。 */
+        @JavascriptInterface
+        fun scheduleNativeRealityDelay(ruleId: String, type: String, payload: String, eventId: String, dueAt: Long): Boolean {
+            if (!isTrustedShellPage()) return false
+            return NativeRealityBridge.scheduleDelayedFromWeb(
+                this@MainActivity,
+                ruleId.take(160),
+                type.take(120),
+                payload.take(1200),
+                eventId.take(200),
+                dueAt,
+            )
+        }
 
         /** 读取本机现实桥执行流水，供网页诊断面板显示。 */
         @JavascriptInterface
@@ -2898,21 +2922,43 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun appLockStart(json: String): String = runCatching {
             val o = JSONObject(json)
-            PlayfulAppLockService.start(
-                this@MainActivity,
-                o.optString("target"),
-                o.optString("label"),
-                o.optString("charId"),
-                o.optString("charName"),
-                o.optString("avatar"),
-                o.optJSONObject("style")?.toString() ?: "{}",
-                o.optInt("durationMinutes", 30),
-                o.optString("sessionId"),
-            ).toString()
+            val targets = o.optJSONArray("targets")
+            if (targets != null && targets.length() > 0) {
+                val targetList = (0 until targets.length()).map { targets.optString(it) }
+                val labelsObject = o.optJSONObject("labels") ?: JSONObject()
+                val labels = targetList.associateWith { labelsObject.optString(it, it) }
+                PlayfulAppLockService.startTargets(
+                    this@MainActivity, targetList, labels, o.optString("charId"),
+                    o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            } else {
+                PlayfulAppLockService.start(
+                    this@MainActivity, o.optString("target"), o.optString("label"),
+                    o.optString("charId"), o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            }
         }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "小手段启动失败").toString() }
 
         @JavascriptInterface
-        fun appLockStop(): String = PlayfulAppLockService.stop(this@MainActivity).toString()
+        fun appLockSchedule(json: String): String = runCatching {
+            val o = JSONObject(json)
+            PlayfulAppLockScheduler.schedule(
+                this@MainActivity, o.optString("id"), o.optLong("startAt"), o.optLong("endAt"),
+                o.optString("targets", "[]"), o.optString("labels", "{}"), o.optString("charId"),
+                o.optString("charName"), o.optString("avatar"), o.optString("style", "{}"),
+                o.optString("sessionId"),
+            ).toString()
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "定时锁应用失败").toString() }
+
+        @JavascriptInterface
+        fun appLockScheduleCancel(id: String): Boolean = PlayfulAppLockScheduler.cancel(this@MainActivity, id)
+
+        @JavascriptInterface
+        fun appLockStop(): String { PlayfulAppLockScheduler.cancelAll(this@MainActivity); return PlayfulAppLockService.stop(this@MainActivity).toString() }
 
         @JavascriptInterface
         fun appLockTemporaryPass(minutes: Int): String =

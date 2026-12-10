@@ -20,6 +20,7 @@ import { appendCustomAppTimelineEntry } from "../custom-app-storage";
 import { upsertCalendarScheduleItem } from "../calendar-storage";
 import { getWeekStartIso } from "../calendar-utils";
 import { sendBrowserNotification } from "../browser-notification";
+import { isShellEnvironment } from "../shell-detect";
 import { dispatchChatMessageNotice } from "../chat-notification-events";
 import { createShortcutCommand } from "../shortcut-command-client";
 import { runDeviceAction } from "../device-action";
@@ -48,6 +49,10 @@ import {
 } from "./delayed-queue";
 
 const BRIDGE_SOURCE = { id: "reality_bridge", name: "现实桥" };
+
+function ruleRequiresCloudAI(rule: BridgeRule): boolean {
+  return rule.process?.mode === "ai" || rule.actions.chat?.requestReply === true;
+}
 
 function fillTemplate(template: string, item: BridgeItem): string {
   return template
@@ -400,9 +405,14 @@ async function runActions(rule: BridgeRule, item: BridgeItem, text: string): Pro
       toolArgs[key] = typeof value === "string" ? fillTemplate(value, item) : value;
     }
     const toolName = actions.tool.name;
+    // 现实桥的原生应用锁规则使用稳定的桥接别名 startAppLock，
+    // 但通用工具执行器注册的真实内置子工具名是「锁应用」。
+    // 试跑与前台真实事件都必须经过同一个工具执行器，才能实际调用 Android 锁应用服务，
+    // 而不是把桥接别名直接丢给工具箱后得到「动作未找到」。
+    const executableToolName = toolName === "startAppLock" ? "锁应用" : toolName;
     try {
       const { executeToolCalls } = await import("../tool-executor");
-      const results = await executeToolCalls([{ name: toolName, args: toolArgs }], {
+      const results = await executeToolCalls([{ name: executableToolName, args: toolArgs }], {
         appId: "chat",
         sourceEngine: "chat",
         characterId: actions.tool.characterId || actions.chat?.characterId,
@@ -635,8 +645,25 @@ export async function processBridgeItem(item: BridgeItem): Promise<BridgeFeedEnt
       if (text !== item.payload) entry.processed = text.slice(0, 2000);
       const delay = Math.max(0, Number(rule.delayMinutes) || 0);
       if (delay > 0) {
-        // 延迟执行：加工结果先存起来，到点直接用它，不再加工一次
-        // （否则「AI 先处理」会在延迟前后各跑一遍模型，结果还可能不一样）。
+        // Android 壳把不需要 AI 的延迟规则交给原生 AlarmManager；
+        // AI 规则仍保留 Web/云端加工结果队列，避免在本机重新生成模型文本。
+        if (isShellEnvironment() && !ruleRequiresCloudAI(rule)) {
+          const shell = (window as Window & {
+            AndroidShell?: {
+              scheduleNativeRealityDelay?: (
+                ruleId: string, type: string, payload: string, eventId: string, dueAt: number,
+              ) => boolean;
+            };
+          }).AndroidShell;
+          const nativeQueued = shell?.scheduleNativeRealityDelay?.(
+            rule.id, item.type, item.payload, item.id, 0,
+          ) === true;
+          if (nativeQueued) {
+            entry.actions.push(`${delay} 分钟后由 Android 原生执行（已排队）`);
+            continue;
+          }
+        }
+        // 浏览器/PWA 或 AI 规则：加工结果先存起来，到点直接用它，不再加工一次。
         const task = enqueueDelayedTask({
           ruleId: rule.id,
           ruleName: rule.name,
@@ -665,6 +692,43 @@ export async function processBridgeItem(item: BridgeItem): Promise<BridgeFeedEnt
   if (rules.length === 0 && entry.actions.length === 0) entry.actions.push("仅存档（无匹配规则）");
   appendBridgeFeed(entry);
   return entry;
+}
+
+/**
+ * Android 壳启动后，把旧版本遗留在 IndexedDB 的纯本地延迟任务迁移到 AlarmManager。
+ * 已经过期的任务留给网页调度器立即补跑，AI 任务也留在原有队列中。
+ */
+export function migrateNativeDelayedTasks(): number {
+  if (!isShellEnvironment() || typeof window === "undefined") return 0;
+  const shell = (window as Window & {
+    AndroidShell?: {
+      scheduleNativeRealityDelay?: (
+        ruleId: string, type: string, payload: string, eventId: string, dueAt: number,
+      ) => boolean;
+    };
+  }).AndroidShell;
+  if (!shell?.scheduleNativeRealityDelay) return 0;
+
+  const tasks = loadDelayedTasks();
+  if (tasks.length === 0) return 0;
+  const rules = loadBridgeRules();
+  const now = Date.now();
+  const keep: typeof tasks = [];
+  let migrated = 0;
+  for (const task of tasks) {
+    const rule = rules.find(item => item.id === task.ruleId && item.enabled);
+    if (!rule || ruleRequiresCloudAI(rule) || task.dueAt <= now) {
+      keep.push(task);
+      continue;
+    }
+    const ok = shell.scheduleNativeRealityDelay(
+      rule.id, task.item.type, task.item.payload, task.id, task.dueAt,
+    ) === true;
+    if (ok) migrated += 1;
+    else keep.push(task);
+  }
+  if (migrated > 0) saveDelayedTasks(keep);
+  return migrated;
 }
 
 /**
@@ -778,7 +842,11 @@ function isScheduleDue(
  * @returns 本次真正触发的规则数（调度器据此决定要不要刷新界面）
  */
 export async function runDueScheduledRules(): Promise<number> {
-  const rules = loadBridgeRules().filter(rule => rule.enabled && rule.schedule);
+  // Android 本机已接管不需要 AI 的定时规则；这里只保留必须生成模型回复的规则，
+  // 避免 WebView 与 AlarmManager 在同一时刻重复执行本地动作。
+  const rules = loadBridgeRules().filter(rule =>
+    rule.enabled && rule.schedule && (!isShellEnvironment() || ruleRequiresCloudAI(rule))
+  );
   if (rules.length === 0) return 0;
 
   let fired = 0;

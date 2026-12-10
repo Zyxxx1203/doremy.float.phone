@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
-import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
+import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, loadChatSessions, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import { composeHugSprites, composeKissSprites, composePet, type HugLayer, type SpriteBox } from "@/lib/dual-pet-compositor";
 import { holdingGeometry } from "@/lib/dual-pet-fit";
@@ -258,6 +258,7 @@ export function DualPetFloat() {
   const [mood, setMood] = useState<MoodRecord>(() => settlePetMood(resolvePetCharacterId(settings.roleCharacterId)).record);
   const moodRef = useRef(mood);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{x:number;y:number;below:boolean}>({x:180,y:300,below:false});
   const [collapsed, setCollapsed] = useState(false);
   const [roleBubble, setRoleBubble] = useState("");
   const [speechRequest, setSpeechRequest] = useState<{ id: string; text: string } | null>(null);
@@ -601,6 +602,7 @@ export function DualPetFloat() {
         const written = isReplyHead(message) ? replyMoodValue(message, petMoodFieldNames(settingsRef.current.moodStateNames)) : null;
         applied = written === null ? touchPetMood(character, stamp) : setPetMoodFromChat(character, written, stamp);
         const raw = String(message.rawResponseText || message.content || "");
+        // Chat messages stay in chat. They must never be parsed into pet bubbles.
         const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\s*:\s*["']([^"']{1,24})["']/i)
           || raw.match(/\[(?:emotion|mood|情绪|心情|表情)\s*[:：]\s*([^\]\n]{1,24})\]/i);
         const chatMood = match ? moodFromLabel(match[1]) : null;
@@ -667,6 +669,7 @@ export function DualPetFloat() {
   /** A bonk ends with the role making up; the user is angry for a moment only. */
   const conflict = (current: PetState) => {
     const stamp = Date.now();
+    requestInteractionChatReaction("爆锤");
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA.bonk);
     logEvent("bonk", say("bonk"));
@@ -678,13 +681,43 @@ export function DualPetFloat() {
       if (reached) say("apology");
     }, 2300);
   };
+  /** Send one normal chat turn for a real user-initiated pet interaction.
+   * No bubble payload is requested or derived from the assistant message. */
+  const requestInteractionChatReaction = (action: string) => {
+    const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const sessions = loadChatSessions().filter(session =>
+      !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
+    );
+    const activeSessionId = getActiveChatSessionId();
+    const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
+    if (!session) return;
+    // Local-only gate: probabilistic early reply, with a hard maximum interval.
+    // This runs after a valid private session is found; misses dispatch no model request.
+    const every = settingsRef.current.interactionAiReplyEvery || 8;
+    const counterKey = "ai_phone_dual_pet_ai_reply_miss_count_v1";
+    const previous = Math.max(0, Math.min(every, Number(kvGet(counterKey)) || 0));
+    const current = previous + 1;
+    const shouldReply = current >= every || Math.random() < 1 / every;
+    kvSet(counterKey, shouldReply ? "0" : String(current));
+    if (!shouldReply) return;
+    window.dispatchEvent(new CustomEvent("chat-request-reply", {
+      detail: {
+        sessionId: session.id,
+        characterId: selectedCharacterId,
+        ephemeralSystemNote: `用户刚刚与你的桌宠发生了“${action}”互动。请结合已有聊天上下文和你的角色设定，在聊天室中像正常聊天一样回应这次真实互动。只生成正常聊天消息，不要生成气泡文案、气泡标签或额外结构化字段。`,
+        skipFollowUp: true,
+        allowSleeping: true,
+      },
+    }));
+  };
   /** Starts 牵手 / 亲亲 / 抱抱 and returns what the role pet says for it.
    *  `line` replaces the library line, `category` chooses which list to draw
    *  from, `event` names the chat record (null leaves none). */
-  const startAffection = (current: PetState, action: "hand" | "kiss" | "hug", options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null } = {}) => {
+  const startAffection = (current: PetState, action: "hand" | "kiss" | "hug", options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null; chatReaction?: boolean } = {}) => {
     const stamp = Date.now();
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA[action]);
+    if (options.chatReaction !== false) requestInteractionChatReaction(action === "hand" ? "牵手" : action === "kiss" ? "亲亲" : "抱抱");
     const category = options.category ?? (action === "hand" ? "hold" : action);
     const event = options.event === undefined ? action : options.event;
     const spoken = options.line || pickPetLine(linesRef.current, category);
@@ -767,8 +800,9 @@ export function DualPetFloat() {
       return;
     }
     if (detail.who === "native" && choice === "tap") {
-      // The overlay picked and showed the line itself; it only needs the record.
-      logEvent("tap", typeof detail.text === "string" && detail.text ? detail.text : undefined);
+      // A plain role tap uses only the existing local bubble library.
+      // It never starts an LLM request or creates a chat message.
+      logEvent("tap", say(TAP_CATEGORY[roleShown]));
       return;
     }
     if (detail.who === "native" && choice === "separate") { separate(current); return; }
@@ -782,7 +816,11 @@ export function DualPetFloat() {
       // The two pets were dragged into contact on the overlay.
       const fresh = current.phase !== "holding";
       commit(derive(current, { phase: "holding", action: "hand", showApology: false, apologyUntil: 0, lastInteractionAt: stamp, ...(fresh ? { roleMood: "shy" as Mood, roleMoodUntil: stamp + HOLD_REACTION_MS, userMood: "shy" as Mood, userMoodUntil: stamp + HOLD_REACTION_MS } : {}) }));
-      if (fresh) { bumpMood(2); logEvent("hand", say("hold")); }
+      if (fresh) {
+        bumpMood(2);
+        logEvent("hand", say("hold"));
+        requestInteractionChatReaction("牵手");
+      }
       return;
     }
     if (!["idle", "holding"].includes(current.phase)) return;
@@ -887,6 +925,7 @@ export function DualPetFloat() {
       line: ownWords || undefined,
       category: request.action === "hand" ? "hold" : record as PetLineCategory,
       event: record,
+      chatReaction: false,
     });
     return { ok: true, status: petStatus(), said };
   };
@@ -946,7 +985,14 @@ export function DualPetFloat() {
     movedDuringDrag.current = false; longPressed.current = false;
     setDragging(who); setPull(0); try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic/test pointer */ }
     if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
-    longPressTimer.current = window.setTimeout(() => { longPressed.current = true; setMenu(who); }, 520);
+    longPressTimer.current = window.setTimeout(() => {
+      longPressed.current = true;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = Math.max(150, Math.min(window.innerWidth - 150, rect.left + rect.width / 2));
+      const below = rect.top < 230;
+      setMenuAnchor({ x, y: below ? rect.bottom + 10 : rect.top - 10, below });
+      setMenu(who);
+    }, 520);
   };
   const onPetPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (!dragStart.current || !dragging || longPressed.current) return;
@@ -1119,8 +1165,8 @@ export function DualPetFloat() {
       {roleBubble && <div ref={bubbleRef} className={apologyOpen ? "dual-pet-speech-bubble raised" : "dual-pet-speech-bubble"} style={{ left: bubbleLeft, "--tail-x": `${Math.max(12, Math.min(bubbleWidth - 12, roleCenterX - bubbleLeft))}px` } as React.CSSProperties}>{roleBubble}<i /></div>}
       {menu && !customActionCg && !kissStage && !hugStage && <>
         <button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} />
-        <div className={`dual-pet-menu-sheet ${menu}`} onPointerDown={event => event.stopPropagation()}>
-          <div className="dual-pet-menu-title">{menu === "role" ? "角色动作" : "我的表情"}</div>
+        <div className={`dual-pet-menu-sheet ${menu}`} style={{ left: menuAnchor.x, top: menuAnchor.y, bottom: "auto", transform: menuAnchor.below ? "translate(-50%, 0)" : "translate(-50%, -100%)" }} onPointerDown={event => event.stopPropagation()}>
+          <div className="dual-pet-menu-title">{menu === "role" ? "角色动作" : "我的表情"}<button type="button" aria-label="关闭菜单" onClick={()=>setMenu(null)} style={{position:"absolute",right:10,top:5,border:0,background:"transparent",fontSize:20,lineHeight:1,color:"#9b8499",padding:4}}>×</button></div>
           <div className="dual-pet-menu-grid">
             {menu === "role"
               ? ACTIONS.map(({ id: actionId, label, icon: Icon }) => {

@@ -4,7 +4,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from "react";
 import { Toggle } from "@/components/ui/form";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, OUTFIT_COLOR_PRESETS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
 import { loadCustomActionCgs, saveCustomActionCgs, subscribeCustomActionCgs, fileToActionCg, type CustomActionCgs, type CustomActionKey } from "@/lib/dual-pet-custom";
 import { CHARACTERS_UPDATED_EVENT, loadCharacters } from "@/lib/character-storage";
 import { MOOD_IDLE_DECAY, resolvePetCharacterId, settlePetMood } from "@/lib/dual-pet-mood";
@@ -13,22 +13,69 @@ import type { GeneratedPetLines } from "@/lib/dual-pet-lines-ai";
 type PartKey=keyof PetParts;
 const LABELS:Record<PartKey,string>={hair:"发型",features:"五官",clothing:"服装",accessory:"配饰"};
 const COLOR_LABELS: Record<keyof PetColors,string> = { skin:"皮肤", hair:"头发", eyes:"眼睛", outfitMain:"衣服主色", outfitSecondary:"衣服副色", outfitAccent:"衣服点缀", outfitExtra:"衣服第四色", hairAccessory:"发饰", prop:"道具颜色" };
+const COLOR_RECOMMENDATIONS: Record<keyof PetColors, string[]> = {
+ skin:["#FBE4D8","#F2D2BE","#E8BFA4","#D69B7C","#A96F55","#704936"],
+ hair:["#29252B","#49352F","#76513E","#A87552","#D6B88D","#E7E0D4","#A9A9B5","#C77D9A","#7895B8","#75628F"],
+ eyes:["#332B29","#694A37","#8A6548","#557B69","#527A9B","#777C91","#85699B","#B56F78"],
+ outfitMain:["#F5EBDD","#DDE8F4","#DDEADF","#EBD9E8","#E9D4C8","#39465F","#7A8FA8","#B96F83"],
+ outfitSecondary:["#FFFFFF","#F3E8DD","#DCE4EC","#D7E4D9","#E7DDF0","#B9C6D5","#7A8292"],
+ outfitAccent:["#D77F9E","#C9798E","#D5A24C","#7C8FB5","#8DA88B","#9A6D91","#B96B55"],
+ outfitExtra:["#F0C36A","#D5A24C","#9BB7A2","#A9A0C5","#D7A9B8","#8A9AA8"],
+ hairAccessory:["#E7C6D8","#D5A24C","#C9798E","#8DA88B","#8EA8C7","#B7A0C9"],
+ prop:["#9AA0AA","#8B7566","#D5A24C","#7C8FB5","#8DA88B","#B77D91"]
+};
+const OUTFIT_RECOMMENDATIONS = [
+ {name:"奶油学院",colors:{outfitMain:"#F1E5D2",outfitSecondary:"#FFF9EF",outfitAccent:"#8C6570",outfitExtra:"#C9A66B"}},
+ {name:"雾蓝海盐",colors:{outfitMain:"#AFC5D8",outfitSecondary:"#EAF0F3",outfitAccent:"#526D86",outfitExtra:"#D6B78C"}},
+ {name:"樱桃奶霜",colors:{outfitMain:"#D99AA8",outfitSecondary:"#F8E9E7",outfitAccent:"#873F55",outfitExtra:"#E7C47B"}},
+ {name:"森林茶会",colors:{outfitMain:"#829985",outfitSecondary:"#E8E9D9",outfitAccent:"#465D50",outfitExtra:"#C6A16B"}},
+ {name:"暮紫月光",colors:{outfitMain:"#A99ABF",outfitSecondary:"#EEEAF4",outfitAccent:"#625477",outfitExtra:"#D8B7C5"}},
+ {name:"焦糖可可",colors:{outfitMain:"#B9825F",outfitSecondary:"#F0DDC5",outfitAccent:"#65483B",outfitExtra:"#D5B16E"}},
+ {name:"黑白红",colors:{outfitMain:"#34343B",outfitSecondary:"#F4F1EC",outfitAccent:"#B84F59",outfitExtra:"#B9A6A0"}},
+ {name:"薄荷汽水",colors:{outfitMain:"#9BCFC1",outfitSecondary:"#F2F5E9",outfitAccent:"#4E8D83",outfitExtra:"#F0C77C"}}
+] as const;
 function PersonParts({target,settings,update}:{target:"user"|"role";settings:DualPetSettings;update:(p:Partial<DualPetSettings>)=>void}){
  const parts=target==="user"?settings.userParts:settings.roleParts,colors=target==="user"?settings.userColors:settings.roleColors;
+ const [activeColor,setActiveColor]=useState<keyof PetColors|null>(null);
+ const [hexDraft,setHexDraft]=useState("#76566D");
  const patch=(k:PartKey,v:string)=>update(target==="user"?{userParts:{...settings.userParts,[k]:v}}:{roleParts:{...settings.roleParts,[k]:v}});
  const patchColor=(k:keyof PetColors,v:string)=>update(target==="user"?{userColors:{...settings.userColors,[k]:v}}:{roleColors:{...settings.roleColors,[k]:v}});
- const patchOutfitPreset=(preset:typeof OUTFIT_COLOR_PRESETS[number])=>update(target==="user"?{userColors:{...settings.userColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.userColors.outfitExtra}}:{roleColors:{...settings.roleColors,outfitMain:preset.main,outfitSecondary:preset.secondary,outfitAccent:preset.accent, outfitExtra:settings.roleColors.outfitExtra}});
+ const openColor=(k:keyof PetColors)=>{setHexDraft(colors[k]);setActiveColor(activeColor===k?null:k);};
+ const saveSwatch=()=>{const value=hexDraft.trim();if(/^#[0-9a-f]{6}$/i.test(value)){update({customColorSwatches:[...new Set([...settings.customColorSwatches,value.toLowerCase()])].slice(-48)});patchColor(activeColor!,value.toLowerCase());}};
  return <div style={{display:"grid",gap:10,padding:12,border:"1px solid var(--c-border,#e5dce6)",borderRadius:16}}>
   <div className="card-featured-label">{target==="user"?"我的小人":"角色小人"}</div>
   {(Object.keys(LABELS) as PartKey[]).map(k=><label key={k} style={{display:"grid",gap:4}}><span className="card-featured-label">{LABELS[k]}</span><select className="input" value={parts[k]} onChange={e=>patch(k,e.target.value)}>{k==="accessory"&&<option value="00">无</option>}{Array.from({length:PET_PART_LIMITS[k]},(_,i)=>String(i+1).padStart(2,"0")).map(id=><option key={id} value={id}>{LABELS[k]} {id}</option>)}</select></label>)}
   <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
-   {(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><label key={k} style={{display:"grid",gap:3}}><span className="card-featured-label">{COLOR_LABELS[k]}</span><input aria-label={COLOR_LABELS[k]} type="color" value={colors[k]} onChange={e=>patchColor(k,e.target.value)} style={{width:"100%",height:34,border:0,background:"transparent"}}/></label>)}
-  </div>
-  <div style={{display:"grid",gap:4}}>
-   <span className="card-featured-label">服装推荐配色</span>
-   <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
-    {OUTFIT_COLOR_PRESETS.map(preset=><button key={preset.id} type="button" onClick={()=>patchOutfitPreset(preset)} style={{border:0,borderRadius:10,padding:"5px 8px",fontSize:11,color:"#66576b",background:"#f6edf4"}}>{preset.label}</button>)}
-   </div>
+   {(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><div key={k} style={{display:"grid",gap:5,position:"relative",gridColumn:activeColor===k?"1 / -1":undefined,minWidth:0}}>
+    <span className="card-featured-label">{COLOR_LABELS[k]}</span>
+    <button type="button" aria-label={`选择${COLOR_LABELS[k]}颜色`} aria-expanded={activeColor===k} onClick={()=>openColor(k)} style={{width:"100%",height:36,border:"1px solid #ded3df",borderRadius:10,background:colors[k],cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 9px",color:["#29252B","#332B29","#39465F","#49352F"].includes(colors[k].toUpperCase())?"#fff":"#55485a",fontSize:11,textShadow:"0 1px 2px #ffffff88"}}><span>{colors[k].toUpperCase()}</span><span>▾</span></button>
+    {activeColor===k&&<div style={{gridColumn:"1 / -1",display:"grid",gap:8,padding:10,border:"1px solid #e5d9e6",borderRadius:12,background:"#fffafd",boxShadow:"0 8px 24px #34213a18",zIndex:3}}>
+     <div className="card-featured-label">{COLOR_LABELS[k]} · 推荐色卡</div>
+     <div style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:6}}>
+      {COLOR_RECOMMENDATIONS[k].map(color=><button key={color} type="button" aria-label={color} title={color} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} style={{height:28,borderRadius:8,border:colors[k].toLowerCase()===color.toLowerCase()?"2px solid #6d5576":"1px solid #d9ced9",background:color}}/>)}
+     </div>
+     {(k==="outfitMain"||k==="outfitSecondary"||k==="outfitAccent"||k==="outfitExtra")&&<div style={{display:"grid",gap:7}}>
+      <div className="card-featured-label">服装推荐配色 · 一键搭配</div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:7}}>
+       {OUTFIT_RECOMMENDATIONS.map(preset=><button key={preset.name} type="button" onClick={()=>{const next={...colors,...preset.colors};update(target==="user"?{userColors:next}:{roleColors:next});setActiveColor(null);}} style={{display:"grid",gap:6,padding:8,textAlign:"left",border:"1px solid #e4d8e5",borderRadius:11,background:"#fff",cursor:"pointer"}}>
+        <span style={{fontSize:11,color:"#625265",fontWeight:600}}>{preset.name}</span>
+        <span style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:3}}>{Object.values(preset.colors).map((color,i)=><i key={i} style={{height:17,borderRadius:5,background:color,border:"1px solid #0000000c"}}/>)}</span>
+       </button>)}
+      </div>
+     </div>}
+     <div className="card-featured-label">自定义色号</div>
+     <div style={{display:"grid",gridTemplateColumns:"1fr auto",gap:6}}>
+      <input className="input" aria-label="自定义十六进制色号" value={hexDraft} onChange={e=>setHexDraft(e.target.value)} placeholder="#AABBCC" maxLength={7}/>
+      <button type="button" onClick={()=>{if(/^#[0-9a-f]{6}$/i.test(hexDraft.trim())){patchColor(k,hexDraft.trim().toLowerCase());setActiveColor(null);}}} style={{border:0,borderRadius:9,padding:"6px 10px",fontSize:11,color:"#fff",background:"#9b6f8e"}}>应用</button>
+     </div>
+     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6}}><span className="card-featured-label">我的预设色</span><button type="button" onClick={saveSwatch} disabled={!/^#[0-9a-f]{6}$/i.test(hexDraft.trim())} style={{border:0,borderRadius:9,padding:"5px 8px",fontSize:10,color:"#7a5b70",background:"#f3e8f1",opacity:/^#[0-9a-f]{6}$/i.test(hexDraft.trim())?1:.45}}>保存为预设</button></div>
+     <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+      {settings.customColorSwatches.map(color=><button key={color} type="button" title={color+" · 点击应用；电脑右键删除"} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} onContextMenu={e=>{e.preventDefault();update({customColorSwatches:settings.customColorSwatches.filter(item=>item!==color)});}} style={{width:27,height:27,borderRadius:8,border:"1px solid #d9ced9",background:color}} onTouchStart={e=>{const el=e.currentTarget;el.dataset.longPress="";}} onTouchEnd={e=>{delete e.currentTarget.dataset.longPress;}}/>
+      )}
+      {settings.customColorSwatches.length===0&&<span className="card-featured-desc">输入色号后保存，之后每个颜色分类都能复用。</span>}
+     </div>
+    </div>}
+   </div>)}
   </div>
  </div>;
 }
@@ -95,7 +142,7 @@ function LineLibrary({ settings, update }: { settings: DualPetSettings; update: 
   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">台词库</div><div className="card-featured-desc">角色小人会说的每一句都在这里：一行一句，加一行就是加一句，触发时随机抽。改完立即生效，原生悬浮窗用的也是这份；清空某一类就回到该类的默认台词。「被点一下 · 平静」最常听到，默认就给了最多几句。</div></div><button type="button" onClick={() => setLines(resetPetLines())} style={chipButton}>全部恢复默认</button></div>
   <div style={{ display: "grid", gap: 8, padding: 12, borderRadius: 14, background: "#faf5f8" }}>
    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><div><div className="card-featured-label">让角色自己写</div><div className="card-featured-desc">{authorId ? <>调用 {authorName} 聊天绑定的模型和人设，一次请求写完全部情况（每类 5 句，「被点一下 · 平静」10 句）；生成后可以先改，再追加或替换。</> : <>先在「心情值」里绑定角色，或者打开一次私聊。</>}</div></div><button type="button" onClick={generate} disabled={!authorId || generating} style={{ ...chipButton, opacity: authorId && !generating ? 1 : .5 }}>{generating ? "正在写…" : "生成台词"}</button></div>
-   <input className="input" aria-label="生成要求" value={settings.lineAiHint} onChange={event => update({ lineAiHint: event.target.value })} placeholder="额外要求（可不填），例如：带点口头禅、语气更黏人"/>
+   <textarea className="input" aria-label="生成要求" rows={3} value={settings.lineAiHint} onChange={event => update({ lineAiHint: event.target.value })} placeholder="额外要求（可不填），例如：带点口头禅、语气更黏人" style={{fontSize:12,lineHeight:1.6,whiteSpace:"pre-wrap",overflowWrap:"anywhere",resize:"vertical"}}/>
    {generateError && <div role="alert" style={{ fontSize: 11, color: "#b4546f" }}>{generateError}</div>}
   </div>
   {draft && <div data-testid="pet-lines-draft" style={{ display: "grid", gap: 8, padding: 12, border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14 }}>
@@ -112,7 +159,7 @@ function LineLibrary({ settings, update }: { settings: DualPetSettings; update: 
   <div style={{ display: "grid", gap: 8 }}>
    {PET_LINE_GROUPS.map(({ key, label, hint }) => <div key={key} style={{ border: "1px solid var(--c-border,#e5dce6)", borderRadius: 14, padding: 10, display: "grid", gap: 8 }}>
     <button type="button" onClick={() => setOpen(open === key ? null : key)} style={{ border: 0, background: "transparent", padding: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}><span className="card-featured-label">{label}<span className="card-featured-desc" style={{ display: "block", fontWeight: 400 }}>{hint}</span></span><span className="card-featured-desc">{lines[key].length} 句 · {open === key ? "收起" : "点开加一句"}</span></button>
-    {open === key && <textarea className="input" aria-label={label} rows={Math.min(12, Math.max(4, lines[key].length + 1))} value={lines[key].join("\n")} onChange={event => saveCategory(key, event.target.value)} style={{ fontSize: 12, lineHeight: 1.6 }}/>}
+    {open === key && <textarea className="input" aria-label={label} rows={Math.min(16, Math.max(5, lines[key].length + 1))} wrap="soft" value={lines[key].join("\n")} onChange={event => saveCategory(key, event.target.value)} style={{ fontSize: 12, lineHeight: 1.7, whiteSpace:"pre-wrap", overflowWrap:"anywhere", resize:"vertical", minHeight:110 }}/>}
    </div>)}
   </div>
  </section>;
@@ -144,8 +191,10 @@ export function DualPetSettingsPanel(){
    <label><div className="card-featured-label">不透明度 · {Math.round(settings.opacity*100)}%</div><input type="range" min=".35" max="1" step=".05" value={settings.opacity} onChange={e=>update({opacity:Number(e.target.value)})} style={{width:"100%"}}/><div className="card-featured-desc">100% 就是完全不透明，后面的内容不会透出来。</div></label>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">角色主动互动</div><div className="card-featured-desc">角色偶尔主动靠近、拥抱或安慰。</div></div><Toggle checked={settings.allowAutonomousInteractions} onChange={allowAutonomousInteractions=>update({allowAutonomousInteractions})}/></div>
    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">主动互动频率</div></div><select value={settings.interactionFrequency} onChange={e=>update({interactionFrequency:e.target.value as DualPetSettings["interactionFrequency"]})} className="input"><option value="low">少一些</option><option value="normal">正常</option><option value="high">多一些</option></select></div>
+    <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">互动后 AI 聊天回应</div><div className="card-featured-desc">每次真实互动有 1/N 的随机提前回应概率；连续未触发达到 N 次时必定回应。未抽中不会调用 AI。</div></div><select value={settings.interactionAiReplyEvery} onChange={e=>update({interactionAiReplyEvery:Number(e.target.value) as DualPetSettings["interactionAiReplyEvery"]})} className="input"><option value={4}>每 4 次内</option><option value={6}>每 6 次内</option><option value={8}>每 8 次内</option><option value={10}>每 10 次内</option><option value={12}>每 12 次内</option><option value={16}>每 16 次内</option><option value={20}>每 20 次内</option></select></div>
+    {/* AI replies are triggered by actual interaction actions, never by taps; no tap-frequency control. */}
   </section>
-  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><div><div className="card-featured-label">自由组合</div><div className="card-featured-desc">图层顺序：配饰 ＞ 服装 ＞ 表情 ＞ 五官 ＞ 发型。两只小人可以分别自定义皮肤、头发、眼睛和衣服颜色。桌面上正显示的两个小人就是预览，改哪一项都会立刻跟着变。</div></div><button type="button" onClick={swapLooks} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4",whiteSpace:"nowrap"}}>交换两人外观</button></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
+  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><div><div className="card-featured-label">自由组合</div><div className="card-featured-desc">图层顺序：配饰 ＞ 服装 ＞ 表情 ＞ 五官 ＞ 发型。两只小人可以分别自定义皮肤、头发、眼睛和衣服颜色。桌面上正显示的两个小人就是预览，改哪一项都会立刻跟着变。</div></div><button type="button" onClick={swapLooks} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4",whiteSpace:"nowrap"}}>交换两人外观</button></div><div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
   <MoodCard settings={settings} update={update}/>
   <LineLibrary settings={settings} update={update}/>
   <section className="app-card" style={{padding:16,display:"grid",gap:12}}>

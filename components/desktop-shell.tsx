@@ -3004,6 +3004,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
         characterId?: string;
         handled?: boolean;
         replayed?: boolean;
+        ephemeralSystemNote?: string;
+        skipFollowUp?: boolean;
+        allowSleeping?: boolean;
       }>).detail;
       if (!detail || detail.replayed) return;
 
@@ -3016,7 +3019,12 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
       window.setTimeout(() => {
         if (detail.handled) return;
         detail.handled = true;
-        void requestBackgroundChatReply(sessionId);
+        void requestBackgroundChatReply(sessionId, {
+          channel: "chat",
+          ephemeralSystemNote: detail.ephemeralSystemNote,
+          skipFollowUp: detail.skipFollowUp === true,
+          allowSleeping: detail.allowSleeping === true,
+        });
       }, 0);
     };
 

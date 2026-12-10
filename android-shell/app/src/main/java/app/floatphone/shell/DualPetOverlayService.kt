@@ -1007,10 +1007,9 @@ class DualPetOverlayService : Service() {
                     }
                 } else if (!longPressed) {
                     if (who == "role") {
-                        val config = readConfig()
-                        val spoken = line("tap." + config.optString("roleMood", "neutral"))
-                        showSpeechBubble(spoken)
-                        emitEvent("native", "tap", spoken)
+                        // Plain taps are presentation-only: the WebView selects a local
+                        // bubble-library line. No frequency counter and no LLM request.
+                        emitEvent("native", "tap")
                     } else {
                         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         runCatching { startActivity(intent) }

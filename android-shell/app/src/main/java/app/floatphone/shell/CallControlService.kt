@@ -258,6 +258,17 @@ class CallControlService : AccessibilityService() {
 
     private fun enqueueEvent(event: JSONObject) {
         val id = event.optString("id")
+        val type = event.optString("type")
+        val payload = event.optString("payload")
+        // 先在本机判定是否真的需要 AI。纯设备动作/预设离线回复不再上传 Supabase；
+        // 只有用户配置了 AI 生成或要求角色生成回复的规则，才进入云端队列。
+        val requiresCloudAI = runCatching {
+            NativeRealityBridge.requiresCloudAI(applicationContext, type, payload)
+        }.getOrDefault(false)
+        runCatching {
+            NativeRealityBridge.capture(applicationContext, type, payload, id)
+        }
+        if (!requiresCloudAI) return
         synchronized(pendingLock) {
             val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val queue = try { JSONArray(prefs.getString(QUEUE_KEY, "[]") ?: "[]") } catch (_: Throwable) { JSONArray() }
@@ -316,7 +327,14 @@ class CallControlService : AccessibilityService() {
         if (cloudAccepted) {
             // Realtime push normally arrives quickly. Do not hold the native queue for minutes.
             repeat(6) {
-                if (hasPostedBridgeReceipt(id)) return true
+                if (hasPostedBridgeReceipt(id)) {
+                    NativeRealityBridge.markCloudDelivered(
+                        applicationContext,
+                        event.optString("type"),
+                        event.optString("payload"),
+                    )
+                    return true
+                }
                 try { Thread.sleep(1_500L) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
             }
         }

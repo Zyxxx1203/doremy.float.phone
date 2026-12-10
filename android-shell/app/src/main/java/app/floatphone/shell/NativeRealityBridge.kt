@@ -22,6 +22,7 @@ object NativeRealityBridge {
     private const val KEY_LOG = "execution_log"
     private const val KEY_RULES = "rules_json"
     private const val KEY_CHAT_QUEUE = "pending_chat_messages"
+    private const val KEY_PROCESSED_EVENT_IDS = "processed_event_ids"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_DEVICE_ACTIONS_ENABLED = "device_actions_enabled"
     private const val KEY_ALLOWED_DEVICE_ACTIONS = "allowed_device_actions"
@@ -39,6 +40,10 @@ object NativeRealityBridge {
             .putString(KEY_ALLOWED_DEVICE_ACTIONS, config.optJSONArray("allowedDeviceActions")?.toString() ?: "[]")
             .putString(KEY_RULES, config.optJSONArray("rules")?.toString() ?: "[]")
             .apply()
+        val nativeRules = if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray()
+        NativeRealityScheduleManager.configure(app, nativeRules)
+        NativeRealityDelayManager.configure(app, nativeRules)
+        NativeRealityStateMonitor.configure(app)
         val monitorIntent = Intent(app, AmbientLightMonitorService::class.java)
         runCatching {
             if (watchAmbientLight) {
@@ -49,27 +54,76 @@ object NativeRealityBridge {
         true
     } catch (_: Throwable) { false }
 
-    fun capture(context: Context, type: String, payload: String): Boolean {
-        val now = System.currentTimeMillis()
-        val event = JSONObject().put("id", "local_$now").put("type", type)
-            .put("payload", payload.take(1200)).put("createdAt", now)
+    /** Advance native cooldown only after the cloud actually confirms delivery. */
+    fun markCloudDelivered(context: Context, type: String, payload: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        synchronized(this) {
-            val queue = readArray(prefs.getString(KEY_EVENTS, "[]"))
-            queue.put(event)
-            trim(queue, MAX_ITEMS)
-            prefs.edit().putString(KEY_EVENTS, queue.toString()).commit()
-        }
-        if (!prefs.getBoolean(KEY_ENABLED, false)) {
-            record(context, event, null, "未执行：现实桥总开关关闭")
-            return false
-        }
         val rules = readArray(prefs.getString(KEY_RULES, "[]"))
-        var matched = false
-        var notifiedAny = false
+        val now = System.currentTimeMillis()
+        val edit = prefs.edit()
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
-            if (!rule.optBoolean("enabled", false)) continue
+            if (!rule.optBoolean("enabled", false) || !rule.optBoolean("requiresCloudAI", false)) continue
+            if (rule.optJSONObject("schedule") != null) continue
+            val matchType = rule.optString("matchType", "").trim()
+            if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
+            val filter = rule.optString("payloadFilter", "").trim()
+            if (filter.isNotEmpty() && filter.split('|', ',').none {
+                it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
+            }) continue
+            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
+            edit.putLong("last_run_$ruleId", now)
+        }
+        edit.apply()
+    }
+
+    /** Transfer a WebView-created local delay into the persistent native AlarmManager queue. */
+    fun scheduleDelayedFromWeb(
+        context: Context,
+        ruleId: String,
+        type: String,
+        payload: String,
+        eventId: String,
+        dueAt: Long,
+    ): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val rule = (0 until rules.length()).mapNotNull { rules.optJSONObject(it) }
+            .firstOrNull {
+                it.optString("id") == ruleId
+                    && it.optBoolean("enabled", false)
+                    && it.optLong("delayMinutes", 0L) > 0L
+                    && !it.optBoolean("requiresCloudAI", false)
+            } ?: return false
+        val taskId = NativeRealityDelayManager.enqueue(
+            context,
+            ruleId,
+            type,
+            payload,
+            eventId,
+            rule.optLong("delayMinutes", 1L),
+            dueAt,
+        ) ?: return false
+        prefs.edit().putLong("last_run_$ruleId", System.currentTimeMillis()).apply()
+        record(
+            context,
+            JSONObject().put("id", eventId).put("type", type).put("payload", payload),
+            rule.optString("name", ruleId),
+            "WebView 延迟任务已移交 Android 原生队列：$taskId",
+        )
+        return true
+    }
+
+    /** Cloud is reserved for rules whose configured response actually needs model generation. */
+    fun requiresCloudAI(context: Context, type: String, payload: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val now = System.currentTimeMillis()
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            if (!rule.optBoolean("enabled", false) || rule.optJSONObject("schedule") != null) continue
+            if (!rule.optBoolean("requiresCloudAI", false)) continue
             val matchType = rule.optString("matchType", "").trim()
             if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
             val filter = rule.optString("payloadFilter", "").trim()
@@ -79,11 +133,83 @@ object NativeRealityBridge {
             val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
             val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
             val lastRun = prefs.getLong("last_run_$ruleId", 0L)
-            if (cooldown > 0 && now - lastRun < cooldown * 60_000L) {
+            if (cooldown > 0 && now - lastRun < cooldown * 60_000L) continue
+            return true
+        }
+        return false
+    }
+
+    @Synchronized
+    fun capture(
+        context: Context,
+        type: String,
+        payload: String,
+        eventId: String? = null,
+        onlyRuleId: String? = null,
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val stableId = eventId?.takeIf { it.isNotBlank() } ?: "local_$now"
+        val event = JSONObject().put("id", stableId).put("type", type)
+            .put("payload", payload.take(1200)).put("createdAt", now)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val processedIds = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))
+        if ((0 until processedIds.length()).any { processedIds.optString(it) == stableId }) return false
+        synchronized(this) {
+            val queue = readArray(prefs.getString(KEY_EVENTS, "[]"))
+            queue.put(event)
+            trim(queue, MAX_ITEMS)
+            prefs.edit().putString(KEY_EVENTS, queue.toString()).commit()
+        }
+        if (!prefs.getBoolean(KEY_ENABLED, false)) {
+            record(context, event, null, "未执行：现实桥总开关关闭")
+            rememberProcessedEvent(prefs, stableId)
+            return false
+        }
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        var matched = false
+        var notifiedAny = false
+        for (i in 0 until rules.length()) {
+            val rule = rules.optJSONObject(i) ?: continue
+            if (!rule.optBoolean("enabled", false)) continue
+            val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
+            if (onlyRuleId != null && ruleId != onlyRuleId) continue
+            val scheduleRule = rule.optJSONObject("schedule")
+            if (scheduleRule != null) {
+                if (type != "__native_schedule__" || payload != rule.optString("id")) continue
+            } else {
+                val matchType = rule.optString("matchType", "").trim()
+                if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
+            }
+            val filter = if (scheduleRule != null) "" else rule.optString("payloadFilter", "").trim()
+            if (filter.isNotEmpty() && filter.split('|', ',').none {
+                it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true)
+            }) continue
+            val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
+            val lastRun = prefs.getLong("last_run_$ruleId", 0L)
+            if (onlyRuleId == null && cooldown > 0 && now - lastRun < cooldown * 60_000L) {
                 record(context, event, rule.optString("name", ruleId), "未执行：仍在冷却期")
                 continue
             }
             matched = true
+            val delayMinutes = rule.optLong("delayMinutes", 0L).coerceIn(0L, 10080L)
+            if (onlyRuleId == null && delayMinutes > 0L) {
+                if (rule.optBoolean("requiresCloudAI", false)) {
+                    // AI 规则的延迟加工由 Web/云端链路处理；本机不重复排队。
+                    record(context, event, rule.optString("name", ruleId), "AI 延迟规则交由云端链路处理")
+                    continue
+                }
+                val taskId = NativeRealityDelayManager.enqueue(
+                    context, ruleId, type, payload, stableId, delayMinutes,
+                )
+                if (taskId != null) {
+                    if (!rule.optBoolean("requiresCloudAI", false)) {
+                        prefs.edit().putLong("last_run_$ruleId", now).apply()
+                    }
+                    record(context, event, rule.optString("name", ruleId), "已排入原生延迟队列：${delayMinutes} 分钟后执行")
+                    continue
+                }
+                record(context, event, rule.optString("name", ruleId), "原生延迟队列写入失败，改为立即执行")
+            }
             // 优先从预先写好的角色回复库抽取，确保断网时不临时请求模型。
             // 占位符语义：{signal}=完整可读状态，{payload}=原始数据，{type}=事件类型。
             // 未配置回复库时再尝试模板/通用兜底。
@@ -92,11 +218,15 @@ object NativeRealityBridge {
                 .mapNotNull { replies.optString(it).trim().takeIf(String::isNotBlank) }
             val template = rule.optJSONObject("process")?.optString("template", "").orEmpty()
             val configuredAction = rule.optJSONObject("deviceAction")
-            val selected = if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
-                else template
+            // AI 规则先在本机执行可执行的设备动作，但不抢先发离线台词；
+            // 云端成功时只显示 AI 回复，云端失败后再由 postOfflineNotificationFallback 兜底。
+            // 定时规则的 template 同样是 AI 指令，绝不能作为角色消息直接发给用户。
+            val selected = if (rule.optBoolean("requiresCloudAI", false)) ""
+                else if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
+                else if (scheduleRule != null) "" else template
             val normalizedSignal = normalizeSignal(type, payload)
             val replyMessage = fillSignalTemplate(selected, type, payload, normalizedSignal).take(360)
-            val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it) }.orEmpty()
+            val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it, payload) }.orEmpty()
             val visibleParts = listOf(actionResult, replyMessage).filter { it.isNotBlank() }
             val message = visibleParts.joinToString("\n").take(500)
             val title = rule.optString("characterName").ifBlank { rule.optString("name", "现实桥") }
@@ -110,7 +240,10 @@ object NativeRealityBridge {
             // 前台由现有聊天室横幅提醒；后台才发 Android heads-up，避免同一消息双重通知。
             val notified = shouldNotify && ((MainActivity.isForeground && queuedChat) || postNotification(context, title, message, now, rule.optString("sessionId")))
             if (notified) notifiedAny = true
-            prefs.edit().putLong("last_run_$ruleId", now).apply()
+            // AI 规则的冷却由云端成功投递/本机离线兜底后推进；不能在「只登记本机触发」时提前锁住回退。
+            if (!rule.optBoolean("requiresCloudAI", false)) {
+                prefs.edit().putLong("last_run_$ruleId", now).apply()
+            }
             val result = when {
                 !shouldNotify -> "已匹配；未配置可显示的离线回复，跳过原始事件通知"
                 notified -> "已匹配；本机离线回复：$message；系统已接受通知提交"
@@ -119,6 +252,7 @@ object NativeRealityBridge {
             record(context, event, rule.optString("name", ruleId), result)
         }
         if (!matched) record(context, event, null, "未执行：没有启用且匹配的本机规则")
+        rememberProcessedEvent(prefs, stableId)
         return notifiedAny
     }
 
@@ -127,7 +261,6 @@ object NativeRealityBridge {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_ENABLED, false)) return false
         val rules = readArray(prefs.getString(KEY_RULES, "[]"))
-        var matchedRule = false
         for (i in 0 until rules.length()) {
             val rule = rules.optJSONObject(i) ?: continue
             if (!rule.optBoolean("enabled", false)) continue
@@ -135,7 +268,6 @@ object NativeRealityBridge {
             if (matchType != "*" && !matchType.equals(type, ignoreCase = true)) continue
             val filter = rule.optString("payloadFilter", "").trim()
             if (filter.isNotEmpty() && filter.split("|", ",").none { it.trim().isNotEmpty() && payload.contains(it.trim(), ignoreCase = true) }) continue
-            matchedRule = true
             val ruleId = rule.optString("id", rule.optString("name", "rule_$i"))
             val now = System.currentTimeMillis()
             val cooldown = rule.optLong("cooldownMinutes", 0L).coerceIn(0L, 10080L)
@@ -149,7 +281,8 @@ object NativeRealityBridge {
             val candidates = (0 until replies.length()).mapNotNull { replies.optString(it).trim().takeIf(String::isNotBlank) }
             val template = rule.optJSONObject("process")?.optString("template", "").orEmpty()
             val normalizedPayload = normalizeSignal(type, payload)
-            val selectedReply = pickOfflineReply(prefs, ruleId, candidates).ifBlank { template }
+            val selectedReply = pickOfflineReply(prefs, ruleId, candidates)
+                .ifBlank { if (rule.optBoolean("requiresCloudAI", false)) "" else template }
             val body = fillSignalTemplate(selectedReply, type, payload, normalizedPayload).take(360)
             if (body.isBlank() || !rule.optBoolean("notificationEnabled", true)) continue
             val title = rule.optString("characterName").ifBlank { rule.optString("name", "现实桥") }
@@ -168,7 +301,7 @@ object NativeRealityBridge {
             }
             return shown || queued
         }
-        return matchedRule
+        return false
     }
     /** 离线回复随机取一条（避免连续重复：跳过上次用过的那条）。 */
     private fun pickOfflineReply(prefs: android.content.SharedPreferences, ruleId: String, candidates: List<String>): String {
@@ -218,19 +351,83 @@ object NativeRealityBridge {
     } catch (_: Throwable) { false }
 
     /** Background rules use an explicit user-controlled allow-list and only native-supported actions. */
-    private fun executeBackgroundDeviceAction(context: Context, prefs: android.content.SharedPreferences, action: JSONObject): String {
+    private fun executeBackgroundDeviceAction(
+        context: Context,
+        prefs: android.content.SharedPreferences,
+        action: JSONObject,
+        payload: String,
+    ): String {
         if (!prefs.getBoolean(KEY_DEVICE_ACTIONS_ENABLED, false)) return "未执行设备动作：设置中的「操作设备」总开关未开启"
         val name = action.optString("action", "").trim()
         val allowed = readArray(prefs.getString(KEY_ALLOWED_DEVICE_ACTIONS, "[]"))
         if ((0 until allowed.length()).none { allowed.optString(it) == name }) return "未执行设备动作：该动作未在设置中明确授权"
-        if (name != "torch") return "未执行设备动作：该动作暂不支持原生后台自动执行，请保持小手机运行中"
         val args = action.optJSONObject("args") ?: JSONObject()
-        val rawOn = args.opt("on")
-        val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
-        val result = DeviceActionBridge(context.applicationContext).setTorch(on)
-        return if (result.optBoolean("ok", false)) {
-            if (on) "设备动作已执行：已自动打开手电筒" else "设备动作已执行：已自动关闭手电筒"
-        } else "设备动作失败：" + result.optString("reason", "设备未能执行该动作")
+        if (name == "appLock") {
+            val filter = args.optString("appFilter", "").trim()
+            val app = context.packageManager.getInstalledApplications(0)
+                .mapNotNull { info ->
+                    val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrDefault("")
+                    val packageName = info.packageName
+                    val payloadMatches = payload.contains(label, ignoreCase = true) ||
+                        payload.contains(packageName, ignoreCase = true)
+                    val filterMatches = filter.isBlank() ||
+                        label.contains(filter, ignoreCase = true) ||
+                        packageName.contains(filter, ignoreCase = true)
+                    if (label.isBlank() || !payloadMatches || !filterMatches) null
+                    else Triple(packageName, label, info)
+                }
+                .maxByOrNull { it.second.length }
+                ?: return "应用限制未执行：没有从使用时长事件中识别到目标应用，请把规则关键词填写为准确的应用名"
+            val result = PlayfulAppLockService.start(
+                context.applicationContext,
+                app.first,
+                app.second,
+                args.optString("characterId", ""),
+                args.optString("characterName", "角色"),
+                "",
+                args.optJSONObject("style")?.toString() ?: "{}",
+                args.optInt("durationMinutes", 30).coerceIn(1, 360),
+                args.optString("sessionId", ""),
+            )
+            return if (result.optBoolean("ok", false)) {
+                "设备动作已执行：已为「${app.second}」开启角色应用限制"
+            } else {
+                "应用限制启动失败：" + result.optString("reason", "手机未能启动原生应用限制服务")
+            }
+        }
+        val bridge = DeviceActionBridge(context.applicationContext)
+        val result = when (name) {
+            "torch" -> {
+                val rawOn = args.opt("on")
+                val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
+                bridge.setTorch(on)
+            }
+            "volume" -> bridge.setVolume(
+                args.optString("stream", "media"),
+                args.optString("mode", args.optString("action", "up")),
+                args.optInt("level", 0),
+            )
+            "brightness" -> bridge.setBrightness(args.optInt("level", 50))
+            "dnd" -> {
+                val rawOn = args.opt("on")
+                val on = rawOn == true || rawOn?.toString().equals("true", ignoreCase = true) || rawOn?.toString() == "1"
+                bridge.setDnd(on, args.optLong("untilEpochMs", 0L))
+            }
+            "media" -> bridge.mediaControl(args.optString("mode", args.optString("action", "play")))
+            else -> return "未执行设备动作：该动作暂不支持原生后台自动执行"
+        }
+        if (!result.optBoolean("ok", false)) {
+            return "设备动作失败：" + result.optString("reason", "设备未能执行该动作")
+        }
+        return when (name) {
+            "torch" -> if (result.optBoolean("on", false)) "设备动作已执行：已自动打开手电筒" else "设备动作已执行：已自动关闭手电筒"
+            "volume" -> "设备动作已执行：系统音量已调整"
+            "brightness" -> "设备动作已执行：屏幕亮度已调整"
+            "dnd" -> if (result.optBoolean("on", false)) "设备动作已执行：已开启勿扰模式" else "设备动作已执行：已恢复勿扰模式"
+            "media" -> if (result.optBoolean("confirmed", false)) "设备动作已执行：播放器已确认媒体操作"
+                else "媒体操作指令已发送，但播放器未确认是否生效"
+            else -> "设备动作已执行"
+        }
     }
 
     fun recentLog(context: Context): String =
@@ -357,6 +554,15 @@ object NativeRealityBridge {
         else "${typeText}：${raw.take(120)}。"
     }
 
+    /** Persist a bounded idempotency window so cloud retries or repeated native callbacks cannot re-run actions. */
+    private fun rememberProcessedEvent(prefs: android.content.SharedPreferences, eventId: String) {
+        if (eventId.isBlank()) return
+        val ids = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))
+        if ((0 until ids.length()).none { ids.optString(it) == eventId }) ids.put(eventId)
+        trim(ids, 300)
+        prefs.edit().putString(KEY_PROCESSED_EVENT_IDS, ids.toString()).commit()
+    }
+
     private fun record(context: Context, event: JSONObject, rule: String?, result: String) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(this) {
@@ -385,8 +591,9 @@ class NativeRealityBridgeReceiver : android.content.BroadcastReceiver() {
                 NativeRealityBridge.capture(context, "充电开始", "手机开始充电")
             Intent.ACTION_POWER_DISCONNECTED ->
                 NativeRealityBridge.capture(context, "充电结束", "手机停止充电")
-            Intent.ACTION_BATTERY_LOW ->
+            Intent.ACTION_BATTERY_LOW -> {
                 NativeRealityBridge.capture(context, "电量偏低", "手机电量偏低")
+            }
         }
     }
 }

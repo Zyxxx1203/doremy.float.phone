@@ -9,6 +9,7 @@ import { loadCharacters } from "./character-storage";
 import { buildCharacterEconomyContext } from "./economy/character-income";
 import { buildLifePresenceContext } from "./life/life-memory-bridge";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
+import { loadDualPetSettings } from "./dual-pet-settings";
 import { emitChatPluginEvent, runChatPluginTransform } from "./chat-plugin-hooks";
 import { buildChatPluginPromptFragments } from "./chat-plugin-storage";
 import type { LlmRequestPayload } from "./chat-plugin-types";
@@ -2084,6 +2085,20 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // When the dual pet is enabled, explicitly require the status value the pet reads.
+    // This remains independent of custom status-region presets, which may omit the native field.
+    if (!session.isGroup && resolvedAppId === "chat") {
+        const petSettings = loadDualPetSettings();
+        if (petSettings.enabled && (!petSettings.roleCharacterId || petSettings.roleCharacterId === character.id)) {
+            llmMessages.push({
+                role: "system",
+                content: [
+                    "【桌宠状态同步】本轮回复必须额外输出一个独立状态字段：[心情值:整数]，整数范围 0-100。它表示你此刻的即时心情，不是好感度；根据本轮互动合理变化，平淡时可保持不变。不要省略，不要把它写进普通正文。",
+                    "如果你希望桌面上的角色小人主动显示一句短台词气泡，可以在回复中额外输出 [气泡]这里写不超过 30 字的一句话[/气泡]。只有确实想主动说时才输出；不要只在自然语言里描述‘气泡里说了什么’。",
+                ].join("\n"),
+            });
+        }
+    }
     if (memoDigest) {
         llmMessages.push({
             role: "system",
