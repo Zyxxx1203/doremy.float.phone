@@ -841,7 +841,7 @@ export default function MusicStudio() {
         <div className="ms-label">选择乐器</div>
         <div className="ms-instruments">
           {STUDIO_INSTRUMENTS.map((item, index) => (
-            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => { setInstrument(item.id); setSelectedTrackId(item.id); void ensureAudio().then(async (ok) => { if (!ok) return; setMessage("正在准备" + item.name + "音源…"); await engine.preloadInstrument(item.id); setMessage(item.name + "音源已准备"); }); }}>
+            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => { setInstrument(item.id); setSelectedTrackId(item.id); void ensureAudio().then(async (ok) => { if (!ok) return; setMessage("正在加载" + item.name + "音源…"); try { await engine.preloadInstrument(item.id); setMessage(item.name + "音源加载完成"); } catch (error) { setMessage(error instanceof Error ? error.message : item.name + "音源加载失败"); } }); }}>
               <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
             </button>
           ))}
