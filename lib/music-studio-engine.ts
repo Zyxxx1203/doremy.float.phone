@@ -50,7 +50,8 @@ export class MusicStudioEngine {
       const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*0.34,now+0.006);root.connect(this.master!);
       const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
-      if(instrument==="drums")envelope.gain.setTargetAtTime(0.0001,now+Math.max(0.15,sampled.buffer.duration),0.04);\n      else if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
+      if(instrument==="drums")envelope.gain.setTargetAtTime(0.0001,now+Math.max(0.15,sampled.buffer.duration),0.04);
+      else if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
       source.connect(envelope).connect(root);source.start(now);
       source.stop(now+(instrument === "drums" ? sampled.buffer.duration + 0.05 : Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2)));
       const nodes:AudioNode[]=[root,source,envelope];
