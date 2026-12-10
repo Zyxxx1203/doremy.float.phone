@@ -130,6 +130,7 @@ object PlayfulAppLockScheduler {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = pendingIntent(context, id)
         val triggerAt = at.coerceAtLeast(System.currentTimeMillis() + 1000L)
+        // A timed lock is a promise to the user: never silently downgrade to an inexact alarm.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarm.canScheduleExactAlarms()) {
             throw IllegalStateException("请先在系统设置中允许 Float 使用精确闹钟，才能保证按指定时间锁应用")
         }
