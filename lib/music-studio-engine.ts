@@ -47,7 +47,7 @@ export class MusicStudioEngine {
     const now = Math.max(ctx.currentTime, scheduledAt ?? ctx.currentTime);
     const sampled = getCachedStudioSample(ctx,instrument,pitch);
     if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin" || instrument==="drums")){
-      const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*0.34,now+0.006);root.connect(this.master!);
+      const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*(instrument === "drums" ? 0.82 : 0.34),now+0.006);root.connect(this.master!);
       const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
       if(instrument==="drums")envelope.gain.setTargetAtTime(0.0001,now+Math.max(0.15,sampled.buffer.duration),0.04);
@@ -64,15 +64,15 @@ export class MusicStudioEngine {
     root.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.24, now + 0.012); root.connect(this.master!);
     const nodes: AudioNode[] = [root]; let stop = () => {};
     if (instrument === "drums") {
-      const isKick = pitch === 36, isHat = pitch === 42;
+      const isKick = pitch === 36, isHat = [42, 46, 49, 51].includes(pitch), isTom = [41, 45, 48].includes(pitch);
       const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.22), ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (tone === "lofi" ? 0.65 : 1);
       const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer;
-      const filter = ctx.createBiquadFilter(); filter.type = isKick ? "lowpass" : isHat ? "highpass" : "bandpass";
-      filter.frequency.value = isKick ? (tone === "punchy" ? 180 : 125) : isHat ? 8500 : tone === "lofi" ? 1200 : 2100;
-      const ng = ctx.createGain(); ng.gain.setValueAtTime(isKick ? 0.5 : isHat ? 0.22 : 0.42, now);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + (isHat ? 0.055 : tone === "lofi" ? 0.19 : 0.13));
+      const filter = ctx.createBiquadFilter(); filter.type = isKick || isTom ? "lowpass" : isHat ? "highpass" : "bandpass";
+      filter.frequency.value = isKick ? (tone === "punchy" ? 180 : 125) : isTom ? ({41:95,45:145,48:220}[pitch] ?? 150) : isHat ? (pitch === 42 ? 8500 : pitch === 46 ? 6500 : 9800) : tone === "lofi" ? 1200 : 2100;
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(isKick ? 0.62 : isHat ? 0.34 : isTom ? 0.24 : 0.42, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + (isHat ? (pitch === 46 ? 0.42 : 0.055) : isTom ? 0.24 : tone === "lofi" ? 0.19 : 0.13));
       noise.connect(filter).connect(ng).connect(root); noise.start(now); noise.stop(now + 0.23);
       nodes.push(noise, filter, ng);
       if (isKick) {
