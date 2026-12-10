@@ -29,6 +29,9 @@ object PlayfulAppLockScheduler {
         if (targets.length() !in 1..10) {
             return@runCatching JSONObject().put("ok", false).put("reason", "一次最多选择 10 个应用")
         }
+        val targetList = (0 until targets.length()).map { targets.optString(it) }.filter { it.isNotBlank() }
+        val validation = PlayfulAppLockService.validateTargets(context, targetList)
+        if (!validation.optBoolean("ok")) return@runCatching validation
         if (endAt <= System.currentTimeMillis()) {
             return@runCatching JSONObject().put("ok", false).put("reason", "锁定结束时间已经过去")
         }
