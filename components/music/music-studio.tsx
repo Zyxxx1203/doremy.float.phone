@@ -675,7 +675,7 @@ export default function MusicStudio() {
         .ms-status{font-size:11px;padding:7px 10px;border-radius:99px;background:#f0e8f3;color:#8b6d98;white-space:nowrap}
         .ms-panel{background:rgba(255,255,255,.8);border:1px solid rgba(166,145,174,.18);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 6px 22px rgba(74,52,83,.045)}
         .ms-label{font-size:12px;font-weight:700;margin-bottom:10px}
-        .ms-instruments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .ms-instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ms-instrument:last-child{grid-column:1 / -1;width:calc(50% - 6px);justify-self:center}
         .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:15px;padding:14px 8px;color:#776d7d;font-size:13px;min-width:0;min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(74,52,83,.035)}
         .ms-instrument[aria-pressed=true]{background:#f2e8f6;border-color:#c8afd2;color:#765783;font-weight:700}
         .ms-instrument span{display:block;font-size:23px;line-height:1.2;margin:0}.ms-tone-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f7f1f8;color:#806b88;font-size:12px;line-height:1.5;text-align:center}
