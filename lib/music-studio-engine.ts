@@ -69,11 +69,11 @@ export class MusicStudioEngine {
       source.addEventListener("ended",()=>{const current=this.active.get(key);if(current?.nodes===nodes)this.active.delete(key);},{once:true});
       return;
     }
+    if (instrument === "drums") return; // Drum samples are mandatory; do not synthesize substitute noise.
     const root = ctx.createGain(); root.gain.setValueAtTime(0.0001, now);
     root.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.24, now + 0.012); root.connect(this.master!);
     const nodes: AudioNode[] = [root]; let stop = () => {};
-    if (instrument === "drums") return; // Drum samples are mandatory; do not synthesize substitute noise.
-    {{
+    {
       const hz = 440 * Math.pow(2, (pitch - 69) / 12);
       const isPad = tone === "dream-pad" || tone === "dream-strings" || tone === "soft-strings";
       const isPluck = tone === "soft-pluck" || tone === "clean-guitar" || tone === "dream-guitar";
