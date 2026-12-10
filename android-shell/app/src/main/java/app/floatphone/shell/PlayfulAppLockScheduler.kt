@@ -130,10 +130,10 @@ object PlayfulAppLockScheduler {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = pendingIntent(context, id)
         val triggerAt = at.coerceAtLeast(System.currentTimeMillis() + 1000L)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()) {
-            runCatching { alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending) }
-                .onFailure { alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending) }
-        } else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarm.canScheduleExactAlarms()) {
+            throw IllegalStateException("请先在系统设置中允许 Float 使用精确闹钟，才能保证按指定时间锁应用")
+        }
+        alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
     }
     private fun cancelAlarm(context: Context, id: String) {
         val pending = pendingIntent(context, id)
