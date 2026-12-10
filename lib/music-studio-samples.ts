@@ -47,5 +47,7 @@ export async function loadStudioSample(context: BaseAudioContext, instrument: St
 }
 export async function preloadStudioInstrument(context: BaseAudioContext,instrument: StudioInstrument):Promise<void>{
   const entries=MAP[instrument];if(!entries?.length)return;
-  await Promise.all(entries.map(entry=>loadStudioSample(context,instrument,entry.pitch)));
+  const loaded = await Promise.all(entries.map(entry=>loadStudioSample(context,instrument,entry.pitch)));
+  const failed = loaded.filter((sample) => !sample).length;
+  if (failed) throw new Error(instrument + " 音源加载失败：" + failed + "/" + entries.length + " 个采样未能下载或解码，请检查网络后重试。");
 }
