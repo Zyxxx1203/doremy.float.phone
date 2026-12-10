@@ -1,6 +1,7 @@
+import { getCachedStudioSample, preloadStudioInstrument } from "@/lib/music-studio-samples";
+
 export type StudioInstrument = "piano" | "drums" | "synth" | "guitar" | "violin";
 export type StudioTone = string;
-import { getCachedStudioSample, preloadStudioInstrument } from "@/lib/music-studio-samples";
 export type StudioNoteEvent = {
   id: string; instrument: StudioInstrument; pitch: number; velocity: number;
   startBeat: number; durationBeats: number; tone?: StudioTone;
