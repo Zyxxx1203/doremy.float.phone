@@ -17,7 +17,7 @@ async function responseFor(url: string): Promise<ArrayBuffer> {
   if (cached) return cached.arrayBuffer();
   const response = await fetch(url, { cache: "force-cache" });
   if (!response.ok) throw new Error(`音源下载失败：${response.status}`);
-  if (cache) await cache.put(url, response.clone());
+  if (cache) await cache.put(url, response.clone()).catch(() => undefined);
   return response.arrayBuffer();
 }
 export function getCachedStudioSample(context: BaseAudioContext, instrument: StudioInstrument, pitch: number) {
