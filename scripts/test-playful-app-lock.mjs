@@ -28,7 +28,7 @@ assert.match(executor, /这不是你发起的应用锁，不能替别人解除/,
 assert.doesNotMatch(executor, /可以继续逗他/, "the password-threshold response must not nudge characters into awkward teasing");
 assert.match(executor, /appLockTemporaryPass\(minutes\)/, "the role tool must grant the native temporary pass");
 assert.match(read("lib/device-action/bridge.ts"), /export function appLockTemporaryPass\(minutes: number\)/, "the trusted device bridge must expose the temporary-pass action");
-assert.match(service, /isProtectedTarget\(context, target\)/, "protected targets must be rejected in native code");
+assert.match(service, /normalized\.firstOrNull \{ isProtectedTarget\(context, it\) \}/, "every target in a multi-app lock must be checked against protected system apps");
 assert.match(service, /com\.android\.settings/, "Android Settings must be protected");
 assert.match(service, /monitoringAvailable/, "status must report whether foreground monitoring has a source");
 assert.match(service, /缺少前台应用监测能力/, "lock activation must fail rather than pretend to work without a monitor");
@@ -48,10 +48,17 @@ assert.match(internal, /name: "解锁应用"/, "the character-facing unlock tool
 assert.match(activity, /updateCountdown\(\)/, "the lock screen must show remaining lock time");
 assert.match(activity, /TYPE_CLASS_NUMBER or InputType\.TYPE_NUMBER_VARIATION_PASSWORD/, "six-digit native password should use a numeric keypad");
 assert.match(main, /o\.optString\("sessionId"\)/, "the native bridge must receive the originating session id");
+assert.match(service, /fun startTargets\(/, "native lock service must support several blocked apps at once");
+assert.match(service, /fg in targets/, "foreground monitor must intercept every selected app");
+assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /setExactAndAllowWhileIdle/, "scheduled app lock must use a native alarm");
+assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /fun restore\(/, "scheduled app lock must restore after reboot");
+assert.match(main, /fun appLockSchedule\(json: String\)/, "native bridge must expose scheduled app locking");
+assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call native scheduler for startAt/endAt");
+assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must accept multiple apps");
 assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
 assert.match(executor, /sessionId: resolveAppLockChatSessionId\(characterId\)/, "the role tool must pass the character's private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
-assert.match(executor, /durationMinutes: Math\.max\(1, Math\.min\(360/, "the role tool must clamp requested duration");
+assert.match(executor, /const durationMinutes = Math\.max\(1, Math\.min\(360/, "the role tool must clamp requested duration");
 assert.doesNotMatch(host, /device\.appLock\.reveal/, "custom-app host must not expose the password reveal action");
 assert.doesNotMatch(runner, /appLockReveal: function/, "custom-app SDK must not expose native password reveal");
 assert.doesNotMatch(host, /password: String\(record\.password/, "custom apps must not provide their own native lock password");
