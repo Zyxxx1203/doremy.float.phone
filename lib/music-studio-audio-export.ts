@@ -27,6 +27,13 @@ async function addTone(
   gain.gain.linearRampToValueAtTime(Math.max(0.01, velocity) * 0.2, startAt + (instrument === "violin" ? 0.09 : 0.01));
   gain.connect(destination);
 
+  const sampled = await loadStudioSample(context,instrument,pitch);
+  if(sampled && instrument === "drums"){
+    const source=context.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.value=1;
+    source.connect(gain);source.start(startAt);source.stop(startAt+sampled.buffer.duration+0.05);
+    gain.gain.setTargetAtTime(0.0001,startAt+sampled.buffer.duration,0.04);return;
+  }
+
   if (instrument === "drums") {
     const length = Math.max(1, Math.floor(context.sampleRate * 0.24));
     const buffer = context.createBuffer(1, length, context.sampleRate);
@@ -58,7 +65,6 @@ async function addTone(
     return;
   }
 
-  const sampled = await loadStudioSample(context,instrument,pitch);
   if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin")){
     const source=context.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(Math.pow(2,(pitch-sampled.rootPitch)/12),startAt);
     const envelope=context.createGain();envelope.gain.setValueAtTime(1,startAt);
