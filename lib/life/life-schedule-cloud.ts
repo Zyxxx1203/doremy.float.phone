@@ -11,6 +11,11 @@ import { cloudBreakerPaused, noteCloudFailure, noteCloudSuccess } from "@/lib/cl
 
 const PLAYER_ID = "player";
 const SNAPSHOT_RULE_ID = "life-schedule";
+// Cloud proactive scene delivery is paused after repeated WORKER_RESOURCE_LIMIT
+// failures. The full seven-day schedule remains local; do not upload its ~700KB
+// encrypted snapshot on every foreground-chat lease refresh while no cloud
+// evaluator is allowed to consume it. Re-enable only with a verified scheduler.
+export const LIFE_SCHEDULE_CLOUD_SYNC_ENABLED = false;
 const MAX_SNAPSHOT_AGE_MS = 5 * 60_000;
 let lastJson = "";
 let lastSyncedAt = 0;
@@ -24,6 +29,7 @@ function foregroundLeaseSnapshot(): { foregroundSceneId: string; foregroundLease
 
 
 export async function syncLifeScheduleSnapshot(force = false): Promise<boolean> {
+  if (!LIFE_SCHEDULE_CLOUD_SYNC_ENABLED) return false;
   if (typeof window === "undefined" || typeof fetch !== "function") return false;
   try {
     const state = loadVirtualLifeState();
