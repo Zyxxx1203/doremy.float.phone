@@ -110,7 +110,6 @@ export class MusicStudioEngine {
         for (const node of nodes) if (node instanceof AudioScheduledSourceNode) { try { node.stop(t + 0.14); } catch {} }
       };
     }
-    if (instrument === "drums") root.gain.setTargetAtTime(0.0001, now + 0.25, 0.06);
     else root.gain.setTargetAtTime(0.0001, now + Math.max(0.08, duration) + 0.7, 0.16);
     this.active.set(key, { nodes, stop });
     for (const node of nodes) if (node instanceof AudioScheduledSourceNode) node.addEventListener("ended", () => {
