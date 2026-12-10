@@ -2922,18 +2922,40 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun appLockStart(json: String): String = runCatching {
             val o = JSONObject(json)
-            PlayfulAppLockService.start(
-                this@MainActivity,
-                o.optString("target"),
-                o.optString("label"),
-                o.optString("charId"),
-                o.optString("charName"),
-                o.optString("avatar"),
-                o.optJSONObject("style")?.toString() ?: "{}",
-                o.optInt("durationMinutes", 30),
+            val targets = o.optJSONArray("targets")
+            if (targets != null && targets.length() > 0) {
+                val targetList = (0 until targets.length()).map { targets.optString(it) }
+                val labelsObject = o.optJSONObject("labels") ?: JSONObject()
+                val labels = targetList.associateWith { labelsObject.optString(it, it) }
+                PlayfulAppLockService.startTargets(
+                    this@MainActivity, targetList, labels, o.optString("charId"),
+                    o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            } else {
+                PlayfulAppLockService.start(
+                    this@MainActivity, o.optString("target"), o.optString("label"),
+                    o.optString("charId"), o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            }
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "小手段启动失败").toString() }
+
+        @JavascriptInterface
+        fun appLockSchedule(json: String): String = runCatching {
+            val o = JSONObject(json)
+            PlayfulAppLockScheduler.schedule(
+                this@MainActivity, o.optString("id"), o.optLong("startAt"), o.optLong("endAt"),
+                o.optString("targets", "[]"), o.optString("labels", "{}"), o.optString("charId"),
+                o.optString("charName"), o.optString("avatar"), o.optString("style", "{}"),
                 o.optString("sessionId"),
             ).toString()
-        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "小手段启动失败").toString() }
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "定时锁应用失败").toString() }
+
+        @JavascriptInterface
+        fun appLockScheduleCancel(id: String): Boolean = PlayfulAppLockScheduler.cancel(this@MainActivity, id)
 
         @JavascriptInterface
         fun appLockStop(): String = PlayfulAppLockService.stop(this@MainActivity).toString()
