@@ -15,7 +15,7 @@ const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A
 const PITCH_RANGE = 24;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
-const DRUM_STEPS = [36, 38, 42];
+const DRUM_STEPS = [36, 38, 42, 46, 41, 45, 48, 49, 51];
 const STEP_COUNT = 16;
 type StudioView = "play" | "arrange" | "lyrics" | "character" | "vocal";
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
@@ -675,10 +675,10 @@ export default function MusicStudio() {
         .ms-status{font-size:11px;padding:7px 10px;border-radius:99px;background:#f0e8f3;color:#8b6d98;white-space:nowrap}
         .ms-panel{background:rgba(255,255,255,.8);border:1px solid rgba(166,145,174,.18);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 6px 22px rgba(74,52,83,.045)}
         .ms-label{font-size:12px;font-weight:700;margin-bottom:10px}
-        .ms-instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ms-instrument:last-child{grid-column:1 / -1;width:calc(50% - 6px);justify-self:center}
-        .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:15px;padding:14px 8px;color:#776d7d;font-size:13px;min-width:0;min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(74,52,83,.035)}
+        .ms-instruments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.ms-instrument:last-child{grid-column:auto;width:auto;justify-self:stretch}
+        .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:15px;padding:7px 5px;color:#776d7d;font-size:11px;min-width:0;min-height:46px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(74,52,83,.035)}
         .ms-instrument[aria-pressed=true]{background:#f2e8f6;border-color:#c8afd2;color:#765783;font-weight:700}
-        .ms-instrument span{display:block;font-size:23px;line-height:1.2;margin:0}.ms-tone-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f7f1f8;color:#806b88;font-size:12px;line-height:1.5;text-align:center}
+        .ms-instrument span{display:block;font-size:17px;line-height:1.2;margin:0}.ms-tone-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f7f1f8;color:#806b88;font-size:12px;line-height:1.5;text-align:center}
         .ms-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .ms-btn{border:0;border-radius:12px;padding:10px 14px;background:#eee7f1;color:#72567f;font-size:12px;font-weight:700}
         .ms-btn.primary{background:#8d6b9b;color:#fff}
@@ -688,13 +688,13 @@ export default function MusicStudio() {
         .ms-keys{position:relative;display:flex;gap:2px;height:132px;touch-action:pan-y;user-select:none}
         .ms-key{border:1px solid #e0d9e4;border-radius:0 0 9px 9px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding:0 0 10px;font-size:9px;user-select:none;-webkit-user-select:none;touch-action:none}.ms-key.white{position:relative;z-index:1;flex:1;min-width:0}.ms-key.black{position:absolute;z-index:2;top:0;height:78px;width:5.4%;transform:translateX(-50%);border:1px solid #28232d;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#29242e,#4b4550 55%,#211d25);box-shadow:0 3px 0 #17141a;color:#fff;padding-bottom:7px}.ms-key.black:active,.ms-key.black[data-down=true]{background:#80658d;box-shadow:0 1px 0 #594664;transform:translate(-50%,2px)}
         .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
-        .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
         .ms-sequencer{display:grid;grid-template-columns:42px repeat(16,minmax(0,1fr));gap:4px;align-items:center;overflow-x:auto}
         .ms-step-label{font-size:10px;color:#827687;text-align:center}
         .ms-step{height:25px;min-width:0;border:1px solid #e5dce9;border-radius:6px;background:#f8f5f9;padding:0}
         .ms-step[data-active=true]{background:#9875a6;border-color:#876494;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-        .ms-pad{aspect-ratio:1;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
-        .ms-pad span{display:block;font-size:27px;margin-bottom:8px}
+        .ms-pad{aspect-ratio:1.4;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
+        .ms-pad span{display:block;font-size:20px;margin-bottom:3px}
         .ms-take{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#817989}
         .ms-take strong{color:#68566f}
         .ms-wave{display:flex;align-items:center;gap:3px;height:38px;margin-top:10px;overflow:hidden}
@@ -886,7 +886,7 @@ export default function MusicStudio() {
             {PITCHES.map((pitch) => {
               const semitone = pitch % 12;
               const black = BLACK_KEYS.has(semitone);
-              const whiteIndex = PITCHES.slice(0, pitch - 60).filter((value) => !BLACK_KEYS.has(value % 12)).length;
+              const whiteIndex = PITCHES.slice(0, PITCHES.indexOf(pitch)).filter((value) => !BLACK_KEYS.has(value % 12)).length;
               const left = black ? `${(whiteIndex / WHITE_KEY_COUNT) * 100}%` : undefined;
               return (
                 <button
