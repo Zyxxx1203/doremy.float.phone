@@ -684,6 +684,13 @@ export function DualPetFloat() {
   /** Send one normal chat turn for a real user-initiated pet interaction.
    * No bubble payload is requested or derived from the assistant message. */
   const requestInteractionChatReaction = (action: string) => {
+    const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const sessions = loadChatSessions().filter(session =>
+      !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
+    );
+    const activeSessionId = getActiveChatSessionId();
+    const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
+    if (!session) return;
     // Local-only gate: probabilistic early reply, with a hard maximum interval.
     // This runs before session lookup/event dispatch, so misses consume zero AI tokens.
     const every = settingsRef.current.interactionAiReplyEvery || 8;
@@ -693,13 +700,6 @@ export function DualPetFloat() {
     const shouldReply = current >= every || Math.random() < 1 / every;
     kvSet(counterKey, shouldReply ? "0" : String(current));
     if (!shouldReply) return;
-    const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
-    const sessions = loadChatSessions().filter(session =>
-      !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
-    );
-    const activeSessionId = getActiveChatSessionId();
-    const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
-    if (!session) return;
     window.dispatchEvent(new CustomEvent("chat-request-reply", {
       detail: {
         sessionId: session.id,
