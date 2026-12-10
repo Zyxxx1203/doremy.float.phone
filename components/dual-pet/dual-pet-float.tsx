@@ -778,7 +778,8 @@ export function DualPetFloat() {
     if (detail.who === "native" && choice === "tap") {
       // The native overlay only decides WHEN to ask. The character's bound LLM
       // generates the actual reply through the existing background-chat pipeline.
-      logEvent("tap");
+      // Do not persist a fake chat/system message for a tap; pass it only as this
+      // generation turn's ephemeral context so it does not inflate chat history.
       const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
       const sessions = loadChatSessions().filter(session =>
         !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
