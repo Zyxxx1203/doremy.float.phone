@@ -60,6 +60,8 @@ assert.match(snapshot, /const scheduleSlots = state\.schedules/);
 assert.match(snapshot, /actualLocationUntil/);
 assert.match(snapshot, /autonomyEnabled/);
 assert.match(snapshot, /proactiveEnabled: false/);
+assert.match(snapshot, /LIFE_SCHEDULE_CLOUD_SYNC_ENABLED = false/, "unused seven-day cloud snapshot uploads must stay disabled");
+assert.match(snapshot, /if \(!LIFE_SCHEDULE_CLOUD_SYNC_ENABLED\) return false/);
 assert.match(client, /LIFE_PROACTIVE_MESSAGES_ENABLED = false/);
 assert.match(snapshot, /proactiveIntervalMax/);
 assert.match(snapshot, /version: 5/);
