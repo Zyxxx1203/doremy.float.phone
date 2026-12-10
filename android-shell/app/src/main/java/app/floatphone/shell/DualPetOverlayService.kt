@@ -1008,9 +1008,18 @@ class DualPetOverlayService : Service() {
                 } else if (!longPressed) {
                     if (who == "role") {
                         val config = readConfig()
-                        val spoken = line("tap." + config.optString("roleMood", "neutral"))
-                        showSpeechBubble(spoken)
-                        emitEvent("native", "tap", spoken)
+                        val every = config.optInt("tapReplyEvery", 8).coerceIn(1, 30)
+                        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                        val count = prefs.getInt("role_tap_interaction_count", 0) + 1
+                        val shouldReply = count >= every
+                        prefs.edit().putInt("role_tap_interaction_count", if (shouldReply) 0 else count).apply()
+                        if (shouldReply) {
+                            val spoken = line("tap." + config.optString("roleMood", "neutral"))
+                            showSpeechBubble(spoken)
+                            emitEvent("native", "tap", spoken)
+                        } else {
+                            emitEvent("native", "tap")
+                        }
                     } else {
                         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         runCatching { startActivity(intent) }
