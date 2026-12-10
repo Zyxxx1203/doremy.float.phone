@@ -57,7 +57,8 @@ assert.match(main, /fun appLockSchedule\(json: String\)/, "native bridge must ex
 assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call native scheduler for startAt/endAt");
 assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must accept multiple apps");
 assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
-assert.match(executor, /sessionId: resolveAppLockChatSessionId\(characterId\)/, "the role tool must pass the character's private chat session to native");
+assert.match(executor, /const sessionId = resolveAppLockChatSessionId\(characterId\)/, "the role tool must resolve the character's private chat session");
+assert.match(executor, /style, sessionId,/, "the role tool must pass the resolved private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
 assert.match(executor, /const durationMinutes = Math\.max\(1, Math\.min\(360/, "the role tool must clamp requested duration");
 assert.doesNotMatch(host, /device\.appLock\.reveal/, "custom-app host must not expose the password reveal action");
