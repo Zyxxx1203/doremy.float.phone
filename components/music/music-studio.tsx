@@ -659,9 +659,11 @@ export default function MusicStudio() {
   const maxBeat = tracks.reduce((max, track) => track.events.reduce((trackMax, event) => Math.max(trackMax, event.startBeat + event.durationBeats), max), 16);
 
   const drumPads = [
-    { pitch: 36, label: "底鼓", symbol: "●" },
-    { pitch: 38, label: "军鼓", symbol: "◉" },
-    { pitch: 42, label: "踩镲", symbol: "✳" },
+    { pitch: 36, label: "底鼓", symbol: "●" }, { pitch: 38, label: "军鼓", symbol: "◉" },
+    { pitch: 42, label: "闭合踩镲", symbol: "✳" }, { pitch: 46, label: "开放踩镲", symbol: "✧" },
+    { pitch: 41, label: "低音桶鼓", symbol: "◒" }, { pitch: 45, label: "中音桶鼓", symbol: "◓" },
+    { pitch: 48, label: "高音桶鼓", symbol: "◔" }, { pitch: 49, label: "碎音镲", symbol: "✦" },
+    { pitch: 51, label: "叮叮镲", symbol: "✣" },
   ];
 
   return (
@@ -917,7 +919,7 @@ export default function MusicStudio() {
             {Array.from({ length: STEP_COUNT }, (_, step) => <span key={step} className="ms-step-label">{step + 1}</span>)}
             {DRUM_STEPS.map((pitch, row) => (
               <React.Fragment key={pitch}>
-                <span className="ms-step-label">{["底鼓", "军鼓", "踩镲"][row]}</span>
+                <span className="ms-step-label">{["底鼓", "军鼓", "闭镲", "开镲", "低桶鼓", "中桶鼓", "高桶鼓", "碎音镲", "叮叮镲"][row]}</span>
                 {drumPattern[row].map((active, step) => (
                   <button key={step} type="button" className="ms-step" data-active={active} aria-label={`${["底鼓", "军鼓", "踩镲"][row]}第 ${step + 1} 步`} aria-pressed={active} onClick={() => { pushUndo(); setDrumPattern((prev) => prev.map((line, lineIndex) => lineIndex === row ? line.map((value, index) => index === step ? !value : value) : line)); }} />
                 ))}
