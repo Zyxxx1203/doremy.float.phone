@@ -1,4 +1,5 @@
 import type { StudioInstrument, StudioNoteEvent, StudioTrack } from "@/lib/music-studio-engine";
+import { loadStudioSample } from "@/lib/music-studio-samples";
 
 
 type DrumPattern = boolean[][];
@@ -57,6 +58,14 @@ async function addTone(
     return;
   }
 
+  const sampled = await loadStudioSample(context,instrument,pitch);
+  if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin")){
+    const source=context.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(Math.pow(2,(pitch-sampled.rootPitch)/12),startAt);
+    const envelope=context.createGain();envelope.gain.setValueAtTime(1,startAt);
+    if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,startAt+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
+    source.connect(envelope).connect(gain);source.start(startAt);source.stop(startAt+Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2));
+    gain.gain.setTargetAtTime(0.0001,startAt+Math.max(duration,0.25)+0.7,0.16);return;
+  }
   const hz = 440 * Math.pow(2, (pitch - 69) / 12);
   const filter = context.createBiquadFilter();
   filter.type = "lowpass";
