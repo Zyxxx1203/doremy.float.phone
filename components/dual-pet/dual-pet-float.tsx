@@ -813,7 +813,11 @@ export function DualPetFloat() {
       // The two pets were dragged into contact on the overlay.
       const fresh = current.phase !== "holding";
       commit(derive(current, { phase: "holding", action: "hand", showApology: false, apologyUntil: 0, lastInteractionAt: stamp, ...(fresh ? { roleMood: "shy" as Mood, roleMoodUntil: stamp + HOLD_REACTION_MS, userMood: "shy" as Mood, userMoodUntil: stamp + HOLD_REACTION_MS } : {}) }));
-      if (fresh) { bumpMood(2); logEvent("hand", say("hold")); }
+      if (fresh) {
+        bumpMood(2);
+        logEvent("hand", say("hold"));
+        requestInteractionChatReaction("牵手");
+      }
       return;
     }
     if (!["idle", "holding"].includes(current.phase)) return;
