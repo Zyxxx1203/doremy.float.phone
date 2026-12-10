@@ -676,6 +676,7 @@ export function DualPetFloat() {
   /** A bonk ends with the role making up; the user is angry for a moment only. */
   const conflict = (current: PetState) => {
     const stamp = Date.now();
+    requestInteractionChatReaction("爆锤");
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA.bonk);
     logEvent("bonk", say("bonk"));
@@ -687,6 +688,26 @@ export function DualPetFloat() {
       if (reached) say("apology");
     }, 2300);
   };
+  /** Send one normal chat turn for a real user-initiated pet interaction.
+   * No bubble payload is requested or derived from the assistant message. */
+  const requestInteractionChatReaction = (action: string) => {
+    const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const sessions = loadChatSessions().filter(session =>
+      !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
+    );
+    const activeSessionId = getActiveChatSessionId();
+    const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
+    if (!session) return;
+    window.dispatchEvent(new CustomEvent("chat-request-reply", {
+      detail: {
+        sessionId: session.id,
+        characterId: selectedCharacterId,
+        ephemeralSystemNote: `用户刚刚与你的桌宠发生了“${action}”互动。请结合已有聊天上下文和你的角色设定，在聊天室中像正常聊天一样回应这次真实互动。只生成正常聊天消息，不要生成气泡文案、气泡标签或额外结构化字段。`,
+        skipFollowUp: true,
+        allowSleeping: true,
+      },
+    }));
+  };
   /** Starts 牵手 / 亲亲 / 抱抱 and returns what the role pet says for it.
    *  `line` replaces the library line, `category` chooses which list to draw
    *  from, `event` names the chat record (null leaves none). */
@@ -694,6 +715,7 @@ export function DualPetFloat() {
     const stamp = Date.now();
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA[action]);
+    requestInteractionChatReaction(action === "hand" ? "牵手" : action === "kiss" ? "亲亲" : "抱抱");
     const category = options.category ?? (action === "hand" ? "hold" : action);
     const event = options.event === undefined ? action : options.event;
     const spoken = options.line || pickPetLine(linesRef.current, category);
@@ -776,27 +798,8 @@ export function DualPetFloat() {
       return;
     }
     if (detail.who === "native" && choice === "tap") {
-      // The native overlay only decides WHEN to ask. The character's bound LLM
-      // generates the actual reply through the existing background-chat pipeline.
-      // Do not persist a fake chat/system message for a tap; pass it only as this
-      // generation turn's ephemeral context so it does not inflate chat history.
-      const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
-      const sessions = loadChatSessions().filter(session =>
-        !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
-      );
-      const activeSessionId = getActiveChatSessionId();
-      const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
-      if (session) {
-        window.dispatchEvent(new CustomEvent("chat-request-reply", {
-          detail: {
-            sessionId: session.id,
-            characterId: selectedCharacterId,
-            ephemeralSystemNote: "用户刚刚在手机桌面点按了你的桌宠角色。请结合你们已有的聊天上下文和你自己的角色设定，像真实聊天一样自然、简短地回应这次互动。不要编造用户说过的话，不要把点按描述成一条用户聊天消息。请在回复中额外输出一个很短的桌宠气泡内容，严格使用 [气泡]内容[/气泡] 包裹，气泡内容控制在 6-24 个汉字；聊天正文也要自然，不要提及系统提示。",
-            skipFollowUp: true,
-            allowSleeping: true,
-          },
-        }));
-      }
+      // A plain tap is reserved for the existing local bubble library.
+      // It must never start an LLM request or create a chat message.
       return;
     }
     if (detail.who === "native" && choice === "separate") { separate(current); return; }
