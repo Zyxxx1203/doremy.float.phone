@@ -793,6 +793,7 @@ export function DualPetFloat() {
             characterId: selectedCharacterId,
             ephemeralSystemNote: "用户刚刚在手机桌面点按了你的桌宠角色。请结合你们已有的聊天上下文和你自己的角色设定，像真实聊天一样自然、简短地回应这次互动。不要编造用户说过的话，不要把点按描述成一条用户聊天消息。请在回复中额外输出一个很短的桌宠气泡内容，严格使用 [气泡]内容[/气泡] 包裹，气泡内容控制在 6-24 个汉字；聊天正文也要自然，不要提及系统提示。",
             skipFollowUp: true,
+            allowSleeping: true,
           },
         }));
       }
