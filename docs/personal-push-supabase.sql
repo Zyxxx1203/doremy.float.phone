@@ -176,6 +176,26 @@ create table if not exists public.push_bridge_snapshots (
   primary key (user_id, rule_id)
 );
 
+-- The cloud life evaluator is paused. Ignore stale clients that still upload the
+-- large seven-day life snapshot; local schedules remain intact. Remove this guard
+-- only when the cloud evaluator has passed end-to-end tests again.
+create or replace function public.ignore_paused_life_schedule_snapshot()
+returns trigger
+language plpgsql
+as $
+begin
+  if new.rule_id = 'life-schedule' then
+    return null;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists push_bridge_snapshots_pause_life_schedule on public.push_bridge_snapshots;
+create trigger push_bridge_snapshots_pause_life_schedule
+before insert or update on public.push_bridge_snapshots
+for each row execute function public.ignore_paused_life_schedule_snapshot();
+
 -- Durable cloud-computed state for the life engine. The encrypted life-schedule
 -- snapshot stores the complete rolling seven-day itinerary; this table stores only
 -- the latest derived state and one next-run timestamp per scene/character.
