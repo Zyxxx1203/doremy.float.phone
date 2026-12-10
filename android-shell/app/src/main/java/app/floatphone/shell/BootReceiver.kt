@@ -18,6 +18,7 @@ class BootReceiver : BroadcastReceiver() {
                 runCatching { NativeRealityScheduleManager.rescheduleAfterClockChange(context) }
                 runCatching { NativeRealityStateMonitor.restore(context) }
                 runCatching { NativeRealityDelayManager.restore(context) }
+                runCatching { PlayfulAppLockScheduler.restore(context) }
             }
             Intent.ACTION_BOOT_COMPLETED -> {
                 // Restore one-shot reminders first. Background-only intervals restart from boot;
