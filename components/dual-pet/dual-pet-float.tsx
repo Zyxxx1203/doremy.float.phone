@@ -792,8 +792,9 @@ export function DualPetFloat() {
       return;
     }
     if (detail.who === "native" && choice === "tap") {
-      // A plain tap is reserved for the existing local bubble library.
-      // It must never start an LLM request or create a chat message.
+      // A plain role tap uses only the existing local bubble library.
+      // It never starts an LLM request or creates a chat message.
+      logEvent("tap", say(TAP_CATEGORY[roleShown]));
       return;
     }
     if (detail.who === "native" && choice === "separate") { separate(current); return; }
