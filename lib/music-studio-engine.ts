@@ -28,7 +28,7 @@ export class MusicStudioEngine {
     if (!this.context) {
       const Ctor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) throw new Error("当前浏览器不支持 Web Audio");
-      this.context = new Ctor(); this.master = this.context.createGain();
+      this.context = new Ctor({ latencyHint: "interactive" }); this.master = this.context.createGain();
       this.master.gain.value = 0.72; this.master.connect(this.context.destination);
     }
     if (this.context.state === "suspended") await this.context.resume();
