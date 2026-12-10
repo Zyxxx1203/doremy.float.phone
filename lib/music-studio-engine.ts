@@ -46,7 +46,7 @@ export class MusicStudioEngine {
     const ctx = this.audio; this.stop(key);
     const now = Math.max(ctx.currentTime, scheduledAt ?? ctx.currentTime);
     const sampled = getCachedStudioSample(ctx,instrument,pitch);
-    if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin")){
+    if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin" || instrument==="drums")){
       const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*0.34,now+0.006);root.connect(this.master!);
       const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
