@@ -22,6 +22,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 export class MusicStudioEngine {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private active = new Map<string, { nodes: AudioNode[]; stop: () => void }>();
   private scheduled: number[] = [];
   async unlock(): Promise<void> {
@@ -29,8 +30,16 @@ export class MusicStudioEngine {
     if (!this.context) {
       const Ctor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) throw new Error("当前浏览器不支持 Web Audio");
-      this.context = new Ctor({ latencyHint: "interactive" }); this.master = this.context.createGain();
-      this.master.gain.value = 0.72; this.master.connect(this.context.destination);
+      this.context = new Ctor({ latencyHint: "interactive" });
+      this.master = this.context.createGain();
+      this.compressor = this.context.createDynamicsCompressor();
+      this.compressor.threshold.value = -12;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.16;
+      this.master.gain.value = 0.72;
+      this.master.connect(this.compressor).connect(this.context.destination);
     }
     if (this.context.state === "suspended") await this.context.resume();
   }
@@ -47,7 +56,7 @@ export class MusicStudioEngine {
     const now = Math.max(ctx.currentTime, scheduledAt ?? ctx.currentTime);
     const sampled = getCachedStudioSample(ctx,instrument,pitch);
     if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin" || instrument==="drums")){
-      const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*(instrument === "drums" ? 0.82 : 0.34),now+0.006);root.connect(this.master!);
+      const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*(instrument === "drums" ? 1.55 : 0.34),now+0.006);root.connect(this.master!);
       const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
       if(instrument==="drums")envelope.gain.setTargetAtTime(0.0001,now+Math.max(0.15,sampled.buffer.duration),0.04);
@@ -64,7 +73,9 @@ export class MusicStudioEngine {
     root.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.24, now + 0.012); root.connect(this.master!);
     const nodes: AudioNode[] = [root]; let stop = () => {};
     if (instrument === "drums") {
-      const isKick = pitch === 36, isHat = [42, 46, 49, 51].includes(pitch), isTom = [41, 45, 48].includes(pitch);
+      // Drum pads must use the real kick/snare/closed-hat samples; never silently replace a failed sample with synthesized noise.
+      return;
+      /* const isKick = pitch === 36, isHat = [42, 46, 49, 51].includes(pitch), isTom = [41, 45, 48].includes(pitch);
       const noiseBuffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.22), ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (tone === "lofi" ? 0.65 : 1);
@@ -82,7 +93,7 @@ export class MusicStudioEngine {
         body.gain.setValueAtTime(0.85, now); body.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
         osc.connect(body).connect(root); osc.start(now); osc.stop(now + 0.18); nodes.push(osc, body);
       }
-      stop = () => { try { noise.stop(); } catch {} };
+      stop = () => { try { noise.stop(); } catch {} }; */
     } else {
       const hz = 440 * Math.pow(2, (pitch - 69) / 12);
       const isPad = tone === "dream-pad" || tone === "dream-strings" || tone === "soft-strings";
@@ -146,5 +157,5 @@ export class MusicStudioEngine {
     }
     this.scheduled.push(window.setTimeout(() => { this.scheduled = []; onDone?.(); }, (last + 0.9) * 1000));
   }
-  dispose(): void { this.stopAll(); void this.context?.close(); this.context = null; this.master = null; }
+  dispose(): void { this.stopAll(); void this.context?.close(); this.context = null; this.master = null; this.compressor = null; }
 }
