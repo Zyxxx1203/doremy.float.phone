@@ -5,6 +5,11 @@ const MAP: Partial<Record<StudioInstrument, SampleEntry[]>> = {
   piano: [33,45,57,69,81,93].map((pitch,i)=>({pitch,url:`${BASE}/piano/${["A1","A2","A3","A4","A5","A6"][i]}.mp3`})),
   guitar: [45,57,69,81].map((pitch,i)=>({pitch,url:`${BASE}/guitar-electric/${["A2","A3","A4","A5"][i]}.mp3`})),
   violin: [57,69,81,93].map((pitch,i)=>({pitch,url:`${BASE}/violin/${["A3","A4","A5","A6"][i]}.mp3`})),
+  drums: [
+    { pitch: 36, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/kick/kick_prem_damp_a_01.wav" },
+    { pitch: 38, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/snare/snare_supr64_a_01.wav" },
+    { pitch: 42, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/cymbals/black_cortex_hihat_clo_bow_a_01.wav" },
+  ],
 };
 const decoded = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
 const pending = new WeakMap<BaseAudioContext, Map<string, Promise<AudioBuffer | null>>>();
