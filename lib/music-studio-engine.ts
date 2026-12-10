@@ -10,11 +10,11 @@ export type StudioTrack = {
   muted: boolean; solo: boolean; volume: number;
 };
 export const STUDIO_INSTRUMENTS: Array<{ id: StudioInstrument; name: string; description: string }> = [
-  { id: "piano", name: "钢琴", description: "清晰的电子钢琴" },
-  { id: "drums", name: "架子鼓", description: "电子鼓组与律动" },
-  { id: "synth", name: "合成器", description: "氛围、拨弦与 Lead" },
-  { id: "guitar", name: "吉他", description: "清亮的电子拨弦" },
-  { id: "violin", name: "小提琴", description: "柔和的合成弦乐" },
+  { id: "piano", name: "钢琴", description: "经典原声钢琴采样" },
+  { id: "drums", name: "架子鼓", description: "经典底鼓、军鼓与踩镲采样" },
+  { id: "synth", name: "合成器", description: "经典模拟合成器音色" },
+  { id: "guitar", name: "吉他", description: "清音电吉他采样" },
+  { id: "violin", name: "小提琴", description: "经典小提琴采样" },
 ];
 export const STUDIO_DEFAULT_TONES: Record<StudioInstrument,string> = { piano:"grand-piano", drums:"classic-kit", synth:"analog-synth", guitar:"clean-electric", violin:"solo-violin" };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -47,11 +47,11 @@ export class MusicStudioEngine {
     const sampled = getCachedStudioSample(ctx,instrument,pitch);
     if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin")){
       const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*0.34,now+0.006);root.connect(this.master!);
-      const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(Math.pow(2,(pitch-sampled.rootPitch)/12),now);
+      const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
       if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
       source.connect(envelope).connect(root);source.start(now);
-      source.stop(now+Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2));
+      source.stop(now+(instrument === "drums" ? sampled.buffer.duration + 0.05 : Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2)));
       const nodes:AudioNode[]=[root,source,envelope];
       const stop=()=>{const t=ctx.currentTime;root.gain.cancelScheduledValues(t);root.gain.setTargetAtTime(0.0001,t,0.018);try{source.stop(t+0.12);}catch{}};
       this.active.set(key,{nodes,stop});
