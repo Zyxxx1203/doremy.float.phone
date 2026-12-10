@@ -269,7 +269,7 @@ export function scheduleFollowUp(sessionId: string, count: number, stateValues?:
 
 export async function requestBackgroundChatReply(
     sessionId: string,
-    options?: { ephemeralSystemNote?: string; channel?: ChatChannel; appId?: string; appTags?: string[] },
+    options?: { ephemeralSystemNote?: string; channel?: ChatChannel; appId?: string; appTags?: string[]; skipFollowUp?: boolean },
 ): Promise<{ ok: boolean; skipped?: string }> {
     if (backgroundReplyFiringSet.has(sessionId)) return { ok: false, skipped: "already_running" };
     const session = loadChatSessions().find(s => s.id === sessionId);
@@ -303,7 +303,7 @@ export async function requestBackgroundChatReply(
             latestMessages,
             { channel: options?.channel },
         );
-        if (hasVisible) scheduleFollowUp(session.id, 0, stateValues);
+        if (hasVisible && options?.skipFollowUp !== true) scheduleFollowUp(session.id, 0, stateValues);
         window.dispatchEvent(new CustomEvent("followup-fired", { detail: { sessionId: session.id } }));
         return { ok: true };
     } catch (error: unknown) {
