@@ -732,11 +732,13 @@ const CHARACTER_APP_LOCK_VIEW_SCHEMA = JSON.stringify({ type: "object", properti
 const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
-        app: { type: "string", description: "应用显示名或包名，例如「抖音」" },
+        app: { type: "string", description: "单个应用显示名或包名，例如「抖音」" },
+        apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个；与 app 二选一" },
+        startAt: { type: "string", description: "可选定时开始时间，ISO-8601 格式，必须按用户当前本地时区解释" },
+        endAt: { type: "string", description: "定时结束时间，ISO-8601 格式，必须晚于 startAt" },
         style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言请结合角色个性和当下情境自然表达，不要使用统一台词，不要写成训话，也不要承诺「表现好就奖励」之类的奖惩话术。" },
-        durationMinutes: { type: "number", description: "锁定时长（分钟），默认 30，最多 360；到期自动解除" },
+        durationMinutes: { type: "number", description: "立即锁定时长（分钟），默认 30，最多 360；定时锁由 startAt/endAt 决定" },
     },
-    required: ["app"],
 });
 const CHARACTER_APP_LOCK_STOP_SCHEMA = JSON.stringify({ type: "object", properties: {} });
 const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
@@ -748,7 +750,7 @@ const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
 
 const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "查看可锁应用", description: "当你想知道用户手机里有哪些应用可以锁时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
-    { name: "锁应用", description: "当你想单独锁住某个应用时调用；先确认应用名。锁页会展示你的留言，并提供返回私聊的入口；用户可申请 1-5 分钟临时通行，或输入你通过工具告知的密码解锁。默认 30 分钟，最多 360 分钟自动结束。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
+    { name: "锁应用", description: "用户要求锁一个或多个应用时调用。支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
     { name: "给临时通行证", description: "当你愿意暂时放用户去使用被锁应用时调用；只给 1-5 分钟，到期会自动恢复拦截。只能给自己发起的当前应用锁发放。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
     { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
