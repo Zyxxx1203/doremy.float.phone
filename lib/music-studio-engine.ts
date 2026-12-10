@@ -1,5 +1,6 @@
 export type StudioInstrument = "piano" | "drums" | "synth" | "guitar" | "violin";
 export type StudioTone = string;
+import { getCachedStudioSample, preloadStudioInstrument } from "@/lib/music-studio-samples";
 export type StudioNoteEvent = {
   id: string; instrument: StudioInstrument; pitch: number; velocity: number;
   startBeat: number; durationBeats: number; tone?: StudioTone;
@@ -15,13 +16,7 @@ export const STUDIO_INSTRUMENTS: Array<{ id: StudioInstrument; name: string; des
   { id: "guitar", name: "吉他", description: "清亮的电子拨弦" },
   { id: "violin", name: "小提琴", description: "柔和的合成弦乐" },
 ];
-export const STUDIO_TONES: Record<StudioInstrument, Array<{ id: string; name: string }>> = {
-  piano: [{ id: "epiano", name: "清亮电钢琴" }, { id: "warm-keys", name: "温暖电钢琴" }, { id: "retro-keys", name: "复古电子琴" }],
-  drums: [{ id: "electro", name: "流行电子鼓" }, { id: "lofi", name: "Lo-fi 鼓" }, { id: "punchy", name: "有力鼓组" }],
-  synth: [{ id: "dream-pad", name: "梦幻 Pad" }, { id: "soft-pluck", name: "清脆 Pluck" }, { id: "synth-lead", name: "明亮 Lead" }],
-  guitar: [{ id: "clean-guitar", name: "清亮电吉他" }, { id: "dream-guitar", name: "梦幻吉他" }],
-  violin: [{ id: "soft-strings", name: "柔和合成弦乐" }, { id: "dream-strings", name: "空灵弦乐" }],
-};
+export const STUDIO_DEFAULT_TONES: Record<StudioInstrument,string> = { piano:"grand-piano", drums:"classic-kit", synth:"analog-synth", guitar:"clean-electric", violin:"solo-violin" };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export class MusicStudioEngine {
   private context: AudioContext | null = null;
@@ -38,6 +33,7 @@ export class MusicStudioEngine {
     }
     if (this.context.state === "suspended") await this.context.resume();
   }
+  async preloadInstrument(instrument: StudioInstrument): Promise<void> { await preloadStudioInstrument(this.audio,instrument); }
   setVolume(value: number): void {
     if (this.master && this.context) this.master.gain.setTargetAtTime(clamp(value, 0, 1), this.context.currentTime, 0.02);
   }
@@ -48,6 +44,20 @@ export class MusicStudioEngine {
   play(instrument: StudioInstrument, pitch: number, velocity = 0.8, duration = 0.32, key = `note-${Math.random()}`, scheduledAt?: number, tone?: StudioTone): void {
     const ctx = this.audio; this.stop(key);
     const now = Math.max(ctx.currentTime, scheduledAt ?? ctx.currentTime);
+    const sampled = getCachedStudioSample(ctx,instrument,pitch);
+    if(sampled && (instrument==="piano" || instrument==="guitar" || instrument==="violin")){
+      const root=ctx.createGain();root.gain.setValueAtTime(0.0001,now);root.gain.linearRampToValueAtTime(clamp(velocity,0.02,1)*0.34,now+0.006);root.connect(this.master!);
+      const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(Math.pow(2,(pitch-sampled.rootPitch)/12),now);
+      const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
+      if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
+      source.connect(envelope).connect(root);source.start(now);
+      source.stop(now+Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2));
+      const nodes:AudioNode[]=[root,source,envelope];
+      const stop=()=>{const t=ctx.currentTime;root.gain.cancelScheduledValues(t);root.gain.setTargetAtTime(0.0001,t,0.018);try{source.stop(t+0.12);}catch{}};
+      this.active.set(key,{nodes,stop});
+      source.addEventListener("ended",()=>{const current=this.active.get(key);if(current?.nodes===nodes)this.active.delete(key);},{once:true});
+      return;
+    }
     const root = ctx.createGain(); root.gain.setValueAtTime(0.0001, now);
     root.gain.linearRampToValueAtTime(clamp(velocity, 0.02, 1) * 0.24, now + 0.012); root.connect(this.master!);
     const nodes: AudioNode[] = [root]; let stop = () => {};
@@ -124,7 +134,9 @@ export class MusicStudioEngine {
   stop(key: string): void { const entry = this.active.get(key); if (!entry) return; entry.stop(); this.active.delete(key); }
   stopAll(): void { for (const key of this.active.keys()) this.stop(key); for (const timer of this.scheduled) window.clearTimeout(timer); this.scheduled = []; }
   async playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): Promise<void> {
-    this.stopAll(); const ctx = this.audio, beat = 60 / clamp(bpm, 40, 220), startAt = ctx.currentTime + 0.08;
+    this.stopAll(); const ctx = this.audio;
+    await Promise.all([...new Set(events.map(event=>event.instrument))].map(instrument=>this.preloadInstrument(instrument)));
+    const beat = 60 / clamp(bpm, 40, 220), startAt = ctx.currentTime + 0.08;
     const ordered = [...events].sort((a, b) => a.startBeat - b.startBeat); let last = 0;
     for (const event of ordered) {
       const at = event.startBeat * beat; last = Math.max(last, at + event.durationBeats * beat);
