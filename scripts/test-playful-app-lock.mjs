@@ -51,6 +51,7 @@ assert.match(main, /o\.optString\("sessionId"\)/, "the native bridge must receiv
 assert.match(service, /fun startTargets\(/, "native lock service must support several blocked apps at once");
 assert.match(service, /fg in targets/, "foreground monitor must intercept every selected app");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /setExactAndAllowWhileIdle/, "scheduled app lock must use a native alarm");
+assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /canScheduleExactAlarms/, "scheduled app lock must verify exact-alarm permission");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /fun restore\(/, "scheduled app lock must restore after reboot");
 assert.match(main, /fun appLockSchedule\(json: String\)/, "native bridge must expose scheduled app locking");
 assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call native scheduler for startAt/endAt");
