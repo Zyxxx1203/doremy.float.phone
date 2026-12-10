@@ -44,9 +44,10 @@ object PlayfulAppLockScheduler {
         tasks.put(key, task)
         writeTasks(context, tasks)
         if (startAt <= System.currentTimeMillis() + 1000L) {
-            startTask(context, task)
+            val started = startTask(context, task)
             tasks.remove(key)
             writeTasks(context, tasks)
+            if (!started.optBoolean("ok")) return@runCatching started
         } else scheduleAlarm(context, key, startAt)
         JSONObject().put("ok", true).put("id", key).put("startAt", startAt).put("endAt", endAt)
             .put("apps", targets)
@@ -104,9 +105,9 @@ object PlayfulAppLockScheduler {
         if (task.optLong("endAt", 0L) > System.currentTimeMillis()) startTask(context, task)
     }
 
-    private fun startTask(context: Context, task: JSONObject) {
+    private fun startTask(context: Context, task: JSONObject): JSONObject {
         val endAt = task.optLong("endAt", 0L)
-        if (endAt <= System.currentTimeMillis()) return
+        if (endAt <= System.currentTimeMillis()) return JSONObject().put("ok", false).put("reason", "锁定结束时间已经过去")
         val targets = JSONArray(task.optString("targets", "[]"))
         val labelsObject = JSONObject(task.optString("labels", "{}"))
         val targetList = (0 until targets.length()).map { targets.optString(it) }.filter { it.isNotBlank() }
@@ -122,6 +123,7 @@ object PlayfulAppLockScheduler {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_ACTIVE, task.optString("id")).apply()
         }
+        return result
     }
 
     private fun scheduleAlarm(context: Context, id: String, at: Long) {
