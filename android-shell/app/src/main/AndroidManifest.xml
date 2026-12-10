@@ -275,6 +275,9 @@
         </receiver>
 
         <receiver
+            android:name=".PlayfulAppLockScheduleReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
