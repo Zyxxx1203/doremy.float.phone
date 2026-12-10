@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
+import org.json.JSONArray
 import java.security.SecureRandom
 
 /**
@@ -53,8 +54,10 @@ class PlayfulAppLockService : Service() {
             }
         }
 
-        val target = intent?.getStringExtra("target") ?: prefs.getString("target", "") ?: ""
-        if (target.isBlank()) {
+        val incomingTargets = intent?.getStringExtra("targets") ?: prefs.getString("targets", "[]") ?: "[]"
+        val targetList = parseTargets(incomingTargets)
+        val target = intent?.getStringExtra("target") ?: targetList.firstOrNull().orEmpty()
+        if (target.isBlank() || targetList.isEmpty()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -68,6 +71,8 @@ class PlayfulAppLockService : Service() {
         prefs.edit()
             .putBoolean("running", true)
             .putString("target", target)
+            .putString("targets", incomingTargets)
+            .putString("labels", intent?.getStringExtra("labels") ?: prefs.getString("labels", "{}") ?: "{}")
             .putString("label", intent?.getStringExtra("label") ?: prefs.getString("label", "") ?: "")
             .putString("password", intent?.getStringExtra("password") ?: prefs.getString("password", "") ?: "")
             .putString("charId", intent?.getStringExtra("charId") ?: prefs.getString("charId", "") ?: "")
@@ -112,17 +117,21 @@ class PlayfulAppLockService : Service() {
                 handler.postDelayed(this, 1000)
                 return
             }
-            val target = prefs.getString("target", "") ?: ""
+            val targets = parseTargets(prefs.getString("targets", "[]") ?: "[]").ifEmpty {
+                listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() }
+            }
             val fg = currentForegroundPackage()
             // 按较短冷却重试：用户按返回离开锁页后，不会在目标应用里长时间裸奔。
-            if (target.isNotBlank() && fg == target && now - lastShowAt > 2500L) {
+            if (fg.isNotBlank() && fg in targets && now - lastShowAt > 2500L) {
                 lastShowAt = now
+                val label = runCatching { JSONObject(prefs.getString("labels", "{}") ?: "{}").optString(fg) }
+                    .getOrDefault("").ifBlank { prefs.getString("label", "") ?: "" }
                 runCatching {
                     startActivity(
                         Intent(this@PlayfulAppLockService, PlayfulLockActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            .putExtra(PlayfulLockActivity.EXTRA_TARGET, target)
-                            .putExtra(PlayfulLockActivity.EXTRA_LABEL, prefs.getString("label", "") ?: "")
+                            .putExtra(PlayfulLockActivity.EXTRA_TARGET, fg)
+                            .putExtra(PlayfulLockActivity.EXTRA_LABEL, label)
                             .putExtra(PlayfulLockActivity.EXTRA_CHAR_NAME, prefs.getString("charName", "") ?: "")
                             .putExtra(PlayfulLockActivity.EXTRA_AVATAR, prefs.getString("avatar", "") ?: "")
                             .putExtra(PlayfulLockActivity.EXTRA_STYLE, prefs.getString("style", "{}") ?: "{}")
@@ -199,6 +208,8 @@ class PlayfulAppLockService : Service() {
             .remove("charId")
             .remove("charName")
             .remove("target")
+            .remove("targets")
+            .remove("labels")
             .remove("label")
             .remove("avatar")
             .remove("style")
@@ -234,6 +245,8 @@ class PlayfulAppLockService : Service() {
             if (target.isBlank() || isProtectedTarget(app, target)) return
             val intent = Intent(app, PlayfulAppLockService::class.java)
                 .putExtra("target", target)
+                .putExtra("targets", prefs.getString("targets", "[]").orEmpty())
+                .putExtra("labels", prefs.getString("labels", "{}").orEmpty())
                 .putExtra("label", prefs.getString("label", "").orEmpty())
                 .putExtra("charId", prefs.getString("charId", "").orEmpty())
                 .putExtra("charName", prefs.getString("charName", "").orEmpty())
@@ -289,6 +302,11 @@ class PlayfulAppLockService : Service() {
             } catch (_: Throwable) { false }
         }
 
+        private fun parseTargets(raw: String): List<String> = runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { array.optString(it).trim() }.filter { it.isNotBlank() }.distinct().take(10)
+        }.getOrDefault(emptyList())
+
         fun start(
             context: Context,
             target: String,
@@ -299,31 +317,55 @@ class PlayfulAppLockService : Service() {
             styleJson: String = "{}",
             durationMinutes: Int = 30,
             sessionId: String = "",
+        ): JSONObject = startTargets(
+            context, listOf(target), mapOf(target to label), charId, charName, avatar,
+            styleJson, durationMinutes, sessionId,
+        )
+
+        fun startTargets(
+            context: Context,
+            targets: List<String>,
+            labels: Map<String, String>,
+            charId: String,
+            charName: String,
+            avatar: String,
+            styleJson: String = "{}",
+            durationMinutes: Int = 30,
+            sessionId: String = "",
+            expiresAtEpochMs: Long = 0L,
         ): JSONObject {
-            if (target.isBlank()) return JSONObject().put("ok", false).put("reason", "没有选择应用")
-            if (isProtectedTarget(context, target)) {
-                return JSONObject().put("ok", false).put("reason", "系统关键应用不能被角色锁定")
-            }
-            val installed = runCatching { context.packageManager.getApplicationInfo(target, 0) }.isSuccess
-            if (!installed) return JSONObject().put("ok", false).put("reason", "目标应用已不存在或未安装")
+            val normalized = targets.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10)
+            if (normalized.isEmpty()) return JSONObject().put("ok", false).put("reason", "没有选择应用")
+            val invalid = normalized.firstOrNull { isProtectedTarget(context, it) }
+            if (invalid != null) return JSONObject().put("ok", false).put("reason", "系统关键应用不能被角色锁定")
+            val missing = normalized.firstOrNull { runCatching { context.packageManager.getApplicationInfo(it, 0) }.isFailure }
+            if (missing != null) return JSONObject().put("ok", false).put("reason", "目标应用已不存在或未安装：" + (labels[missing] ?: missing))
             if (!hasUsageStatsAccess(context) && !hasFreshAccessibilityHeartbeat(context)) {
                 return JSONObject().put("ok", false).put("reason", "缺少前台应用监测能力，请先开启使用情况访问或 Float 无障碍服务")
             }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (prefs.getBoolean("running", false) && prefs.getLong("expiresAt", 0L) > System.currentTimeMillis()) {
                 val existingCharId = prefs.getString("charId", "") ?: ""
-                val existingTarget = prefs.getString("target", "") ?: ""
-                if (existingCharId != charId || existingTarget != target) {
-                    return JSONObject().put("ok", false).put("reason", "已有角色应用限制正在生效，请先结束当前限制，避免覆盖另一位角色的设置")
+                val existingTargets = parseTargets(prefs.getString("targets", "[]") ?: "[]")
+                    .ifEmpty { listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() } }
+                if (existingCharId != charId || existingTargets.toSet() != normalized.toSet()) {
+                    return JSONObject().put("ok", false).put("reason", "已有角色应用限制正在生效，请先结束当前限制，避免覆盖另一项设置")
                 }
             }
             val password = (100000 + random.nextInt(900000)).toString()
             val boundedMinutes = durationMinutes.coerceIn(1, 360)
+            val expiresAt = expiresAtEpochMs.takeIf { it > System.currentTimeMillis() }
+                ?: (System.currentTimeMillis() + boundedMinutes * 60_000L)
+            val first = normalized.first()
+            val firstLabel = labels[first] ?: first
+            val targetsJson = JSONArray(normalized).toString()
+            val labelsJson = JSONObject().apply { normalized.forEach { put(it, labels[it] ?: it) } }.toString()
             prefs.edit().putLong("passUntil", 0L).apply()
-            val expiresAt = System.currentTimeMillis() + boundedMinutes * 60_000L
             val intent = Intent(context, PlayfulAppLockService::class.java)
-                .putExtra("target", target)
-                .putExtra("label", label)
+                .putExtra("target", first)
+                .putExtra("targets", targetsJson)
+                .putExtra("labels", labelsJson)
+                .putExtra("label", firstLabel)
                 .putExtra("charId", charId)
                 .putExtra("charName", charName)
                 .putExtra("avatar", avatar)
@@ -333,7 +375,9 @@ class PlayfulAppLockService : Service() {
                 .putExtra("sessionId", sessionId)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
-            return JSONObject().put("ok", true).put("expiresAt", expiresAt).put("durationMinutes", boundedMinutes)
+            return JSONObject().put("ok", true).put("expiresAt", expiresAt)
+                .put("durationMinutes", ((expiresAt - System.currentTimeMillis()) / 60_000L).toInt())
+                .put("targets", JSONArray(normalized))
         }
 
         fun stop(context: Context): JSONObject {
