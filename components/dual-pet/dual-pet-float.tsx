@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Heart, Hand, Angry, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
-import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
+import { CHAT_MESSAGE_PUSHED_EVENT, findChatSessionById, getActiveChatSessionId, loadChatSessions, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
 import { composeHugSprites, composeKissSprites, composePet, type HugLayer, type SpriteBox } from "@/lib/dual-pet-compositor";
 import { holdingGeometry } from "@/lib/dual-pet-fit";
@@ -776,8 +776,25 @@ export function DualPetFloat() {
       return;
     }
     if (detail.who === "native" && choice === "tap") {
-      // The overlay picked and showed the line itself; it only needs the record.
-      logEvent("tap", typeof detail.text === "string" && detail.text ? detail.text : undefined);
+      // The native overlay only decides WHEN to ask. The character's bound LLM
+      // generates the actual reply through the existing background-chat pipeline.
+      logEvent("tap");
+      const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+      const sessions = loadChatSessions().filter(session =>
+        !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
+      );
+      const activeSessionId = getActiveChatSessionId();
+      const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
+      if (session) {
+        window.dispatchEvent(new CustomEvent("chat-request-reply", {
+          detail: {
+            sessionId: session.id,
+            characterId: selectedCharacterId,
+            ephemeralSystemNote: "用户刚刚在手机桌面点按了你的桌宠角色。请结合你们已有的聊天上下文和你自己的角色设定，像真实聊天一样自然、简短地回应这次互动。不要编造用户说过的话，不要把点按描述成一条用户聊天消息。请在回复中额外输出一个很短的桌宠气泡内容，严格使用 [气泡]内容[/气泡] 包裹，气泡内容控制在 6-24 个汉字；聊天正文也要自然，不要提及系统提示。",
+            skipFollowUp: true,
+          },
+        }));
+      }
       return;
     }
     if (detail.who === "native" && choice === "separate") { separate(current); return; }
