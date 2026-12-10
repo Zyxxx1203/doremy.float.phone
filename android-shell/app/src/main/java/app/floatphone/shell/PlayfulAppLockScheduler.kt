@@ -64,6 +64,19 @@ object PlayfulAppLockScheduler {
         true
     }.getOrDefault(false)
 
+    fun cancelAll(context: Context) {
+        val tasks = readTasks(context)
+        val keys = tasks.keys()
+        while (keys.hasNext()) cancelAlarm(context, keys.next())
+        writeTasks(context, JSONObject())
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val active = prefs.getString(KEY_ACTIVE, "").orEmpty()
+        if (active.isNotBlank()) {
+            PlayfulAppLockService.stop(context)
+            prefs.edit().remove(KEY_ACTIVE).apply()
+        }
+    }
+
     fun restore(context: Context) {
         val tasks = readTasks(context)
         val now = System.currentTimeMillis()
