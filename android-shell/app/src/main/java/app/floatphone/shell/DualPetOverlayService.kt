@@ -1011,7 +1011,7 @@ class DualPetOverlayService : Service() {
                         val every = config.optInt("tapReplyEvery", 8).coerceIn(1, 30)
                         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
                         val count = prefs.getInt("role_tap_interaction_count", 0) + 1
-                        val shouldReply = count >= every
+                        val shouldReply = count >= every || kotlin.random.Random.nextInt(every) == 0
                         prefs.edit().putInt("role_tap_interaction_count", if (shouldReply) 0 else count).apply()
                         if (shouldReply) {
                             val spoken = line("tap." + config.optString("roleMood", "neutral"))
