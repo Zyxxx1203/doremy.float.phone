@@ -32,6 +32,7 @@ class BootReceiver : BroadcastReceiver() {
                 runCatching { DualPetOverlayService.restoreIfEnabled(context) }
                 runCatching { FocusLockService.restore(context) }
                 runCatching { PlayfulAppLockService.restore(context) }
+                runCatching { PlayfulAppLockScheduler.restore(context) }
                 runCatching { FocusLockScheduler.restore(context) }
                 runCatching { DndAutoRestore.restore(context) }
                 runCatching { FocusOverlayService.restore(context) }
