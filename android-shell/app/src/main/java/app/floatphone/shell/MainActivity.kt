@@ -2958,7 +2958,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         fun appLockScheduleCancel(id: String): Boolean = PlayfulAppLockScheduler.cancel(this@MainActivity, id)
 
         @JavascriptInterface
-        fun appLockStop(): String = PlayfulAppLockService.stop(this@MainActivity).toString()
+        fun appLockStop(): String { PlayfulAppLockScheduler.cancelAll(this@MainActivity); return PlayfulAppLockService.stop(this@MainActivity).toString() }
 
         @JavascriptInterface
         fun appLockTemporaryPass(minutes: Int): String =
