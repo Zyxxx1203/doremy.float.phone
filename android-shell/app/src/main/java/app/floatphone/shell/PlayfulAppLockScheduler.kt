@@ -48,7 +48,15 @@ object PlayfulAppLockScheduler {
             tasks.remove(key)
             writeTasks(context, tasks)
             if (!started.optBoolean("ok")) return@runCatching started
-        } else scheduleAlarm(context, key, startAt)
+        } else {
+            try {
+                scheduleAlarm(context, key, startAt)
+            } catch (error: Throwable) {
+                tasks.remove(key)
+                writeTasks(context, tasks)
+                throw error
+            }
+        }
         JSONObject().put("ok", true).put("id", key).put("startAt", startAt).put("endAt", endAt)
             .put("apps", targets)
     }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "定时锁应用排程失败") }
