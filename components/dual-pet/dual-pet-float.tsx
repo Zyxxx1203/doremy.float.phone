@@ -692,7 +692,7 @@ export function DualPetFloat() {
     const session = sessions.find(item => item.id === activeSessionId) ?? sessions[0];
     if (!session) return;
     // Local-only gate: probabilistic early reply, with a hard maximum interval.
-    // This runs before session lookup/event dispatch, so misses consume zero AI tokens.
+    // This runs after a valid private session is found; misses dispatch no model request.
     const every = settingsRef.current.interactionAiReplyEvery || 8;
     const counterKey = "ai_phone_dual_pet_ai_reply_miss_count_v1";
     const previous = Math.max(0, Math.min(every, Number(kvGet(counterKey)) || 0));
