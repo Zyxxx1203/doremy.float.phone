@@ -13,6 +13,8 @@ export type DualPetSettings = {
   userParts: PetParts; roleParts: PetParts; userPalette: PetPalette; rolePalette: PetPalette;
   userColors: PetColors; roleColors: PetColors;
   allowAutonomousInteractions: boolean; interactionFrequency: "low" | "normal" | "high";
+  /** Maximum real interactions before an AI chat reaction is guaranteed. */
+  interactionAiReplyEvery: 4 | 6 | 8 | 10 | 12 | 16 | 20;
   /** With this on, dragging one pet while holding hands moves the other too. */
   followWhileHolding: boolean;
   kissRoleVariant: "01" | "02" | "03"; kissUserVariant: "01" | "02" | "03";
@@ -62,7 +64,7 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   userParts: { ...DEFAULT_USER_PARTS }, roleParts: { ...DEFAULT_ROLE_PARTS },
   userPalette: "a", rolePalette: "a",
   userColors: { ...DEFAULT_USER_COLORS }, roleColors: { ...DEFAULT_ROLE_COLORS },
-  allowAutonomousInteractions: true, interactionFrequency: "normal", followWhileHolding: false,
+  allowAutonomousInteractions: true, interactionFrequency: "normal", interactionAiReplyEvery: 8, followWhileHolding: false,
   kissRoleVariant: "03", kissUserVariant: "02",
   roleCharacterId: "", moodStateNames: "心情值,心情,好感度",
   recordInteractions: true, lineAiHint: "", customColorSwatches: [],
@@ -165,6 +167,7 @@ export function loadDualPetSettings(): DualPetSettings {
       interactionPosition: ["auto","top","bottom"].includes(String(value.interactionPosition)) ? value.interactionPosition as DualPetSettings["interactionPosition"] : "auto",
       scale: Math.max(.75,Math.min(1.35,Number(value.scale)||1)), opacity: Math.max(.35,Math.min(1,Number(value.opacity)||1)),
       interactionFrequency: ["low","normal","high"].includes(String(value.interactionFrequency)) ? value.interactionFrequency as DualPetSettings["interactionFrequency"] : "normal",
+      interactionAiReplyEvery: [4,6,8,10,12,16,20].includes(Number(value.interactionAiReplyEvery)) ? Number(value.interactionAiReplyEvery) as DualPetSettings["interactionAiReplyEvery"] : 8,
        followWhileHolding: value.followWhileHolding === true,
       kissRoleVariant: ["01","02","03"].includes(String(value.kissRoleVariant)) ? value.kissRoleVariant as DualPetSettings["kissRoleVariant"] : "03",
       kissUserVariant: ["01","02","03"].includes(String(value.kissUserVariant)) ? value.kissUserVariant as DualPetSettings["kissUserVariant"] : "02",
@@ -231,6 +234,7 @@ export function saveDualPetSettings(settings: DualPetSettings): DualPetSettings 
     moodStateNames: typeof settings.moodStateNames === "string" && settings.moodStateNames.trim() ? settings.moodStateNames.slice(0, 80) : DEFAULT_DUAL_PET_SETTINGS.moodStateNames,
     recordInteractions: settings.recordInteractions !== false,
     followWhileHolding: settings.followWhileHolding === true,
+    interactionAiReplyEvery: [4,6,8,10,12,16,20].includes(Number(settings.interactionAiReplyEvery)) ? Number(settings.interactionAiReplyEvery) as DualPetSettings["interactionAiReplyEvery"] : 8,
     lineAiHint: typeof settings.lineAiHint === "string" ? settings.lineAiHint.slice(0, 500) : "",
     customColorSwatches: Array.isArray(settings.customColorSwatches) ? [...new Set(settings.customColorSwatches.filter(value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)))].slice(0, 48) : [] };
   if (typeof window !== "undefined") { kvSet(KEY,JSON.stringify(next)); window.dispatchEvent(new CustomEvent("dual-pet-settings-updated")); }
