@@ -216,6 +216,7 @@ export default function MusicStudio() {
     const startBeat = recording ? Math.round(((performance.now() - startedAt.current) / 1000) * bpm / 60 * 4) / 4 : 0;
     activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
     await engine.preloadInstrument(instrument);
+    if (activeKeys.current.get(pitch) !== id) return;
     engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id, undefined, selectedTone);
     if (recording) {
       pushUndo();
