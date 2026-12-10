@@ -883,6 +883,18 @@ export default function MusicStudio() {
           <div className="ms-drums">
             {drumPads.map((pad) => <button key={pad.pitch} type="button" className="ms-pad" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pad.pitch); }} onPointerUp={() => noteOff(pad.pitch)} onLostPointerCapture={() => noteOff(pad.pitch)} onPointerCancel={() => noteOff(pad.pitch)}><span>{pad.symbol}</span>{pad.label}</button>)}
           </div>
+        ) : (instrument === "guitar" || instrument === "violin") ? (
+          <div style={{ display: "grid", gap: 9 }}>
+            {(instrument === "guitar" ? [{ name: "E", pitch: 40 }, { name: "A", pitch: 45 }, { name: "D", pitch: 50 }, { name: "G", pitch: 55 }, { name: "B", pitch: 59 }, { name: "高E", pitch: 64 }] : [{ name: "G", pitch: 55 }, { name: "D", pitch: 62 }, { name: "A", pitch: 69 }, { name: "E", pitch: 76 }]).map((string) => (
+              <div key={string.pitch} style={{ display: "grid", gridTemplateColumns: "26px repeat(7,minmax(0,1fr))", gap: 4, alignItems: "center" }}>
+                <span style={{ fontSize: 11, color: "#806b88", textAlign: "center" }}>{string.name}</span>
+                {[0, 2, 4, 5, 7, 9, 12].map((fret) => {
+                  const pitch = string.pitch + fret;
+                  return <button key={fret} type="button" aria-label={string.name + "弦 " + (fret === 0 ? "空弦" : fret + "品")} onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pitch); }} onPointerUp={() => noteOff(pitch)} onLostPointerCapture={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)} style={{ height: 40, border: "1px solid #e4dbe8", borderRadius: 8, background: "linear-gradient(#fff,#f1eaf4)", color: "#796781", fontSize: 10, touchAction: "none" }}>{fret === 0 ? "空" : fret}</button>;
+                })}
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="ms-keys">
             {PITCHES.map((pitch) => {
