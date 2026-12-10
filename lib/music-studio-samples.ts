@@ -1,10 +1,13 @@
 import type { StudioInstrument } from "@/lib/music-studio-engine";
 type SampleEntry = { pitch: number; url: string };
 const BASE = "https://cdn.jsdelivr.net/gh/nbrosowsky/tonejs-instruments@master/samples";
+const pianoNotes = [["A1",33],["E2",40],["A2",45],["E3",52],["A3",57],["E4",64],["A4",69],["E5",76],["A5",81],["E6",88],["A6",93],["A7",105]] as const;
+const guitarNotes = [["E2",40],["Fs2",42],["A2",45],["C3",48],["Fs3",54],["A3",57],["C4",60],["Fs4",66],["A4",69],["C5",72],["Fs5",78],["A5",81],["C6",84]] as const;
+const violinNotes = [["G3",55],["A3",57],["C4",60],["E4",64],["G4",67],["A4",69],["C5",72],["E5",76],["G5",79],["A5",81],["C6",84],["E6",88],["G6",91],["A6",93],["C7",96]] as const;
 const MAP: Partial<Record<StudioInstrument, SampleEntry[]>> = {
-  piano: [33,45,57,69,81,93].map((pitch,i)=>({pitch,url:`${BASE}/piano/${["A1","A2","A3","A4","A5","A6"][i]}.mp3`})),
-  guitar: [45,57,69,81].map((pitch,i)=>({pitch,url:`${BASE}/guitar-electric/${["A2","A3","A4","A5"][i]}.mp3`})),
-  violin: [57,69,81,93].map((pitch,i)=>({pitch,url:`${BASE}/violin/${["A3","A4","A5","A6"][i]}.mp3`})),
+  piano: pianoNotes.map(([note,pitch])=>({pitch,url:`${BASE}/piano/${note}.mp3`})),
+  guitar: guitarNotes.map(([note,pitch])=>({pitch,url:`${BASE}/guitar-electric/${note}.mp3`})),
+  violin: violinNotes.map(([note,pitch])=>({pitch,url:`${BASE}/violin/${note}.mp3`})),
   drums: [
     { pitch: 36, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/kick/kick_prem_damp_a_01.wav" },
     { pitch: 38, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/snare/snare_supr64_a_01.wav" },
