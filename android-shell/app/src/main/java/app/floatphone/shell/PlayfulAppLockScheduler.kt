@@ -108,11 +108,13 @@ object PlayfulAppLockScheduler {
         val labelsObject = JSONObject(task.optString("labels", "{}"))
         val targetList = (0 until targets.length()).map { targets.optString(it) }.filter { it.isNotBlank() }
         val labels = targetList.associateWith { labelsObject.optString(it, it) }
-        val result = PlayfulAppLockService.startTargets(
-            context, targetList, labels, task.optString("charId"), task.optString("charName", "TA"),
-            task.optString("avatar"), task.optString("style", "{}"), 30,
-            task.optString("sessionId"), endAt,
-        )
+        val result = runCatching {
+            PlayfulAppLockService.startTargets(
+                context, targetList, labels, task.optString("charId"), task.optString("charName", "TA"),
+                task.optString("avatar"), task.optString("style", "{}"), 30,
+                task.optString("sessionId"), endAt,
+            )
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "原生锁应用服务启动失败") }
         if (result.optBoolean("ok")) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_ACTIVE, task.optString("id")).apply()
