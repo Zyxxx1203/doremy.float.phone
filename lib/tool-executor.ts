@@ -39,7 +39,7 @@ import {
     loadPerceptionStatus,
     markQueryPerformed,
 } from "./perception";
-import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockStop, appLockTemporaryPass, appLockStatus, appLockReveal } from "./device-action";
+import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStop, appLockTemporaryPass, appLockStatus, appLockReveal } from "./device-action";
 import { renderWidgetHtml, injectWidgetCss } from "./widget/template";
 import { canGenerateAvatar, generateWidgetAvatar } from "./widget/avatar";
 import { loadWidgetConfig, saveWidgetData, loadWidgetData, loadWidgetProfiles, loadWidgetProfileData, saveWidgetProfileData } from "./widget/storage";
@@ -2658,27 +2658,46 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
                 persistToHistory: false,
             };
         }
-        const wanted = String(call.args?.app || "").trim();
-        if (!wanted) throw new Error("需要 app（应用名或包名）");
+        const requested = Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app];
+        const wantedNames = requested.map(value => String(value || "").trim()).filter(Boolean).slice(0, 10);
+        if (!wantedNames.length) throw new Error("需要 app 或 apps（应用名或包名）");
         const apps = listInstalledApps();
         if (!apps.ok) throw new Error(apps.reason || "读不到应用列表");
         const norm = (v: string) => v.trim().toLowerCase();
-        const app = apps.apps.find(a => norm(a.package) === norm(wanted))
+        const selected = wantedNames.map(wanted => apps.apps.find(a => norm(a.package) === norm(wanted))
             || apps.apps.find(a => norm(a.label) === norm(wanted))
-            || apps.apps.find(a => norm(a.label).includes(norm(wanted)) || norm(wanted).includes(norm(a.label)));
-        if (!app) throw new Error("找不到应用：" + wanted);
+            || apps.apps.find(a => norm(a.label).includes(norm(wanted)) || norm(wanted).includes(norm(a.label))));
+        const missing = wantedNames.filter((_, index) => !selected[index]);
+        if (missing.length) throw new Error("找不到应用：" + missing.join("、"));
+        const uniqueApps = [...new Map(selected.filter(Boolean).map(app => [app!.package, app!])).values()];
+        const targets = uniqueApps.map(app => app.package);
+        const labels = Object.fromEntries(uniqueApps.map(app => [app.package, app.label]));
+        const style = call.args?.style && typeof call.args.style === "object" ? call.args.style : {};
+        const sessionId = resolveAppLockChatSessionId(characterId);
+        const durationMinutes = Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30));
+        const startAtRaw = call.args?.startAt, endAtRaw = call.args?.endAt;
+        if (startAtRaw || endAtRaw) {
+            const startAt = new Date(String(startAtRaw || Date.now())).getTime();
+            const endAt = new Date(String(endAtRaw || "")).getTime();
+            if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) throw new Error("定时锁应用需要有效的开始和结束时间，结束必须晚于开始。");
+            if (endAt - startAt > 6 * 60 * 60 * 1000) throw new Error("角色应用锁最长 6 小时。");
+            const result = appLockSchedule({
+                id: `role-app-lock-${characterId}-${Date.now()}`, startAt, endAt,
+                targets: JSON.stringify(targets), labels: JSON.stringify(labels),
+                charId: characterId, charName: character?.name || "TA", avatar: character?.avatar || "",
+                style, sessionId,
+            });
+            if (!result.ok) throw new Error(result.reason || "定时锁应用失败");
+            const names = uniqueApps.map(app => app.label).join("、");
+            return { name: call.name, success: true, data: `已预约在 ${new Date(startAt).toLocaleString()} 到 ${new Date(endAt).toLocaleString()} 限制「${names}」。到点由手机原生闹钟启动，即使 Float 没打开也会执行。`, userNotice: `已预约定时锁定：${names}` };
+        }
         const result = appLockStart({
-            target: app.package,
-            label: app.label,
-            charId: characterId,
-            charName: character?.name || "TA",
-            avatar: character?.avatar || "",
-            style: call.args?.style && typeof call.args.style === "object" ? call.args.style : {},
-            durationMinutes: Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30)),
-            sessionId: resolveAppLockChatSessionId(characterId),
+            targets, labels, charId: characterId, charName: character?.name || "TA",
+            avatar: character?.avatar || "", style, durationMinutes, sessionId,
         });
         if (!result.ok) throw new Error(result.reason || "锁应用失败");
-        return { name: call.name, success: true, data: `已锁住「${app.label}」，最长 ${Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30))} 分钟后自动解除。密码由系统生成；用户可以返回与你的私聊，申请临时通行或询问解锁密码。`, userNotice: `已为「${app.label}」开启使用限制` };
+        const names = uniqueApps.map(app => app.label).join("、");
+        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。密码由系统生成；用户可以返回与你的私聊，申请临时通行或询问解锁密码。`, userNotice: `已为「${names}」开启使用限制` };
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }
