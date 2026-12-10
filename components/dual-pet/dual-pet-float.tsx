@@ -705,11 +705,11 @@ export function DualPetFloat() {
   /** Starts 牵手 / 亲亲 / 抱抱 and returns what the role pet says for it.
    *  `line` replaces the library line, `category` chooses which list to draw
    *  from, `event` names the chat record (null leaves none). */
-  const startAffection = (current: PetState, action: "hand" | "kiss" | "hug", options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null } = {}) => {
+  const startAffection = (current: PetState, action: "hand" | "kiss" | "hug", options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null; chatReaction?: boolean } = {}) => {
     const stamp = Date.now();
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA[action]);
-    requestInteractionChatReaction(action === "hand" ? "牵手" : action === "kiss" ? "亲亲" : "抱抱");
+    if (options.chatReaction !== false) requestInteractionChatReaction(action === "hand" ? "牵手" : action === "kiss" ? "亲亲" : "抱抱");
     const category = options.category ?? (action === "hand" ? "hold" : action);
     const event = options.event === undefined ? action : options.event;
     const spoken = options.line || pickPetLine(linesRef.current, category);
@@ -916,6 +916,7 @@ export function DualPetFloat() {
       line: ownWords || undefined,
       category: request.action === "hand" ? "hold" : record as PetLineCategory,
       event: record,
+      chatReaction: false,
     });
     return { ok: true, status: petStatus(), said };
   };
