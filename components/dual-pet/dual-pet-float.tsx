@@ -523,6 +523,7 @@ export function DualPetFloat() {
       userMoodUntil, roleMoodUntil, showApology: apologyOpen,
       phase: pet.phase, phaseAt: pet.phaseAt, action: pet.action, interactionPosition: settings.interactionPosition,
       roleCharacterId: characterId, moodValue: mood.value, moodUpdatedAt: mood.updatedAt, moodBand: mood.band,
+      tapReplyEvery: settings.tapReplyEvery,
       lines,
       userAppearance: settings.userAppearance, roleAppearance: settings.roleAppearance,
       roleBodyShift: nativeFit.roleShift, userBodyShift: nativeFit.userShift,
