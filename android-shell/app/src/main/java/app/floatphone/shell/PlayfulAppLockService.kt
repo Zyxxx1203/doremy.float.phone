@@ -357,7 +357,7 @@ class PlayfulAppLockService : Service() {
             val expiresAt = expiresAtEpochMs.takeIf { it > System.currentTimeMillis() }
                 ?: (System.currentTimeMillis() + boundedMinutes * 60_000L)
             val first = normalized.first()
-            val firstLabel = labels[first] ?: first
+            val firstLabel = normalized.map { labels[it] ?: it }.joinToString("、")
             val targetsJson = JSONArray(normalized).toString()
             val labelsJson = JSONObject().apply { normalized.forEach { put(it, labels[it] ?: it) } }.toString()
             prefs.edit().putLong("passUntil", 0L).apply()
