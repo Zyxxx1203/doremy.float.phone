@@ -112,7 +112,7 @@ assert.match(schema, /create table if not exists public\.life_schedule_diagnosti
 assert.match(schema, /create table if not exists public\.life_schedule_diagnostic_events/);
 assert.match(schema, /trace_id text not null default/);
 assert.match(schema, /ai-phone-life-schedule-evaluate/);
-assert.match(schema, /functions\/v1\/life-scheduler/);
+assert.doesNotMatch(schema, /cron\.schedule\('ai-phone-life-schedule-evaluate'/, "schema redeploy must not re-enable the paused life scheduler");
 assert.match(schema, /alter table public\.life_schedule_runtime enable row level security/);
 assert.match(schema, /public\.life_schedule_diagnostics/);
 assert.match(schema, /delete from public\.push_jobs\s+where trigger_key like 'life-scene:%:schedule\+%'/);
