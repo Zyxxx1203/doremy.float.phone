@@ -15,7 +15,7 @@ const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A
 const PITCH_RANGE = 24;
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
-const DRUM_STEPS = [36, 38, 42, 46, 41, 45, 48, 49, 51];
+const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
 type StudioView = "play" | "arrange" | "lyrics" | "character" | "vocal";
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
@@ -215,7 +215,14 @@ export default function MusicStudio() {
     const trackId = selectedTrackId;
     const startBeat = recording ? Math.round(((performance.now() - startedAt.current) / 1000) * bpm / 60 * 4) / 4 : 0;
     activeNoteMeta.current.set(pitch, { id, instrument, trackId, recorded: recording, startBeat });
-    await engine.preloadInstrument(instrument);
+    try {
+      await engine.preloadInstrument(instrument);
+    } catch (error) {
+      activeKeys.current.delete(pitch);
+      activeNoteMeta.current.delete(pitch);
+      setMessage(error instanceof Error ? error.message : instrument + " 音源加载失败");
+      return;
+    }
     if (activeKeys.current.get(pitch) !== id) return;
     engine.play(instrument, pitch, 0.82, instrument === "violin" ? 1.2 : 0.34, id, undefined, selectedTone);
     if (recording) {
@@ -659,11 +666,9 @@ export default function MusicStudio() {
   const maxBeat = tracks.reduce((max, track) => track.events.reduce((trackMax, event) => Math.max(trackMax, event.startBeat + event.durationBeats), max), 16);
 
   const drumPads = [
-    { pitch: 36, label: "底鼓", symbol: "●" }, { pitch: 38, label: "军鼓", symbol: "◉" },
-    { pitch: 42, label: "闭合踩镲", symbol: "✳" }, { pitch: 46, label: "开放踩镲", symbol: "✧" },
-    { pitch: 41, label: "低音桶鼓", symbol: "◒" }, { pitch: 45, label: "中音桶鼓", symbol: "◓" },
-    { pitch: 48, label: "高音桶鼓", symbol: "◔" }, { pitch: 49, label: "碎音镲", symbol: "✦" },
-    { pitch: 51, label: "叮叮镲", symbol: "✣" },
+    { pitch: 36, label: "底鼓", symbol: "●" },
+    { pitch: 38, label: "军鼓", symbol: "◉" },
+    { pitch: 42, label: "踩镲", symbol: "✳" },
   ];
 
   return (
@@ -931,7 +936,7 @@ export default function MusicStudio() {
             {Array.from({ length: STEP_COUNT }, (_, step) => <span key={step} className="ms-step-label">{step + 1}</span>)}
             {DRUM_STEPS.map((pitch, row) => (
               <React.Fragment key={pitch}>
-                <span className="ms-step-label">{["底鼓", "军鼓", "闭镲", "开镲", "低桶鼓", "中桶鼓", "高桶鼓", "碎音镲", "叮叮镲"][row]}</span>
+                <span className="ms-step-label">{["底鼓", "军鼓", "踩镲"][row]}</span>
                 {drumPattern[row].map((active, step) => (
                   <button key={step} type="button" className="ms-step" data-active={active} aria-label={`${["底鼓", "军鼓", "踩镲"][row]}第 ${step + 1} 步`} aria-pressed={active} onClick={() => { pushUndo(); setDrumPattern((prev) => prev.map((line, lineIndex) => lineIndex === row ? line.map((value, index) => index === step ? !value : value) : line)); }} />
                 ))}
