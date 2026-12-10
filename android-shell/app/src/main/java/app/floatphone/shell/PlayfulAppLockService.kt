@@ -322,6 +322,19 @@ class PlayfulAppLockService : Service() {
             styleJson, durationMinutes, sessionId,
         )
 
+        fun validateTargets(context: Context, targets: List<String>): JSONObject {
+            val normalized = targets.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10)
+            if (normalized.isEmpty()) return JSONObject().put("ok", false).put("reason", "没有选择应用")
+            val invalid = normalized.firstOrNull { isProtectedTarget(context, it) }
+            if (invalid != null) return JSONObject().put("ok", false).put("reason", "系统关键应用不能被角色锁定")
+            val missing = normalized.firstOrNull { runCatching { context.packageManager.getApplicationInfo(it, 0) }.isFailure }
+            if (missing != null) return JSONObject().put("ok", false).put("reason", "目标应用已不存在或未安装：" + missing)
+            if (!hasUsageStatsAccess(context) && !hasFreshAccessibilityHeartbeat(context)) {
+                return JSONObject().put("ok", false).put("reason", "缺少前台应用监测能力，请先开启使用情况访问或 Float 无障碍服务")
+            }
+            return JSONObject().put("ok", true)
+        }
+
         fun startTargets(
             context: Context,
             targets: List<String>,
