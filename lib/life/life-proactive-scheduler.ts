@@ -18,7 +18,7 @@ import { recordLifeDiagnostic } from "./life-diagnostics";
 import { LIFE_PRESENCE_LEASE_UPDATED_EVENT } from "./life-scheduler-coordinator";
 
 const PLAYER_ID = "player";
-const LIFE_PROACTIVE_MESSAGES_ENABLED = true; // 用户明确要求恢复主动消息：日程与消息任务都保持启用。
+const LIFE_PROACTIVE_MESSAGES_ENABLED = false; // 暂停云端主动消息：life-scheduler 连续触发 WORKER_RESOURCE_LIMIT，避免无效重试。
 const ARM_META_PREFIX = "life-schedule-arm:";
 const STATUS_KEY = "life-proactive-last-status-v1";
 /** 角色未来七日日程不足 24 小时时，自动续排一次。 */
@@ -188,6 +188,10 @@ let running = false;
 let rerunRequested = false;
 let stopped = false;
 let lastDisabledCleanupKey = "";
+let lastDisabledCleanupAt = 0;
+/** Other clients (production PWA/main app) may still arm life-scene rows; keep
+ *  cleaning them up periodically while this build has proactive messages off. */
+const DISABLED_CLEANUP_INTERVAL_MS = 5 * 60_000;
 
 async function runOnce(): Promise<void> {
   if (stopped || typeof document === "undefined") return;
@@ -202,18 +206,22 @@ async function runOnce(): Promise<void> {
     if (await runAutoScheduleRenewal(state)) state = loadVirtualLifeState();
     if (!LIFE_PROACTIVE_MESSAGES_ENABLED || !state.settings.enabled || !state.settings.enableCharacterAutonomy || state.settings.enableProactiveSceneMessages === false) {
       const disabledKey = [state.settings.enabled, state.settings.enableCharacterAutonomy, state.settings.enableProactiveSceneMessages].join(":");
-      if (disabledKey !== lastDisabledCleanupKey) {
+      const now = Date.now();
+      if (disabledKey !== lastDisabledCleanupKey || now - lastDisabledCleanupAt >= DISABLED_CLEANUP_INTERVAL_MS) {
         lastDisabledCleanupKey = disabledKey;
+        lastDisabledCleanupAt = now;
         await syncLifeScheduleSnapshot(true);
         const obsoleteJobs = state.scenes.flatMap(scene => scene.participants
           .filter(participant => participant.ownerType === "character")
           .map(participant => ({ sceneId: scene.id, characterId: participant.ownerId })));
-        await Promise.all(obsoleteJobs.map(async item => {
-          const key = item.sceneId + ":" + item.characterId;
-          try { localStorage.removeItem(ARM_META_PREFIX + key); } catch { /* best effort */ }
-          await cancelBailoutPrefix("life-scene:" + item.sceneId + ":" + item.characterId);
-        }));
-        recordLifeDiagnostic({ source: "主动调度", event: "主动消息已关闭，撤销待执行任务", status: "info", detail: "自主行动或主动消息开关已关闭；云端仍按七日日程计算角色活动与地点，本地仅清理不再需要的主动消息预约。", meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, cancelled: obsoleteJobs.length } });
+        for (const item of obsoleteJobs) {
+          try { localStorage.removeItem(ARM_META_PREFIX + item.sceneId + ":" + item.characterId); } catch { /* best effort */ }
+        }
+        // Cancel every life-scene appointment, including scenes no longer present
+        // in the local state and :foreground/:manual variants. Iterating known
+        // scenes only leaves rows created by older clients behind forever.
+        await cancelBailoutPrefix("life-scene:");
+        recordLifeDiagnostic({ source: "主动调度", event: "主动消息已关闭，撤销待执行任务", status: "info", detail: "撤销的是服务端 push_jobs 里的 life-scene 预约（角色在线程里的主动消息），不是普通聊天或提醒；其他旧客户端仍可能重新挂上，所以关闭期间每 5 分钟再清理一次。", meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, scenes: obsoleteJobs.length } });
       }
       return;
     }

@@ -2701,7 +2701,12 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
         /** 设备状态快照 JSON：{ battery:{percent,charging}, network:{type,metered} }。 */
         @JavascriptInterface
-        fun getPerceptionSnapshot(): String = perception.snapshotJson()
+        fun getPerceptionSnapshot(): String {
+            val snapshot = perception.snapshotJson()
+            // 网页仍在正常采样时由网页引擎负责阈值/限流；原生闹钟只接管 WebView 停止采样后的空窗。
+            runCatching { NativeRealityStateMonitor.observeWebSnapshot(this@MainActivity, snapshot) }
+            return snapshot
+        }
 
         /** 包名 → 应用显示名；取不到返回空串。 */
         @JavascriptInterface
@@ -2741,11 +2746,16 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                 .putInt("thresholdMinutes", threshold)
                 .putInt("usageSignalMinutes", config.optInt("usageSignalMinutes", 60).coerceIn(0, 720))
                 .putString("usageOverrides", config.optJSONArray("usageOverrides")?.toString() ?: "[]")
+                .putBoolean("batteryEnabled", config.optBoolean("batteryEnabled", false))
+                .putBoolean("networkEnabled", config.optBoolean("networkEnabled", false))
+                .putInt("batteryLowPercent", config.optInt("batteryLowPercent", 20).coerceIn(1, 99))
+                .putInt("batteryStepPercent", config.optInt("batteryStepPercent", 5).coerceIn(1, 50))
                 .putString("ruleFilters", config.optJSONArray("ruleFilters")?.toString() ?: "[]")
                 .putString("targetPackage", config.optString("targetPackage", "").take(160))
                 .putString("targetFilter", config.optString("targetFilter", "").take(160))
                 .putLong("updatedAt", System.currentTimeMillis())
                 .apply()
+            NativeRealityStateMonitor.configure(this@MainActivity)
             true
         } catch (_: Throwable) {
             false
@@ -2754,7 +2764,21 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         /** 将现实桥规则同步到本机执行器；规则和事件保存在应用私有存储。 */
         @JavascriptInterface
         fun configureNativeRealityBridge(json: String): Boolean =
-            NativeRealityBridge.configure(this@MainActivity, json)
+            isTrustedShellPage() && NativeRealityBridge.configure(this@MainActivity, json)
+
+        /** 将 WebView 产生的纯本地延迟规则交给持久化 AlarmManager。 */
+        @JavascriptInterface
+        fun scheduleNativeRealityDelay(ruleId: String, type: String, payload: String, eventId: String, dueAt: Long): Boolean {
+            if (!isTrustedShellPage()) return false
+            return NativeRealityBridge.scheduleDelayedFromWeb(
+                this@MainActivity,
+                ruleId.take(160),
+                type.take(120),
+                payload.take(1200),
+                eventId.take(200),
+                dueAt,
+            )
+        }
 
         /** 读取本机现实桥执行流水，供网页诊断面板显示。 */
         @JavascriptInterface
@@ -2770,6 +2794,15 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun acknowledgeNativeRealityBridgeMessages(idsJson: String): Boolean =
             NativeRealityBridge.acknowledgeChatMessages(this@MainActivity, idsJson)
+
+        /** 原生捕获、但需要网页/模型加工的待办事件（充电、电量、网络等）。 */
+        @JavascriptInterface
+        fun getPendingNativeRealityEvents(): String =
+            if (isTrustedShellPage()) NativeRealityBridge.pendingWebEvents(this@MainActivity) else "[]"
+
+        @JavascriptInterface
+        fun acknowledgeNativeRealityEvents(idsJson: String): Boolean =
+            isTrustedShellPage() && NativeRealityBridge.acknowledgeWebEvents(this@MainActivity, idsJson)
 
         /** 原生后台事件队列状态；只返回计数和时间，不暴露事件正文。 */
         @JavascriptInterface
@@ -2894,36 +2927,69 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         @JavascriptInterface
         fun focusLockStatus(): String = FocusLockService.status(this@MainActivity).toString()
 
-        /** 角色小手段：只锁一个应用，密码由网页侧角色工具按好感度揭示。 */
+        /** 角色小手段：锁定一个或多个应用，密码由网页侧角色工具按好感度揭示。 */
         @JavascriptInterface
         fun appLockStart(json: String): String = runCatching {
+            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
             val o = JSONObject(json)
-            PlayfulAppLockService.start(
-                this@MainActivity,
-                o.optString("target"),
-                o.optString("label"),
-                o.optString("charId"),
-                o.optString("charName"),
-                o.optString("avatar"),
-                o.optJSONObject("style")?.toString() ?: "{}",
-                o.optInt("durationMinutes", 30),
-                o.optString("sessionId"),
-            ).toString()
+            val targets = o.optJSONArray("targets")
+            if (targets != null && targets.length() > 0) {
+                val targetList = (0 until targets.length()).map { targets.optString(it) }
+                val labelsObject = o.optJSONObject("labels") ?: JSONObject()
+                val labels = targetList.associateWith { labelsObject.optString(it, it) }
+                PlayfulAppLockService.startTargets(
+                    this@MainActivity, targetList, labels, o.optString("charId"),
+                    o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            } else {
+                PlayfulAppLockService.start(
+                    this@MainActivity, o.optString("target"), o.optString("label"),
+                    o.optString("charId"), o.optString("charName"), o.optString("avatar"),
+                    o.optJSONObject("style")?.toString() ?: "{}", o.optInt("durationMinutes", 30),
+                    o.optString("sessionId"),
+                ).toString()
+            }
         }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "小手段启动失败").toString() }
 
         @JavascriptInterface
-        fun appLockStop(): String = PlayfulAppLockService.stop(this@MainActivity).toString()
+        fun appLockSchedule(json: String): String = runCatching {
+            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
+            val o = JSONObject(json)
+            PlayfulAppLockScheduler.schedule(
+                this@MainActivity, o.optString("id"), o.optLong("startAt"), o.optLong("endAt"),
+                o.optString("targets", "[]"), o.optString("labels", "{}"), o.optString("charId"),
+                o.optString("charName"), o.optString("avatar"), o.optString("style", "{}"),
+                o.optString("sessionId"),
+            ).toString()
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "定时锁应用失败").toString() }
+
+        @JavascriptInterface
+        fun appLockScheduleCancel(id: String): Boolean =
+            isTrustedShellPage() && PlayfulAppLockScheduler.cancel(this@MainActivity, id)
+
+        @JavascriptInterface
+        fun appLockStop(): String {
+            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
+            PlayfulAppLockScheduler.cancelAll(this@MainActivity)
+            return PlayfulAppLockService.stop(this@MainActivity).toString()
+        }
 
         @JavascriptInterface
         fun appLockTemporaryPass(minutes: Int): String =
-            PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
+            if (isTrustedShellPage()) PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
+            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         @JavascriptInterface
-        fun appLockStatus(): String = PlayfulAppLockService.status(this@MainActivity).toString()
+        fun appLockStatus(): String =
+            if (isTrustedShellPage()) PlayfulAppLockService.status(this@MainActivity).toString()
+            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         @JavascriptInterface
         fun appLockReveal(): String =
-            JSONObject().put("ok", true).put("password", PlayfulAppLockService.reveal(this@MainActivity)).toString()
+            if (isTrustedShellPage()) JSONObject().put("ok", true).put("password", PlayfulAppLockService.reveal(this@MainActivity)).toString()
+            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         /** 长时段定时锁机：到点由原生闹钟启动，Float 没开也能锁。 */
         @JavascriptInterface

@@ -26,7 +26,7 @@ import { executeCustomAppToolCall } from "./custom-app-tool-runtime";
 import { executeLifeToolCall, isLifeToolName } from "./life/life-tools";
 import { appendLifeTimelineEntry, loadVirtualLifeState, saveVirtualLifeState } from "./life/life-storage";
 import { characterWorkspace, agentComputerRequest, isAgentComputerConfigured } from "./agent-computer";
-import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, DUAL_PET_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, LOCAL_MUSIC_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
+import { CHARACTER_ECONOMY_CAPABILITY_ID, ANONYMOUS_QA_CAPABILITY_ID, CHARACTER_APP_LOCK_CAPABILITY_ID, DUAL_PET_CAPABILITY_ID, MEMO_CAPABILITY_ID, AGENT_COMPUTER_CAPABILITY_ID, CHECK_IN_REQUEST_CAPABILITY_ID, CALENDAR_MANAGEMENT_CAPABILITY_ID, DEVICE_ACTION_CAPABILITY_ID, LOCAL_DATA_LIBRARY_CAPABILITY_ID, LOCAL_MUSIC_CAPABILITY_ID, MEMORY_WRITE_CAPABILITY_ID, MUSIC_CONTROL_CAPABILITY_ID, NOTE_WALL_CAPABILITY_ID, PHOTO_WALL_CAPABILITY_ID, PERCEPTION_READ_CAPABILITY_ID, PHONE_WIDGET_CAPABILITY_ID, REALITY_BRIDGE_CAPABILITY_ID, REALITY_BRIDGE_RULE_CAPABILITY_ID, SEND_FILE_CAPABILITY_ID, SYSTEM_CALENDAR_CAPABILITY_ID, TIMED_WAKE_CAPABILITY_ID, TOOLBOX_MANAGEMENT_CAPABILITY_ID, getInternalCapability, getInternalCapabilitySubToolDefinitions } from "./internal-capability-storage";
 import { petUserName, requestPetToolAction, type PetToolAction } from "./dual-pet-chat-log";
 import { createPhotoWallId, loadPhotoWallState, savePhotoWallState, type PhotoWallDoodle, type PhotoWallCreationRecord, type PhotoWallPhoto } from "./photo-wall-storage";
 import { generateImageFromConfiguredApi } from "./image-generation-service";
@@ -39,7 +39,7 @@ import {
     loadPerceptionStatus,
     markQueryPerformed,
 } from "./perception";
-import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockStop, appLockTemporaryPass, appLockStatus, appLockReveal } from "./device-action";
+import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStop, appLockTemporaryPass, appLockStatus, appLockReveal } from "./device-action";
 import { renderWidgetHtml, injectWidgetCss } from "./widget/template";
 import { canGenerateAvatar, generateWidgetAvatar } from "./widget/avatar";
 import { loadWidgetConfig, saveWidgetData, loadWidgetData, loadWidgetProfiles, loadWidgetProfileData, saveWidgetProfileData } from "./widget/storage";
@@ -55,7 +55,10 @@ import {
     loadSystemCalendarConfig,
     readSystemCalendarEvents,
 } from "./system-calendar";
-import { bridgeConnection, loadBridgeDataItems, loadBridgeShortcutActions, readAllBridgeStateSnapshots, readBridgeStateSnapshot } from "./reality-bridge/storage";
+import { bridgeConnection, loadBridgeDataItems, loadBridgeRules, loadBridgeShortcutActions, readAllBridgeStateSnapshots, readBridgeStateSnapshot, saveBridgeRules } from "./reality-bridge/storage";
+import { defaultOfflineReplies, REALITY_BRIDGE_SIGNALS } from "./reality-bridge/defaults";
+import { syncNativeRealityBridgeRules } from "./reality-bridge/native-sync";
+import type { BridgeRule } from "./reality-bridge/types";
 import { createShortcutCommand, deliverShortcutCommand, waitForShortcutCommand } from "./shortcut-command-client";
 import { loadMemoryEntriesByType, saveMemoryEntry } from "./memory-storage";
 import type { MemoryEntry } from "./memory-types";
@@ -1023,6 +1026,7 @@ async function executeInternalTool(call: ToolCall, context?: ToolExecutionContex
     if (call.name === "写入系统日历") return executeSystemCalendarWriteTool(call);
     if (call.name === "在桌面留句话") return executePhoneWidgetTool(call, context);
     if (call.name === "请求看屏幕") return executeCheckInRequestTool(call, context);
+    if (isRealityBridgeRuleToolName(call.name)) return executeRealityBridgeRuleTool(call, context);
     if (isRealityBridgeToolName(call.name)) return executeRealityBridgeTool(call, context);
     if (call.name === "稍后主动联系" || call.name === "设置定时醒来") return executeTimedWakeTool(call, context);
 
@@ -1627,6 +1631,266 @@ async function shortcutResultMedia(
         }
     }
     return [{ type, url: attachmentUrl, title: typeof record.title === "string" ? record.title.slice(0, 120) : undefined }];
+}
+
+function isRealityBridgeRuleToolName(name: string): boolean {
+    return name === "查看联动规则"
+        || name === "创建联动规则"
+        || name === "修改联动规则"
+        || name === "设置联动规则启用"
+        || name === "删除联动规则";
+}
+
+const BRIDGE_RULE_SIGNAL_ALIASES: Record<string, string> = {
+    "电量低": "电量偏低",
+    "低电量": "电量偏低",
+    "电量变低": "电量偏低",
+    "充电": "充电开始",
+    "插电": "充电开始",
+    "拔电": "充电结束",
+    "wifi": "连接到 WiFi",
+    "wi-fi": "连接到 WiFi",
+    "连接wifi": "连接到 WiFi",
+    "连接wi-fi": "连接到 WiFi",
+    "移动网络": "网络切换到移动网络",
+    "流量": "网络切换到移动网络",
+    "断网": "网络断开",
+    "回家": "回到手机",
+    "回到小手机": "回到手机",
+    "回来": "回到手机",
+    "刷太久": "长时间使用",
+    "连续使用": "长时间使用",
+    "应用累计": "应用用太久",
+    "累计使用": "应用用太久",
+    "熬夜": "深夜还醒着",
+    "晚睡": "深夜还醒着",
+    "第一次打开": "今天第一次打开",
+    "每日首次": "今天第一次打开",
+    "久未聊天": "很久没聊天",
+    "久坐": "久坐不动",
+    "睡醒": "睡醒了",
+};
+
+function normalizeBridgeRuleSignal(value: unknown): string {
+    const raw = String(value ?? "").trim();
+    if (!raw) throw new Error("需要 signal（触发信号）");
+    if (raw === "*") return "*";
+    const exact = REALITY_BRIDGE_SIGNALS.find(signal => signal === raw);
+    if (exact) return exact;
+    const alias = BRIDGE_RULE_SIGNAL_ALIASES[raw.toLowerCase()];
+    if (alias) return alias;
+    const loose = REALITY_BRIDGE_SIGNALS.find(signal => raw.includes(signal) || signal.includes(raw));
+    if (loose) return loose;
+    throw new Error(`不支持的触发信号「${raw}」。可用：${REALITY_BRIDGE_SIGNALS.join("、")}`);
+}
+
+function normalizeBridgeRuleAction(value: unknown): "chat" | "notify" | "lockApp" {
+    const raw = String(value ?? "").trim();
+    if (!raw) throw new Error("需要 action（chat / notify / lockApp）");
+    const lower = raw.toLowerCase();
+    if (lower === "chat" || /回复|聊天|说话/.test(raw)) return "chat";
+    if (lower === "notify" || /通知|提醒/.test(raw)) return "notify";
+    if (lower === "lockapp" || /锁/.test(raw)) return "lockApp";
+    throw new Error("action 只能是 chat（角色回复）、notify（只发通知）或 lockApp（锁应用）");
+}
+
+function bridgeRuleActionLabel(rule: BridgeRule): string {
+    if (rule.actions.tool?.name === "锁应用") return "锁应用";
+    if (rule.actions.chat?.requestReply) return "角色回复";
+    if (rule.actions.chat) return "写入聊天";
+    if (rule.actions.notify) return "系统通知";
+    if (rule.actions.deviceAction) return "设备动作";
+    if (rule.actions.shortcut) return "快捷动作";
+    if (rule.actions.memory) return "写入记忆";
+    return "其他动作";
+}
+
+function bridgeRuleSummary(rule: BridgeRule): string {
+    return [
+        `id=${rule.id}`,
+        `名称=${rule.name}`,
+        `信号=${rule.matchType}`,
+        `应用=${rule.payloadFilter || "不限"}`,
+        `动作=${bridgeRuleActionLabel(rule)}`,
+        `冷却=${rule.cooldownMinutes || 0}分钟`,
+        `状态=${rule.enabled ? "启用" : "停用"}`,
+    ].join("；");
+}
+
+function clampBridgeMinutes(value: unknown, fallback: number, min: number, max: number): number {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+function buildBridgeRuleActions(
+    action: "chat" | "notify" | "lockApp",
+    characterId: string,
+    appName: string,
+    durationMinutes: number,
+): BridgeRule["actions"] {
+    if (action === "lockApp") {
+        return {
+            tool: {
+                name: "锁应用",
+                args: {
+                    // With a named app the native/web executor can match it directly;
+                    // otherwise the triggered app is parsed from the signal payload.
+                    app: appName || "{payload}",
+                    durationMinutes,
+                },
+                characterId,
+            },
+        };
+    }
+    if (action === "notify") return { notify: true };
+    return { chat: { characterId, role: "system", requestReply: true } };
+}
+
+async function executeRealityBridgeRuleTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
+    const capability = getInternalCapability(REALITY_BRIDGE_RULE_CAPABILITY_ID);
+    if (!capability || !capability.enabled || capability.mode === "off") {
+        return { name: call.name, success: false, error: "「现实桥联动」能力未启用（工具箱 → 内置能力）", continueConversation: false, persistToHistory: false };
+    }
+    if (!isSupportedChatToolContext(context)) {
+        return { name: call.name, success: false, error: "现实桥联动工具只能在一对一私聊中使用", continueConversation: false, persistToHistory: false };
+    }
+    const characterId = context.characterId;
+    try {
+        const rules = loadBridgeRules();
+        if (call.name === "查看联动规则") {
+            if (rules.length === 0) return { name: call.name, success: true, data: "现在还没有现实桥联动规则。", userNotice: "看了一下联动规则" };
+            return {
+                name: call.name,
+                success: true,
+                data: rules.map(bridgeRuleSummary).join("\n"),
+                userNotice: "看了一下联动规则",
+            };
+        }
+        if (call.name === "创建联动规则") {
+            const signal = normalizeBridgeRuleSignal(call.args?.signal);
+            const action = normalizeBridgeRuleAction(call.args?.action);
+            const appSignal = signal === "应用用太久" || signal === "长时间使用";
+            const appName = appSignal ? String(call.args?.appName ?? "").trim().slice(0, 40) : "";
+            if (action === "lockApp" && signal !== "应用用太久" && signal !== "长时间使用") {
+                throw new Error("锁应用只能用于「应用用太久」或「长时间使用」信号");
+            }
+            const duplicate = rules.find(rule => !rule.schedule
+                && rule.matchType === signal
+                && (rule.payloadFilter || "") === appName
+                && bridgeRuleActionLabel(rule) === (action === "lockApp" ? "锁应用" : action === "notify" ? "系统通知" : "角色回复"));
+            if (duplicate) {
+                return {
+                    name: call.name,
+                    success: false,
+                    error: `已经有同样的规则了（id=${duplicate.id}），请用「修改联动规则」调整，不要重复创建。`,
+                    userNotice: "已经有一条类似规则",
+                };
+            }
+            const rule: BridgeRule = {
+                id: `rule_agent_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                name: String(call.args?.name ?? "").trim().slice(0, 40)
+                    || `${signal} · ${action === "lockApp" ? "锁应用" : action === "notify" ? "通知" : "回应"}`,
+                matchType: signal,
+                payloadFilter: appName,
+                enabled: call.args?.enabled !== false,
+                process: { mode: "raw", template: "", prompt: "" },
+                actions: buildBridgeRuleActions(action, characterId, appName, clampBridgeMinutes(call.args?.durationMinutes, 30, 1, 360)),
+                cooldownMinutes: clampBridgeMinutes(call.args?.cooldownMinutes, action === "lockApp" ? 120 : 60, 0, 10080),
+                delayMinutes: clampBridgeMinutes(call.args?.delayMinutes, 0, 0, 10080),
+                offlineReplies: defaultOfflineReplies(signal),
+                createdAt: new Date().toISOString(),
+            };
+            const next = [...rules, rule];
+            saveBridgeRules(next);
+            const synced = syncNativeRealityBridgeRules(next);
+            return {
+                name: call.name,
+                success: true,
+                data: `已创建联动：${bridgeRuleSummary(rule)}${synced ? "；已同步到手机原生后台" : ""}`,
+                userNotice: `建好了一条联动：${rule.name}`,
+            };
+        }
+        if (call.name === "修改联动规则") {
+            const id = String(call.args?.id ?? "").trim();
+            const existing = rules.find(rule => rule.id === id);
+            if (!existing) throw new Error("找不到这条规则，请先调用「查看联动规则」");
+            const signal = call.args?.signal === undefined ? existing.matchType : normalizeBridgeRuleSignal(call.args.signal);
+            const action = call.args?.action === undefined
+                ? (existing.actions.tool?.name === "锁应用" ? "lockApp" : existing.actions.chat?.requestReply ? "chat" : existing.actions.notify ? "notify" : "chat")
+                : normalizeBridgeRuleAction(call.args.action);
+            const appSignal = signal === "应用用太久" || signal === "长时间使用";
+            if (action === "lockApp" && !appSignal) throw new Error("锁应用只能用于「应用用太久」或「长时间使用」信号");
+            const appName = call.args?.appName === undefined
+                ? (appSignal ? existing.payloadFilter || "" : "")
+                : (appSignal ? String(call.args.appName ?? "").trim().slice(0, 40) : "");
+            const duration = clampBridgeMinutes(
+                call.args?.durationMinutes ?? (existing.actions.tool?.args?.durationMinutes as number | undefined),
+                30, 1, 360,
+            );
+            const updated: BridgeRule = {
+                ...existing,
+                name: call.args?.name === undefined ? existing.name : String(call.args.name).trim().slice(0, 40) || existing.name,
+                matchType: signal,
+                payloadFilter: appName,
+                enabled: call.args?.enabled === undefined ? existing.enabled : call.args.enabled !== false,
+                actions: buildBridgeRuleActions(action, characterId, appName, duration),
+                cooldownMinutes: call.args?.cooldownMinutes === undefined
+                    ? existing.cooldownMinutes
+                    : clampBridgeMinutes(call.args.cooldownMinutes, existing.cooldownMinutes || 0, 0, 10080),
+                delayMinutes: call.args?.delayMinutes === undefined
+                    ? existing.delayMinutes
+                    : clampBridgeMinutes(call.args.delayMinutes, existing.delayMinutes || 0, 0, 10080),
+                offlineReplies: existing.offlineReplies ?? defaultOfflineReplies(signal),
+            };
+            const next = rules.map(rule => rule.id === id ? updated : rule);
+            saveBridgeRules(next);
+            const synced = syncNativeRealityBridgeRules(next);
+            return {
+                name: call.name,
+                success: true,
+                data: `已修改联动：${bridgeRuleSummary(updated)}${synced ? "；已同步到手机原生后台" : ""}`,
+                userNotice: `改好了：${updated.name}`,
+            };
+        }
+        if (call.name === "设置联动规则启用") {
+            const id = String(call.args?.id ?? "").trim();
+            const existing = rules.find(rule => rule.id === id);
+            if (!existing) throw new Error("找不到这条规则，请先调用「查看联动规则」");
+            const enabled = call.args?.enabled !== false;
+            const next = rules.map(rule => rule.id === id ? { ...rule, enabled } : rule);
+            saveBridgeRules(next);
+            syncNativeRealityBridgeRules(next);
+            return {
+                name: call.name,
+                success: true,
+                data: `已${enabled ? "启用" : "停用"}：${existing.name}`,
+                userNotice: `已${enabled ? "开启" : "关闭"}「${existing.name}」`,
+            };
+        }
+        if (call.name === "删除联动规则") {
+            const id = String(call.args?.id ?? "").trim();
+            const existing = rules.find(rule => rule.id === id);
+            if (!existing) throw new Error("找不到这条规则，请先调用「查看联动规则」");
+            const next = rules.filter(rule => rule.id !== id);
+            saveBridgeRules(next);
+            syncNativeRealityBridgeRules(next);
+            return {
+                name: call.name,
+                success: true,
+                data: `已删除联动：${existing.name}`,
+                userNotice: `删掉了「${existing.name}」`,
+            };
+        }
+        return { name: call.name, success: false, error: "未知的联动规则操作" };
+    } catch (error) {
+        return {
+            name: call.name,
+            success: false,
+            error: error instanceof Error ? error.message : String(error),
+            userNotice: "联动规则操作失败",
+        };
+    }
 }
 
 async function executeRealityBridgeTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
@@ -2594,6 +2858,19 @@ function latestCharacterAffinity(characterId: string): number {
     return 0;
 }
 
+/** App-lock schedule times: ISO strings, local date-time strings, and epoch ms
+ *  (models sometimes pass a timestamp number; `new Date(String(number))` is invalid). */
+function parseAppLockTimestamp(value: unknown): number {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    const text = String(value ?? "").trim();
+    if (!text) return Number.NaN;
+    if (/^\d{10,13}$/.test(text)) {
+        const number = Number(text);
+        return text.length <= 10 ? number * 1000 : number;
+    }
+    return new Date(text).getTime();
+}
+
 async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
     const capability = getInternalCapability(CHARACTER_APP_LOCK_CAPABILITY_ID);
     if (!capability || !capability.enabled || capability.mode === "off") {
@@ -2658,27 +2935,58 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
                 persistToHistory: false,
             };
         }
-        const wanted = String(call.args?.app || "").trim();
-        if (!wanted) throw new Error("需要 app（应用名或包名）");
+        const requested = Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app];
+        const wantedNames = requested.map(value => String(value || "").trim()).filter(Boolean).slice(0, 10);
+        if (!wantedNames.length) throw new Error("需要 app 或 apps（应用名或包名）");
         const apps = listInstalledApps();
         if (!apps.ok) throw new Error(apps.reason || "读不到应用列表");
         const norm = (v: string) => v.trim().toLowerCase();
-        const app = apps.apps.find(a => norm(a.package) === norm(wanted))
-            || apps.apps.find(a => norm(a.label) === norm(wanted))
-            || apps.apps.find(a => norm(a.label).includes(norm(wanted)) || norm(wanted).includes(norm(a.label)));
-        if (!app) throw new Error("找不到应用：" + wanted);
+        const selected = wantedNames.map(wanted => {
+            const target = norm(wanted);
+            const exact = apps.apps.find(a => norm(a.package) === target)
+                || apps.apps.find(a => norm(a.label) === target);
+            if (exact) return exact;
+            // The signal payload carries the app label plus usage text
+            // ("QQ音乐 今天已累计使用 90 分钟"). Multiple installed labels can be
+            // substrings of it (QQ / QQ音乐), so prefer the longest label instead
+            // of whichever app happens to come first in the installed list.
+            return apps.apps
+                .filter(a => norm(a.label).includes(target) || target.includes(norm(a.label)) || norm(a.package).includes(target))
+                .sort((a, b) => b.label.length - a.label.length)[0];
+        });
+        const missing = wantedNames.filter((_, index) => !selected[index]);
+        if (missing.length) throw new Error("找不到应用：" + missing.join("、"));
+        const uniqueApps = [...new Map(selected.filter(Boolean).map(app => [app!.package, app!])).values()];
+        const targets = uniqueApps.map(app => app.package);
+        const labels = Object.fromEntries(uniqueApps.map(app => [app.package, app.label]));
+        const style = call.args?.style && typeof call.args.style === "object" ? call.args.style : {};
+        const sessionId = resolveAppLockChatSessionId(characterId);
+        const durationMinutes = Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30));
+        const startAtRaw = call.args?.startAt, endAtRaw = call.args?.endAt;
+        if (startAtRaw || endAtRaw) {
+            const hasStart = startAtRaw !== undefined && startAtRaw !== null && String(startAtRaw).trim() !== "";
+            const startAt = hasStart ? parseAppLockTimestamp(startAtRaw) : Date.now();
+            const endAt = parseAppLockTimestamp(endAtRaw);
+            if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) throw new Error("定时锁应用需要有效的开始和结束时间，结束必须晚于开始。");
+            if (endAt <= Date.now()) throw new Error("定时锁的结束时间已经过去。");
+            if (endAt - startAt > 6 * 60 * 60 * 1000) throw new Error("角色应用锁最长 6 小时。");
+            const result = appLockSchedule({
+                id: `role-app-lock-${characterId}-${Date.now()}`, startAt, endAt,
+                targets: JSON.stringify(targets), labels: JSON.stringify(labels),
+                charId: characterId, charName: character?.name || "TA", avatar: character?.avatar || "",
+                style, sessionId,
+            });
+            if (!result.ok) throw new Error(result.reason || "定时锁应用失败");
+            const names = uniqueApps.map(app => app.label).join("、");
+            return { name: call.name, success: true, data: `已预约在 ${new Date(startAt).toLocaleString()} 到 ${new Date(endAt).toLocaleString()} 限制「${names}」。到点由手机原生闹钟启动，即使 Float 没打开也会执行。`, userNotice: `已预约定时锁定：${names}` };
+        }
         const result = appLockStart({
-            target: app.package,
-            label: app.label,
-            charId: characterId,
-            charName: character?.name || "TA",
-            avatar: character?.avatar || "",
-            style: call.args?.style && typeof call.args.style === "object" ? call.args.style : {},
-            durationMinutes: Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30)),
-            sessionId: resolveAppLockChatSessionId(characterId),
+            targets, labels, charId: characterId, charName: character?.name || "TA",
+            avatar: character?.avatar || "", style, durationMinutes, sessionId,
         });
         if (!result.ok) throw new Error(result.reason || "锁应用失败");
-        return { name: call.name, success: true, data: `已锁住「${app.label}」，最长 ${Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30))} 分钟后自动解除。密码由系统生成；用户可以返回与你的私聊，申请临时通行或询问解锁密码。`, userNotice: `已为「${app.label}」开启使用限制` };
+        const names = uniqueApps.map(app => app.label).join("、");
+        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。密码由系统生成；用户可以返回与你的私聊，申请临时通行或询问解锁密码。`, userNotice: `已为「${names}」开启使用限制` };
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }

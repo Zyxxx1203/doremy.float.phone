@@ -517,7 +517,10 @@ export function getEnabledTools(appId?: string): EnabledTool[] {
                             : isScheduleWrite
                                 ? lifeSettings.enableScheduleChangeTool
                                 : false);
-                if (allowed) tools.push({ name: tool.name, description: tool.description, parameterSchema: tool.parameterSchema, source: "life", sourceId: capabilityId });
+                // Several life actions share one capability (all schedule actions
+                // map to life_schedule); keep sourceId unique per action or React
+                // list/select keys collide on the Reality Bridge page.
+                if (allowed) tools.push({ name: tool.name, description: tool.description, parameterSchema: tool.parameterSchema, source: "life", sourceId: `${capabilityId}:${toolId}` });
             }
         }
     }

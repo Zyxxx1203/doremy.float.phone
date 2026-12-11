@@ -144,6 +144,9 @@ async function composeFeatures(src: string, id: string, colors: PetColors): Prom
   return dataUrl(canvas);
 }
 
+/** Bump when expression art is replaced under the same file names, otherwise
+ *  WebView keeps showing the previously cached face. */
+const EXPRESSION_ASSET_VERSION = "2026-12-11";
 /** Expression variants per mood, with the ones that have their own iris block.
  *  Closed-eye and heart-pupil variants are complete as line art and carry no
  *  mask. */
@@ -166,8 +169,8 @@ async function composeExpression(mood: string, colors: PetColors): Promise<strin
   if (!set?.length) return "";
   const pick = set[Math.floor(Math.random() * set.length)];
   const [line, iris] = await Promise.all([
-    loadImage(`/dual-pet/expressions/${pick.file}.png`),
-    pick.iris ? composeIris(`/dual-pet/expressions/${pick.iris}.png`, colors.eyes) : Promise.resolve(null),
+    loadImage(`/dual-pet/expressions/${pick.file}.png?v=${EXPRESSION_ASSET_VERSION}`),
+    pick.iris ? composeIris(`/dual-pet/expressions/${pick.iris}.png?v=${EXPRESSION_ASSET_VERSION}`, colors.eyes) : Promise.resolve(null),
   ]);
   const [canvas, context] = canvasOf();
   if (iris) context.drawImage(await loadImage(iris), 0, 0, 384, 384);

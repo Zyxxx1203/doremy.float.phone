@@ -38,12 +38,36 @@ class CallControlService : AccessibilityService() {
         @Volatile
         var connected: Boolean = false
             private set
+        @Volatile
+        private var instance: CallControlService? = null
         private const val PREFS = "native_background_perception"
         private const val QUEUE_KEY = "pending_events"
         private const val CURRENT_PACKAGE_KEY = "current_package"
         private const val DWELL_START_KEY = "dwell_start_at"
         private const val REPORTED_PACKAGE_KEY = "reported_package"
         private const val CHECK_INTERVAL_MS = 15_000L
+
+        /**
+         * Feed a native perception event (battery/charging/network) through the same
+         * path as usage events: execute non-AI rules natively now, and queue AI
+         * rules for the personal cloud so the character can reply with the app
+         * closed. Without the accessibility service there is no uploader, so fall
+         * back to the local-only capture (non-AI rules still run).
+         */
+        fun enqueueExternalEvent(context: Context, type: String, payload: String, eventId: String) {
+            val service = instance
+            if (service == null) {
+                runCatching { NativeRealityBridge.capture(context.applicationContext, type, payload, eventId) }
+                return
+            }
+            val event = JSONObject()
+                .put("id", eventId)
+                .put("type", type)
+                .put("payload", payload)
+                .put("createdAt", System.currentTimeMillis())
+            runCatching { service.enqueueEvent(event) }
+                .onFailure { NativeRealityBridge.capture(context.applicationContext, type, payload, eventId) }
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -66,6 +90,7 @@ class CallControlService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         connected = true
         ScreenshotBridge.attach(this)
         ShellBus.dispatchOverlayEvent("accessibility", JSONObject().put("connected", true))
@@ -256,8 +281,19 @@ class CallControlService : AccessibilityService() {
         runCatching { manager.notify(42_013, notification) }
     }
 
-    private fun enqueueEvent(event: JSONObject) {
+    internal fun enqueueEvent(event: JSONObject) {
         val id = event.optString("id")
+        val type = event.optString("type")
+        val payload = event.optString("payload")
+        // 先在本机判定是否真的需要 AI。纯设备动作/预设离线回复不再上传 Supabase；
+        // 只有用户配置了 AI 生成或要求角色生成回复的规则，才进入云端队列。
+        val requiresCloudAI = runCatching {
+            NativeRealityBridge.requiresCloudAI(applicationContext, type, payload)
+        }.getOrDefault(false)
+        runCatching {
+            NativeRealityBridge.capture(applicationContext, type, payload, id)
+        }
+        if (!requiresCloudAI) return
         synchronized(pendingLock) {
             val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val queue = try { JSONArray(prefs.getString(QUEUE_KEY, "[]") ?: "[]") } catch (_: Throwable) { JSONArray() }
@@ -316,7 +352,14 @@ class CallControlService : AccessibilityService() {
         if (cloudAccepted) {
             // Realtime push normally arrives quickly. Do not hold the native queue for minutes.
             repeat(6) {
-                if (hasPostedBridgeReceipt(id)) return true
+                if (hasPostedBridgeReceipt(id)) {
+                    NativeRealityBridge.markCloudDelivered(
+                        applicationContext,
+                        event.optString("type"),
+                        event.optString("payload"),
+                    )
+                    return true
+                }
                 try { Thread.sleep(1_500L) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
             }
         }
@@ -406,6 +449,7 @@ class CallControlService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         connected = false
         handler.removeCallbacks(dwellTicker)
         ScreenshotBridge.attach(null)

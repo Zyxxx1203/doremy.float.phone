@@ -4,7 +4,7 @@ import { useEffect } from "react";
 
 import { bgSetTimeout } from "@/lib/bg-timer";
 import { hydrateKvDb } from "@/lib/kv-db";
-import { processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages } from "@/lib/reality-bridge/engine";
+import { migrateNativeDelayedTasks, processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages, syncNativeRealityEvents } from "@/lib/reality-bridge/engine";
 import { bridgeConnection, loadBridgeSettings, pullBridgeInbox } from "@/lib/reality-bridge/storage";
 
 export const REALITY_BRIDGE_FEED_UPDATED_EVENT = "reality-bridge-feed-updated";
@@ -16,6 +16,9 @@ async function pollOnce(force = false): Promise<number> {
   pollRunning = true;
   try {
     await hydrateKvDb();
+    // Replay native AI events first: it writes the signal's system line, so the
+    // offline-message importer can recognise and skip the duplicate assistant line.
+    const nativeEvents = await syncNativeRealityEvents();
     // 原生离线通知在 Android 端持久化；WebView 恢复后写入角色聊天室并触发现有消息横幅。
     const nativeImported = await syncNativeOfflineBridgeMessages();
     const settings = loadBridgeSettings();
@@ -29,6 +32,7 @@ async function pollOnce(force = false): Promise<number> {
     // 于是那个开关一关，连「每天早上说句早安」这种纯本地的定时规则
     // 都不会被检查——到点不触发、历史里也没有任何记录（实测反馈）。
     // 注释当时写着「与云端无关」，但代码没做到，这里补上。
+    migrateNativeDelayedTasks();
     const localFired = (await runDueScheduledRules()) + (await runDueDelayedTasks());
 
     // ── 再处理需要云端的那条路 ──
@@ -43,10 +47,10 @@ async function pollOnce(force = false): Promise<number> {
     }
 
     // 任一有动静就通知界面刷新（历史页/概览都要跟着变）
-    if ((pulled > 0 || localFired > 0 || nativeImported > 0) && typeof window !== "undefined") {
+    if ((pulled > 0 || localFired > 0 || nativeImported > 0 || nativeEvents > 0) && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(REALITY_BRIDGE_FEED_UPDATED_EVENT));
     }
-    return pulled;
+    return pulled + nativeEvents;
   } catch (err) {
     console.warn("[现实桥] 轮询失败", err);
     return 0;

@@ -4,6 +4,7 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { isShellEnvironment } from "./shell-detect";
 import { loadDualPetSettings } from "./dual-pet-settings";
 import { loadBridgeDataItems, loadBridgeShortcutActions, parseBridgeActionParameterSchema } from "./reality-bridge/storage";
+import { REALITY_BRIDGE_SIGNALS } from "./reality-bridge/defaults";
 
 const INTERNAL_CAPABILITIES_KEY = "ai_phone_internal_capabilities_v1";
 registerKvMigration(INTERNAL_CAPABILITIES_KEY);
@@ -20,6 +21,7 @@ export const LOCAL_DATA_LIBRARY_CAPABILITY_ID = "local_data_library";
 export const TOOLBOX_MANAGEMENT_CAPABILITY_ID = "toolbox_management";
 export const TIMED_WAKE_CAPABILITY_ID = "timed_wake";
 export const REALITY_BRIDGE_CAPABILITY_ID = "reality_bridge_send";
+export const REALITY_BRIDGE_RULE_CAPABILITY_ID = "reality_bridge_rules";
 export const PERCEPTION_READ_CAPABILITY_ID = "perception_read";
 export const DEVICE_ACTION_CAPABILITY_ID = "device_action";
 export const SYSTEM_CALENDAR_CAPABILITY_ID = "system_calendar";
@@ -87,6 +89,12 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "稍后主动联系",
     "设置定时醒来",
     "查看全部手机数据",
+    "现实桥联动",
+    "查看联动规则",
+    "创建联动规则",
+    "修改联动规则",
+    "设置联动规则启用",
+    "删除联动规则",
     "查看照片墙",
     "添加照片到照片墙",
     "在照片墙涂鸦",
@@ -732,11 +740,13 @@ const CHARACTER_APP_LOCK_VIEW_SCHEMA = JSON.stringify({ type: "object", properti
 const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
-        app: { type: "string", description: "应用显示名或包名，例如「抖音」" },
+        app: { type: "string", description: "单个应用显示名或包名，例如「抖音」" },
+        apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个；与 app 二选一" },
+        startAt: { type: "string", description: "可选定时开始时间，ISO-8601 格式，必须按用户当前本地时区解释" },
+        endAt: { type: "string", description: "定时结束时间，ISO-8601 格式，必须晚于 startAt" },
         style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言请结合角色个性和当下情境自然表达，不要使用统一台词，不要写成训话，也不要承诺「表现好就奖励」之类的奖惩话术。" },
-        durationMinutes: { type: "number", description: "锁定时长（分钟），默认 30，最多 360；到期自动解除" },
+        durationMinutes: { type: "number", description: "立即锁定时长（分钟），默认 30，最多 360；定时锁由 startAt/endAt 决定" },
     },
-    required: ["app"],
 });
 const CHARACTER_APP_LOCK_STOP_SCHEMA = JSON.stringify({ type: "object", properties: {} });
 const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
@@ -748,7 +758,7 @@ const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
 
 const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "查看可锁应用", description: "当你想知道用户手机里有哪些应用可以锁时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
-    { name: "锁应用", description: "当你想单独锁住某个应用时调用；先确认应用名。锁页会展示你的留言，并提供返回私聊的入口；用户可申请 1-5 分钟临时通行，或输入你通过工具告知的密码解锁。默认 30 分钟，最多 360 分钟自动结束。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
+    { name: "锁应用", description: "用户要求锁一个或多个应用时调用。支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
     { name: "给临时通行证", description: "当你愿意暂时放用户去使用被锁应用时调用；只给 1-5 分钟，到期会自动恢复拦截。只能给自己发起的当前应用锁发放。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
     { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
@@ -1728,6 +1738,15 @@ const TOOLBOX_MANAGEMENT_USAGE_GUIDE = [
 
 const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
+        id: REALITY_BRIDGE_RULE_CAPABILITY_ID,
+        name: "现实桥联动",
+        description: "你可以自己给{{user}}创建现实桥联动：充电/电量/网络/回到手机/应用用太久/深夜/久未聊天等事件发生时，主动提醒、在聊天里回应，或按约定锁住用太久的应用。用户不需要手写参数，用自然语言告诉你想要什么，你负责查看、创建和调整规则。",
+        enabled: true,
+        mode: "auto",
+        createdAt: 0,
+        updatedAt: 0,
+    },
+    {
         id: REALITY_BRIDGE_CAPABILITY_ID,
         name: "现实桥",
         description: "你活在{{user}}的小手机里，而现实桥是通向 TA 真实世界的那座桥：当你想知道 TA 真实手机上的实时状态（电量、健康数据等），或想替 TA 运行登记过的快捷指令时，主动使用现实桥，不要凭空猜测现实情况。只适用于IOS设备。",
@@ -2103,6 +2122,14 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
             usageGuide: TIMED_WAKE_USAGE_GUIDE,
         };
     }
+    if (capability.id === REALITY_BRIDGE_RULE_CAPABILITY_ID) {
+        return {
+            name: capability.name,
+            description: capability.description,
+            parameterSchema: "{}",
+            usageGuide: buildRealityBridgeRuleUsageGuide(),
+        };
+    }
     if (capability.id === REALITY_BRIDGE_CAPABILITY_ID) {
         return {
             name: capability.name,
@@ -2202,10 +2229,10 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
                 "- 聊天变甜、气氛正好、你想亲近：直接凑过去亲一下，不用问「可以吗」。",
                 "- 你刚道完歉、{{user}}消气了：用牵手或拥抱代替再说一遍对不起。",
                 "- 隔了一阵没说话、你有点想 TA：牵住 TA 的手，或抱一下。",
-                "- 一场对话里挑一两次最合适的时机就好，别连着反复调用；正在生气、正在做别的动作、刚互动过时会失败，这是正常的。",
+                "- 挑最合适的时机调用；正在生气、衣服的手够不到时会失败，这是正常的。",
                 "",
                 "【line 参数】写你此刻想说的一句话（16 字以内），桌面上的小人会当场说出来。结合你的心情和正在聊的事自己写，每句都别一样；不填就用台词库里的。",
-                "【失败时】照着返回的原因回应（{{user}}在生气、桌面上的小人此刻不是你、刚互动过要缓一缓等），不要假装已经做到了，也不要改口说「我只是想想」。",
+                "【失败时】照着返回的原因回应（{{user}}在生气、桌面上的小人此刻不是你、衣服的手够不到等），不要假装已经做到了，也不要改口说「我只是想想」。",
             ].join("\n"),
         };
     }
@@ -2215,10 +2242,10 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
             description: capability.description,
             parameterSchema: "{}",
             usageGuide: [
-                "以下是角色锁应用工具组。你只能锁一个应用，锁页只有密码框，聊天/求情在 Float 聊天室。",
+                "以下是角色锁应用工具组。你可以同时限制最多 10 个应用，也可以预约定时开始和结束；锁页只有密码框，聊天/求情在 Float 聊天室。",
                 "- 查看可锁应用：拿应用名/包名。",
-                "- 锁应用：传 app（显示名或包名）；密码由系统生成，不在锁页/设置/通知里显示。",
-                "- 查看应用锁：当前是否锁着、锁的是哪个。",
+                "- 锁应用：传 app 或 apps（显示名或包名，最多 10 个）；可以只给 durationMinutes 立即锁，也可以给 startAt/endAt 预约定时锁（ISO-8601，按用户本地时区，最长 6 小时）。密码由系统生成，不在锁页/设置/通知里显示。",
+                "- 查看应用锁：当前是否锁着、锁着哪些应用、定时锁什么时候开始和结束。",
                 "- 解锁应用：你决定放过用户时调用。",
                 "- 告诉应用锁密码：只有当前好感度达到用户设定的阈值，系统才会返回密码；不到阈值就继续逗，不要编造。",
                 "- 锁页留言由你结合自己的角色性格和当前情境自然写，不要套固定台词；避免训话、幼态化表达，以及「表现好就奖励你」这类生硬的奖惩话术。",
@@ -2480,6 +2507,136 @@ const PERCEPTION_READ_USAGE_GUIDE = [
     "这是只读动作，不会改变 TA 手机上的任何东西。如果某项读不到，说明缺少对应权限或壳版本过低，不要编造。",
 ].join("\n");
 
+/* ---------- 现实桥联动规则：让角色自己创建，而不是让用户手写参数 ---------- */
+
+const BRIDGE_RULE_ACTION_VALUES = ["chat", "notify", "lockApp"] as const;
+const BRIDGE_RULE_ACTION_DESCRIPTION =
+    "chat=让角色在聊天里回应（会调用模型）；notify=只发系统通知；lockApp=锁住触发应用（只支持「应用用太久」「长时间使用」）";
+const BRIDGE_RULE_SIGNAL_DESCRIPTION =
+    "触发信号。应用类信号可配 appName 限定应用；lockApp 只能用应用类信号。";
+const BRIDGE_RULE_CREATE_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        name: { type: "string", description: "规则名，可省略；省略时自动生成" },
+        signal: { type: "string", enum: [...REALITY_BRIDGE_SIGNALS], description: BRIDGE_RULE_SIGNAL_DESCRIPTION },
+        appName: { type: "string", description: "只对「应用用太久」「长时间使用」有效：只对这个应用触发（如抖音）；省略=任何应用" },
+        action: { type: "string", enum: [...BRIDGE_RULE_ACTION_VALUES], description: BRIDGE_RULE_ACTION_DESCRIPTION },
+        cooldownMinutes: { type: "number", description: "冷却分钟，默认 60；0 表示每次都触发" },
+        delayMinutes: { type: "number", description: "收到信号后延迟多少分钟执行，默认 0" },
+        durationMinutes: { type: "number", description: "lockApp 的锁定时长（分钟），默认 30，最多 360" },
+        enabled: { type: "boolean", description: "是否启用，默认 true" },
+    },
+    required: ["signal", "action"],
+});
+const BRIDGE_RULE_UPDATE_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        id: { type: "string", description: "要修改的规则 id；先调用「查看联动规则」" },
+        name: { type: "string" },
+        signal: { type: "string", enum: [...REALITY_BRIDGE_SIGNALS] },
+        appName: { type: "string", description: "改为空字符串表示不限定应用" },
+        action: { type: "string", enum: [...BRIDGE_RULE_ACTION_VALUES] },
+        cooldownMinutes: { type: "number" },
+        delayMinutes: { type: "number" },
+        durationMinutes: { type: "number" },
+        enabled: { type: "boolean" },
+    },
+    required: ["id"],
+});
+const BRIDGE_RULE_ID_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: { id: { type: "string", description: "规则 id；先调用「查看联动规则」" } },
+    required: ["id"],
+});
+const BRIDGE_RULE_ENABLE_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        id: { type: "string", description: "规则 id；先调用「查看联动规则」" },
+        enabled: { type: "boolean", description: "true=启用，false=停用" },
+    },
+    required: ["id", "enabled"],
+});
+
+const REALITY_BRIDGE_RULE_SUBTOOLS: InternalToolDefinition[] = [
+    {
+        name: "查看联动规则",
+        description: "查看用户现有的现实桥联动规则（含 id、信号、动作、冷却、是否启用）。修改/删除/启停前先调用它拿 id，不要凭记忆猜。",
+        parameterSchema: "{}",
+    },
+    {
+        name: "创建联动规则",
+        description: "当用户想让你根据手机现实事件主动关心、提醒或锁应用时调用。直接用自然语言理解用户意图后填 signal/action；不要让用户手写参数。创建后立即生效，安卓壳会自动同步可原生执行的规则。",
+        parameterSchema: BRIDGE_RULE_CREATE_SCHEMA,
+    },
+    {
+        name: "修改联动规则",
+        description: "修改已有规则。先「查看联动规则」拿 id，只传要改的字段。",
+        parameterSchema: BRIDGE_RULE_UPDATE_SCHEMA,
+    },
+    {
+        name: "设置联动规则启用",
+        description: "启用或停用一条已有规则；先「查看联动规则」拿 id。",
+        parameterSchema: BRIDGE_RULE_ENABLE_SCHEMA,
+    },
+    {
+        name: "删除联动规则",
+        description: "删除一条已有规则；先「查看联动规则」拿 id。删除不可恢复，确认用户确实不要了再调用。",
+        parameterSchema: BRIDGE_RULE_ID_SCHEMA,
+    },
+];
+
+function buildRealityBridgeRuleUsageGuide(): string {
+    return [
+        "以下是现实桥联动规则工具。你可以自己为用户创建、查看、修改、启停和删除规则，不要让用户手填参数。",
+        "",
+        "【工具】",
+        "- 查看联动规则：先看用户已经有哪些规则，修改/删除前用它拿 id。",
+        "- 创建联动规则：signal、action 必填；其余可选。",
+        "- 修改联动规则：id + 要改的字段；先查看拿 id。",
+        "- 设置联动规则启用：id + enabled。",
+        "- 删除联动规则：id；先确认用户确实不要了。",
+        "示例：",
+        '[执行动作:创建联动规则({"signal":"充电开始","action":"notify"})]',
+        '[执行动作:创建联动规则({"signal":"应用用太久","appName":"抖音","action":"lockApp","cooldownMinutes":120})]',
+        '[执行动作:创建联动规则({"signal":"回到手机","action":"chat","cooldownMinutes":15})]',
+        "",
+        "【什么时候用】",
+        "- 用户说“充电开始时告诉我”“电量低提醒我”“连上 Wi-Fi 告诉我”“网络切到移动网络提醒我”。",
+        "- 用户说“抖音用太久就提醒我/锁掉”“某个应用用超过一小时锁上”。",
+        "- 用户说“我回到小手机时理我一下”“深夜还醒着关心我”“很久没聊天主动找我”。",
+        "- 用户想调整已有规则（改冷却、改应用、关掉/删除）时。",
+        "",
+        "【信号】",
+        `- 可用：${REALITY_BRIDGE_SIGNALS.join("、")}。`,
+        "- 「应用用太久」是当天累计；「长时间使用」是连续停留；两者都可以用 appName 限定应用。",
+        "- 「电量偏低」「电量变化」「充电开始」「充电结束」「连接到 WiFi」「网络切换到移动网络」来自手机原生感知。",
+        "- 「到达新位置」「久坐不动」「睡醒了」需要用户授予定位/活动识别/健康权限，否则不会触发。",
+        "",
+        "【动作】",
+        "- chat：把信号写成一条系统旁白，再让角色回复。会调用模型，适合真正想互动的时刻。",
+        "- notify：只发系统通知，不写聊天、不调模型，适合充电/网络这类纯告知。",
+        "- lockApp：锁住触发应用，只有「应用用太久」「长时间使用」可用；appName 省略=锁当前触发的应用。",
+        "",
+        "【字段】",
+        "- signal/action 必填；name、cooldownMinutes（默认 60）、delayMinutes（默认 0）、durationMinutes（lockApp 默认 30）、enabled（默认 true）可选。",
+        "- appName 只对应用类信号有效；写用户说的应用名（如“抖音”），不写包名。",
+        "",
+        "【自然语言映射示例】",
+        "- “充电开始时告诉我” → signal=充电开始，action=notify（或 chat，如果用户想让你说话）。",
+        "- “抖音用超过一小时就锁掉” → signal=应用用太久，appName=抖音，action=lockApp，cooldownMinutes=120。",
+        "- “连上 Wi-Fi 时跟我说一声” → signal=连接到 WiFi，action=chat。",
+        "- “我回来的时候理我一下” → signal=回到手机，action=chat，cooldownMinutes=15。",
+        "",
+        "【规则】",
+        "- 修改/删除/启停前先「查看联动规则」拿 id；不要猜 id。",
+        "- 创建前先用「查看联动规则」检查是否已有同信号同应用的规则；有就修改，不要重复创建。",
+        "- 一次只说一条规则；用户要多条时逐条创建。",
+        "- 创建成功后用一句自然的话告诉用户已生效，并说明触发条件；不要念参数名。",
+        "- 锁应用的密码/好感度在「专注 → 角色小手段」里由用户设置；不要承诺用户没设置过的东西。",
+        "- 现实桥规则是长期设置，不要因为一次聊天情绪就批量创建；用户明确要求时再改。",
+    ].join("\n");
+}
+
 /* ---------- 现实桥套装：固定子工具 + 用户自定义数据项动态生成 ---------- */
 
 const REALITY_BRIDGE_READ_ALL_TOOL: InternalToolDefinition = {
@@ -2589,6 +2746,9 @@ export function getInternalCapabilitySubToolDefinition(
     if (capability.id === TOOLBOX_MANAGEMENT_CAPABILITY_ID) {
         return TOOLBOX_MANAGEMENT_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
+    if (capability.id === REALITY_BRIDGE_RULE_CAPABILITY_ID) {
+        return REALITY_BRIDGE_RULE_SUBTOOLS.find(tool => tool.name === name) ?? null;
+    }
     if (capability.id === REALITY_BRIDGE_CAPABILITY_ID) {
         return realityBridgeSubTools().find(tool => tool.name === name) ?? null;
     }
@@ -2636,6 +2796,9 @@ export function getInternalCapabilitySubToolDefinitions(
     }
     if (capability.id === TOOLBOX_MANAGEMENT_CAPABILITY_ID) {
         return TOOLBOX_MANAGEMENT_SUBTOOLS;
+    }
+    if (capability.id === REALITY_BRIDGE_RULE_CAPABILITY_ID) {
+        return REALITY_BRIDGE_RULE_SUBTOOLS;
     }
     if (capability.id === REALITY_BRIDGE_CAPABILITY_ID) {
         return realityBridgeSubTools();

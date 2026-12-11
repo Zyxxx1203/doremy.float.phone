@@ -1366,9 +1366,10 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     const [regexRevision, setRegexRevision] = useState(0);
     // Whether there are unsent user messages waiting for AI generation
     const [pendingGenerate, setPendingGenerate] = useState(false);
-    // 生成期间又来了一次回复请求（如拉黑/解除拉黑事件）且被判定为忙碌丢弃：
-    // 记一笔，等当前这轮生成收尾后强制补跑一轮，不能靠 pendingGenerate（它只认「最后一条是用户消息」）
-    const pendingReplyRequestRef = useRef(false);
+    // 生成期间又来了一次回复请求（如拉黑/解除拉黑、桌宠互动）且被判定为忙碌丢弃：
+    // 记一笔（连同那一次的临时说明），等当前这轮生成收尾后强制补跑一轮，
+    // 不能靠 pendingGenerate（它只认「最后一条是用户消息」）
+    const pendingReplyRequestRef = useRef<null | { ephemeralSystemNote?: string; skipFollowUp?: boolean }>(null);
     const [chatToast, setChatToast] = useState<string | null>(null);
     const chatToastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     // 自动生图失败：弹一次弹窗提示，关掉即消失（同一轮里多张失败只提示第一条）
@@ -4020,7 +4021,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         return staysAsleep;
     };
 
-    const triggerAIResponse = async () => {
+    const triggerAIResponse = async (replyOptions?: { ephemeralSystemNote?: string; skipFollowUp?: boolean }) => {
         // 手动点击生成/自动续写时，如果最后一条是角色消息，视为明确唤醒指令。
         // 普通发送消息仍由 shouldSuppressLifeSleepReply 按 5–10 条未回复消息累计判断。
         const newestBeforeGenerate = loadChatMessages(session.id);
@@ -4246,6 +4247,8 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                 const result = await generateChatCompletion(session, latestMessages, {
                     appTags: theaterMode ? ["chat"] : ["chat", "text"],
                     signal: generationRun.controller.signal,
+                    // 桌宠互动这类一次性上下文：只进本轮请求，不落库、不进历史。
+                    ephemeralSystemNote: replyOptions?.ephemeralSystemNote,
                 }, {
                     onReasoning: (t) => { pendingReasoning = t; },
                     onStreamDelta: (delta) => {
@@ -4335,7 +4338,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     const lifeCharacterId = resolveSessionCharacterId(session);
                     if (lifeCharacterId && isCharacterCoPresentInLifeScene(lifeCharacterId)) {
                         cancelFollowUp(session.id);
-                    } else {
+                    } else if (replyOptions?.skipFollowUp !== true) {
                         scheduleFollowUp(session.id, 0, lastSendResult.stateValues);
                     }
                     const isHidden = !mountedRef.current || !isChatRoomElementVisible(wrapperRef.current);
@@ -4371,14 +4374,15 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                 // 保证角色不会对生成期间发生的事件浑然不知；这类请求不满足下面
                 // 「最后一条是用户消息」的 pendingGenerate 兜底条件，必须单独处理
                 if (pendingReplyRequestRef.current) {
-                    pendingReplyRequestRef.current = false;
+                    const pendingOptions = pendingReplyRequestRef.current;
+                    pendingReplyRequestRef.current = null;
                     const latestMsgs = loadChatMessages(session.id);
                     const latestUser = [...latestMsgs].reverse().find(message => message.role === "user");
                     const latestSystem = [...latestMsgs].reverse().find(message => message.role === "system");
                     const userSupersededSystemEvent = !!latestUser && !!latestSystem
                         && new Date(latestUser.createdAt).getTime() > new Date(latestSystem.createdAt).getTime();
                     if (!userSupersededSystemEvent) {
-                        void triggerAIResponse();
+                        void triggerAIResponse(pendingOptions);
                     }
                     // If the user spoke after the queued system event, the newest user turn
                     // wins; do not launch a stale second generation that can answer off-topic.
@@ -4417,6 +4421,8 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             const detail = (event as CustomEvent<{
                 sessionId?: string;
                 characterId?: string;
+                ephemeralSystemNote?: string;
+                skipFollowUp?: boolean;
                 handled?: boolean;
                 busy?: boolean;
             }>).detail;
@@ -4436,10 +4442,18 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             // 且不会再补一轮「知情反应」）。用 pendingReplyRequestRef 记一笔，本轮结束后强制补跑。
             if (isGeneratingRef.current && activeGenerationRuns.has(session.id)) {
                 if (detail) detail.busy = true;
-                pendingReplyRequestRef.current = true;
+                // Keep this request's one-off note: the follow-up run after the current
+                // generation must still know what the pet interaction was about.
+                pendingReplyRequestRef.current = {
+                    ephemeralSystemNote: detail?.ephemeralSystemNote,
+                    skipFollowUp: detail?.skipFollowUp === true,
+                };
                 return;
             }
-            void triggerAIResponse();
+            void triggerAIResponse({
+                ephemeralSystemNote: detail?.ephemeralSystemNote,
+                skipFollowUp: detail?.skipFollowUp === true,
+            });
         };
 
         window.addEventListener(CHAT_REQUEST_REPLY_EVENT, handleCustomAppReplyRequest);
@@ -4496,7 +4510,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         cancelOfflineGenerationRun(session.id);
         if (supersedingInFlightTurn) {
             cancelGenerationRun(session.id);
-            pendingReplyRequestRef.current = false;
+            pendingReplyRequestRef.current = null;
             isGeneratingRef.current = false;
             setIsGenerating(false);
             clearGenerationLock(session.id);
@@ -4522,7 +4536,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
 
         const commitSendText = (currentText: string) => {
             // A new user message supersedes stale requests raised by older life/system events.
-            pendingReplyRequestRef.current = false;
+            pendingReplyRequestRef.current = null;
             // A newly committed user turn invalidates any server-side fallback for the older turn.
             void cancelBailoutKey("reply:" + session.id);
             // 掷骰子：整条消息就是骰子图标时，发骰子气泡（内容仅图标），

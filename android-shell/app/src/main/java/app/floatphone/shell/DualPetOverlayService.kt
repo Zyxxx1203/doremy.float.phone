@@ -29,11 +29,15 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -124,7 +128,10 @@ class DualPetOverlayService : Service() {
             val incoming = runCatching { JSONObject(json.take(1_500_000)) }.getOrNull() ?: return
             val visualKeys = listOf("userLabel", "roleLabel", "scale", "opacity", "collapseActionEnabled", "collapsed", "userMood", "roleMood", "userBaseMood", "roleRestMood", "userMoodUntil", "roleMoodUntil", "showApology", "phase", "phaseAt", "action", "interactionPosition", "roleCharacterId", "roleAvatarData", "userAvatarData", "roleAvatarBox", "userAvatarBox", "userAppearance", "roleAppearance", "roleBodyShift", "userBodyShift", "holdingOverlap", "contactOverlap", "handHoldAllowed", "propColor", "actionCgData", "roleKissAvatar", "userKissAvatar", "hugLayers", "followWhileHolding", "moodValue", "moodUpdatedAt", "moodBand", "lines", "speech")
             // Stored but never worth waking the overlay for on their own.
-            val silentKeys = listOf("configUpdatedAt")
+            // userTapAction/characterName/characterAvatar are read at tap time;
+            // they must still be persisted or the whitelist drops them and the
+            // overlay falls back to the default tap action forever.
+            val silentKeys = listOf("configUpdatedAt", "userTapAction", "characterName", "characterAvatar")
             var changed = false
             visualKeys.forEach { key ->
                 if (current.opt(key)?.toString() != incoming.opt(key)?.toString()) changed = true
@@ -194,6 +201,12 @@ class DualPetOverlayService : Service() {
     private var userArtParams: WindowManager.LayoutParams? = null
     private var roleArtParams: WindowManager.LayoutParams? = null
     private var menuView: android.view.View? = null
+    private var menuWho: String? = null
+    private var menuWidth = 0
+    private var menuHeight = 0
+    private var userComposerView: LinearLayout? = null
+    private var userComposerInput: EditText? = null
+    private var userComposerImage: String? = null
     private var recallOrb: TextView? = null
     private var speechView: FrameLayout? = null
     private var speechHideTask: Runnable? = null
@@ -316,10 +329,11 @@ class DualPetOverlayService : Service() {
     }
     /** `text` carries what the overlay already said out loud (a tap's line), so
      *  the page can write the same words into the chat record. */
-    private fun emitEvent(who: String, choice: String, text: String? = null) {
+    private fun emitEvent(who: String, choice: String, text: String? = null, image: String? = null) {
         val event = JSONObject().put("id", System.currentTimeMillis().toString() + "-" + (0..999999).random())
             .put("who", who).put("choice", choice).put("at", System.currentTimeMillis())
         if (text != null) event.put("text", text)
+        if (image != null) event.put("image", image)
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val queue = runCatching { JSONArray(prefs.getString(KEY_EVENTS, "[]")) }.getOrDefault(JSONArray())
         queue.put(event)
@@ -362,6 +376,7 @@ class DualPetOverlayService : Service() {
         userView?.let { runCatching { wm.removeView(it) } }
         roleView?.let { runCatching { wm.removeView(it) } }
         menuView?.let { runCatching { wm.removeView(it) } }
+        userComposerView?.let { runCatching { wm.removeView(it) } }
         recallOrb?.let { runCatching { wm.removeView(it) } }
         speechHideTask?.let(main::removeCallbacks); speechHideTask = null
         speechView?.let { runCatching { wm.removeView(it) } }
@@ -375,7 +390,7 @@ class DualPetOverlayService : Service() {
         apologyView?.let { runCatching { wm.removeView(it) } }
         main.removeCallbacks(linkTicker); pairAnimator?.cancel(); pairAnimator = null
         respacePending = false; pairOverlap = 0
-        apologyView = null; speechView = null; heartView = null; hammerView = null; customCgView = null; kissStageView = null; kissTouch = null; hugStageView = null; hugTouch = null; recallOrb = null; menuView = null
+        apologyView = null; speechView = null; heartView = null; hammerView = null; customCgView = null; kissStageView = null; kissTouch = null; hugStageView = null; hugTouch = null; recallOrb = null; menuView = null; menuWho = null; userComposerView = null; userComposerInput = null; userComposerImage = null
         userView = null; roleView = null; userParams = null; roleParams = null; userArtParams = null; roleArtParams = null
         roleMoodUntil = 0L; userMoodUntil = 0L
     }
@@ -441,6 +456,7 @@ class DualPetOverlayService : Service() {
         // relative to the window corner, so it is the window's offset negated.
         art.setOrigin((spriteX - x).toFloat(), (spriteY - y).toFloat())
         runCatching { wm.updateViewLayout(art, lp) }
+        repositionMenu()
     }
 
     /** The sprite box's top-left corner on screen. */
@@ -1007,13 +1023,18 @@ class DualPetOverlayService : Service() {
                     }
                 } else if (!longPressed) {
                     if (who == "role") {
-                        val config = readConfig()
-                        val spoken = line("tap." + config.optString("roleMood", "neutral"))
-                        showSpeechBubble(spoken)
-                        emitEvent("native", "tap", spoken)
+                        // Plain taps are presentation-only: the WebView selects a local
+                        // bubble-library line. No frequency counter and no LLM request.
+                        emitEvent("native", "tap")
                     } else {
-                        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        runCatching { startActivity(intent) }
+                        when (readConfig().optString("userTapAction", "message")) {
+                            "float" -> {
+                                val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                runCatching { startActivity(intent) }
+                            }
+                            "screenshot" -> showUserComposer(true)
+                            else -> showUserComposer(false)
+                        }
                     }
                 }
                 dragOwner = null
@@ -1141,8 +1162,196 @@ class DualPetOverlayService : Service() {
         runCatching { wm.addView(root, lp); apologyView = root }
     }
 
+    private fun closeMenu() {
+        menuView?.let { runCatching { wm.removeView(it) } }
+        menuView = null
+        menuWho = null
+    }
+
+    /** Anchor the panel to the pet it belongs to, above it when there is room,
+     *  otherwise below, always fully on screen. */
+    private fun menuAnchor(who: String, width: Int, height: Int): Pair<Int, Int> {
+        val screen = resources.displayMetrics
+        val centerX = petX(who) + spriteSide() / 2
+        val x = (centerX - width / 2).coerceIn(dp(4f), (screen.widthPixels - width - dp(4f)).coerceAtLeast(dp(4f)))
+        val above = petY(who) - height - dp(8f)
+        val below = petY(who) + spriteSide() + dp(8f)
+        val maxY = (screen.heightPixels - height - dp(8f)).coerceAtLeast(dp(8f))
+        val y = if (above >= dp(8f)) above.coerceIn(dp(8f), maxY) else below.coerceIn(dp(8f), maxY)
+        return x to y
+    }
+
+    /** Called whenever a pet window moves; keeps an open panel attached to it. */
+    private fun repositionMenu() {
+        val view = menuView ?: return
+        val who = menuWho ?: return
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val (x, y) = menuAnchor(who, menuWidth, menuHeight)
+        if (lp.x == x && lp.y == y) return
+        lp.x = x; lp.y = y
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
+    private fun closeUserComposer() {
+        userComposerView?.let { runCatching { wm.removeView(it) } }
+        userComposerView = null
+        userComposerInput = null
+        userComposerImage = null
+    }
+
+    /** Tap on the user's own pet: message composer, screenshot+message, or open Float. */
+    private fun showUserComposer(withScreenshot: Boolean) {
+        closeUserComposer()
+        if (!withScreenshot) {
+            showUserComposerCard(null)
+            return
+        }
+        // Reuse the existing check-in (查岗) overlay: it takes the screenshot,
+        // lets the user approve it and add a note, then sends it to the character
+        // through the already-tested check-in pipeline.
+        if (!ScreenshotBridge.isAccessibilityOn()) {
+            showSpeechBubble("截屏需要先开启 float DEV 的无障碍服务")
+            showUserComposerCard(null)
+            return
+        }
+        val config = readConfig()
+        val characterId = config.optString("roleCharacterId", "").trim()
+        if (characterId.isBlank()) {
+            showSpeechBubble("还没有绑定角色")
+            showUserComposerCard(null)
+            return
+        }
+        CheckInService.show(
+            this,
+            characterId,
+            config.optString("characterName", "角色"),
+            config.optString("characterAvatar", ""),
+            // 这条是**用户主动**发给桌宠绑定的角色，不是角色发起的定时查岗。
+            // 来源必须标成 SOURCE_USER：只有这条路径会把结果另存为
+            // pendingUserShot 并由网页的 startUserShotBridge 写进聊天室；
+            // 标成默认的 SOURCE_CHECK_IN 时事件只有定时查岗的 Promise 在等，
+            // 桌宠页面拿不到，表现就是「确认了但聊天室没消息」（用户实报）。
+            CheckInService.SOURCE_USER,
+        )
+    }
+
+    private fun showUserComposerCard(imageDataUrl: String?) {
+        closeUserComposer()
+        userComposerImage = imageDataUrl
+        val screen = resources.displayMetrics
+        val width = minOf(screen.widthPixels - dp(24f), dp(360f))
+        val padding = dp(12f)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFAFFFCFF.toInt()); cornerRadius = dp(18f).toFloat(); setStroke(dp(1f), 0x66D9C5D7.toInt())
+            }
+            elevation = dp(12f).toFloat()
+        }
+        root.addView(TextView(this).apply {
+            text = "给角色发消息"
+            textSize = 12f
+            setTextColor(0xFF755365.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26f)))
+        if (imageDataUrl != null) {
+            val comma = imageDataUrl.indexOf(',')
+            val bitmap = runCatching {
+                val bytes = Base64.decode(imageDataUrl.substring(comma + 1), Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+            if (bitmap != null) {
+                root.addView(ImageView(this).apply {
+                    setImageBitmap(bitmap)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(0xFFFAF5FB.toInt()); cornerRadius = dp(12f).toFloat()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(92f)).apply { bottomMargin = dp(8f) })
+            }
+        }
+        val input = EditText(this).apply {
+            hint = "说点什么…"
+            textSize = 14f
+            setTextColor(0xFF514457.toInt())
+            setHintTextColor(0xFFA994A4.toInt())
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(10f), dp(7f), dp(10f), dp(7f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFFAF5FB.toInt()); cornerRadius = dp(12f).toFloat(); setStroke(dp(1f), 0x33C7A9C9)
+            }
+        }
+        root.addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val send = TextView(this).apply {
+            text = "发送"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF9A83C6.toInt()); cornerRadius = dp(12f).toFloat()
+            }
+        }
+        val sendNow = {
+            val text = input.text.toString().trim()
+            val image = userComposerImage
+            if (text.isNotEmpty() || image != null) {
+                emitEvent("user", "user-message", text.takeIf { it.isNotEmpty() }, image)
+            }
+            closeUserComposer()
+        }
+        send.setOnClickListener { sendNow() }
+        input.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_SEND || (event != null && event.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)) {
+                sendNow()
+                true
+            } else false
+        }
+        val cancel = TextView(this).apply {
+            text = "取消"
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(0xFF8A7288.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x00FFFFFF); cornerRadius = dp(12f).toFloat(); setStroke(dp(1f), 0x33C7A9C9)
+            }
+            setOnClickListener { closeUserComposer() }
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(cancel, LinearLayout.LayoutParams(0, dp(40f), 1f).apply { setMargins(0, dp(8f), dp(4f), 0) })
+        row.addView(send, LinearLayout.LayoutParams(0, dp(40f), 1f).apply { setMargins(dp(4f), dp(8f), 0, 0) })
+        root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val estimatedHeight = dp(if (imageDataUrl != null) 250f else 150f)
+        val (x, abovePetY) = menuAnchor("user", width, estimatedHeight)
+        // The keyboard will cover the bottom half; keep the composer above it.
+        val y = min(abovePetY, (screen.heightPixels / 2 - estimatedHeight / 2).coerceAtLeast(dp(16f)))
+        val lp = WindowManager.LayoutParams(
+            width, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x; this.y = y
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+        runCatching { wm.addView(root, lp) }
+        userComposerView = root
+        userComposerInput = input
+        input.requestFocus()
+        main.postDelayed({
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }, 150L)
+    }
+
     private fun showMenu(who: String) {
-        menuView?.let { runCatching { wm.removeView(it) } }; menuView = null
+        closeMenu()
+        closeUserComposer()
         if ((if (who == "role") roleParams else userParams) == null) return
         val config = readConfig()
         val phase = config.optString("phase")
@@ -1171,9 +1380,12 @@ class DualPetOverlayService : Service() {
         val gap = dp(7f)
         val padding = dp(10f)
         val titleHeight = dp(28f)
-        val height = padding * 2 + titleHeight + rows * buttonHeight + (rows - 1) * gap
-        val x = ((screen.widthPixels - width) / 2).coerceAtLeast(0)
-        val y = (screen.heightPixels - height - dp(112f)).coerceIn(dp(8f), (screen.heightPixels - height - dp(8f)).coerceAtLeast(dp(8f)))
+        val cancelHeight = buttonHeight
+        val height = padding * 2 + titleHeight + rows * buttonHeight + (rows - 1) * gap + gap + cancelHeight
+        val (x, y) = menuAnchor(who, width, height)
+        menuWho = who
+        menuWidth = width
+        menuHeight = height
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding, padding, padding)
@@ -1211,6 +1423,16 @@ class DualPetOverlayService : Service() {
             if (rowItems.size < columns) row.addView(android.view.View(this), LinearLayout.LayoutParams(0, buttonHeight, 1f))
             root.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, buttonHeight + gap))
         }
+        root.addView(TextView(this).apply {
+            text = "取消"
+            gravity = Gravity.CENTER
+            textSize = 12f
+            setTextColor(0xFF8A7288.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x00FFFFFF); cornerRadius = dp(13f).toFloat(); setStroke(dp(1f), 0x33C7A9C9)
+            }
+            setOnClickListener { closeMenu() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, cancelHeight).apply { topMargin = gap })
         val lp = WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
             .apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
