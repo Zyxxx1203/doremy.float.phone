@@ -580,11 +580,6 @@ export default function MusicStudio() {
     }
   };
 
-  const saveSingingConfig = () => {
-    kvSet("music-studio-singing-config-v1", JSON.stringify(singingConfig));
-    setMessage("歌声服务配置已保存在本机");
-  };
-
   const generateSinging = async () => {
     const character = characters.find((item) => item.id === selectedCharacterId);
     if (!character) { setMessage("先在角色创作页选择演唱角色"); return; }

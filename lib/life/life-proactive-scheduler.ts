@@ -221,7 +221,7 @@ async function runOnce(): Promise<void> {
         // in the local state and :foreground/:manual variants. Iterating known
         // scenes only leaves rows created by older clients behind forever.
         await cancelBailoutPrefix("life-scene:");
-        recordLifeDiagnostic({ source: "主动调度", event: "主动消息已关闭，撤销待执行任务", status: "info", detail: "撤销的是服务端 push_jobs 里的 life-scene 预约（角色在线程里的主动消息），不是普通聊天或提醒；其他旧客户端仍可能重新挂上，所以关闭期间每 5 分钟再清理一次。", meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, scenes: obsoleteJobs.length } });
+        recordLifeDiagnostic({ source: "主动调度", event: "主动消息已关闭，撤销待执行任务", status: "info", detail: "撤销的是服务端 push_jobs 里的 life-scene 预约（角色在线程里的主动消息），不是普通聊天或提醒；云端仍按七日日程计算角色活动与地点，本地仅清理不再需要的主动消息预约。其他旧客户端仍可能重新挂上，所以关闭期间每 5 分钟再清理一次。", meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, scenes: obsoleteJobs.length } });
       }
       return;
     }

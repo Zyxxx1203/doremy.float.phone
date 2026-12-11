@@ -469,7 +469,10 @@ const [realityNative, realityCallControl, realityRoute, realityPushWorker, reali
   read("../android-shell/app/src/main/java/app/floatphone/shell/CallControlService.kt"),
   read("../app/api/push/bridge-native-event/route.ts"),
   read("../supabase/functions/push-bridge/index.ts"),
-  read("../components/reality-bridge-app.tsx"),
+  Promise.all([
+    read("../components/reality-bridge-app.tsx"),
+    read("../lib/reality-bridge/native-sync.ts"),
+  ]).then(parts => parts.join("\n")),
   read("../android-shell/app/src/main/java/app/floatphone/shell/PushService.kt"),
   read("../android-shell/app/src/main/java/app/floatphone/shell/MainActivity.kt"),
   read("../components/settings/runtime-diagnostics.tsx"),
