@@ -6,10 +6,10 @@ import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
 import { renderStudioWav } from "@/lib/music-studio-audio-export";
 import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { loadCharacters } from "@/lib/character-storage";
-import { generateCharacterMusicDraft } from "@/lib/music-studio-ai";
-import { generateSungSong, type SingingConfig } from "@/lib/music-studio-singing";
-import { getHaimianVoiceInfo, submitHaimianCover, submitHaimianOriginal, getHaimianTask, getHaimianSongUrl, readHaimianTaskPayload, readHaimianSourceVid, type HaimianConfig } from "@/lib/music-studio-haimian";
-import { parseHaimianTimedLyrics, extractHaimianReferenceItem } from "@/lib/music-studio-haimian-lyrics";
+import { applyInstrumentPhrasing, isPerformanceInstrument, sanitizePerformanceNotes, writeCharacterPerformance, type PerformanceInstrument } from "@/lib/music-studio-ai";
+import { loadStudioPerformances, saveStudioPerformance, type StudioPerformance } from "@/lib/music-studio-performances";
+import MusicStudioPerform from "./music-studio-perform";
+import TaInstrumentView, { resolveTaKeyRange } from "./ta-keyboard";
 
 const PITCH_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const PITCH_RANGE = 24;
@@ -17,24 +17,33 @@ const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const WHITE_KEY_COUNT = 14;
 const DRUM_STEPS = [36, 38, 42];
 const STEP_COUNT = 16;
-type StudioView = "play" | "arrange" | "lyrics" | "character" | "vocal";
+const PROJECT_KEY = "music-studio-project-v1";
+type StudioView = "play" | "arrange" | "perform";
+type SavedTrack = { instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number };
+type SavedProject = { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: SavedTrack[]; drumPattern?: boolean[][]; title?: string; lyrics?: string; creationPrompt?: string; taPiece?: unknown };
+/** TA 写的独奏。单独保存，不覆盖你自己录的东西。 */
+type TaPiece = { title: string; bpm: number; instrument: PerformanceInstrument; events: StudioNoteEvent[]; characterId: string; characterName: string };
 const EMPTY_DRUM_PATTERN = () => DRUM_STEPS.map(() => Array.from({ length: STEP_COUNT }, () => false));
 const createTracks = () => STUDIO_INSTRUMENTS.map((item) => ({ id: item.id, name: item.name, instrument: item.id, events: [] as StudioNoteEvent[], muted: false, solo: false, volume: 100 }));
 
-function buildCharacterVocalMood(character: { personality?: string; persona?: string }): string {
-  const traits = [character.personality, character.persona].filter(Boolean).join(" ");
-  const descriptors = [
-    [/温柔|温和|柔和|体贴/, "warm restrained vocal tone"],
-    [/活泼|开朗|阳光|热情/, "bright lively vocal delivery"],
-    [/冷静|理性|沉稳|成熟/, "calm controlled phrasing"],
-    [/内向|害羞|腼腆|安静/, "soft understated delivery"],
-    [/傲娇|嘴硬/, "playful restrained expression"],
-    [/忧郁|悲伤|敏感|孤独/, "subtle melancholic expression"],
-    [/自信|强势|果断/, "confident focused delivery"],
-    [/温暖|可靠|稳重/, "gentle steady vocal character"],
-  ];
-  const matched = descriptors.filter(([pattern]) => (pattern as RegExp).test(traits)).map(([, phrase]) => phrase as string);
-  return [...new Set(matched)].slice(0, 3).join(", ") || "natural expressive vocal delivery";
+function lastBeat(events: StudioNoteEvent[]): number {
+  return events.reduce((max, event) => Math.max(max, event.startBeat + event.durationBeats), 0);
+}
+
+function readTaPiece(value: unknown): TaPiece | null {
+  if (!value || typeof value !== "object") return null;
+  const saved = value as { title?: unknown; bpm?: unknown; instrument?: unknown; events?: unknown; characterId?: unknown; characterName?: unknown };
+  if (typeof saved.instrument !== "string" || !isPerformanceInstrument(saved.instrument) || !Array.isArray(saved.events)) return null;
+  const events = sanitizePerformanceNotes(saved.events, saved.instrument);
+  if (!events.length) return null;
+  return {
+    title: typeof saved.title === "string" && saved.title ? saved.title : "TA 的独奏",
+    bpm: typeof saved.bpm === "number" && saved.bpm >= 50 && saved.bpm <= 180 ? saved.bpm : 96,
+    instrument: saved.instrument,
+    events,
+    characterId: typeof saved.characterId === "string" ? saved.characterId : "",
+    characterName: typeof saved.characterName === "string" ? saved.characterName : "TA",
+  };
 }
 
 export default function MusicStudio() {
@@ -68,21 +77,17 @@ export default function MusicStudio() {
   const [creationPrompt, setCreationPrompt] = useState("");
   const [characters, setCharacters] = useState<ReturnType<typeof loadCharacters>>([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState("");
-  const [generatingCharacter, setGeneratingCharacter] = useState(false);
-  const [creationNote, setCreationNote] = useState("选择一位角色，TA 就会根据自己的人设为你写歌词、作曲并编排五种乐器。");
-  const [vocalPreviewUrl, setVocalPreviewUrl] = useState<string | null>(null);
-  const [vocalFileName, setVocalFileName] = useState("");
-  const [singingConfig, setSingingConfig] = useState<SingingConfig>({ apiKey: "", finetuneId: "", modelId: "music_v2_5", lengthMs: 120000 });
-  const [singingStylePrompt, setSingingStylePrompt] = useState("warm expressive lead vocal, clear melodic phrasing, piano and gentle guitar accompaniment, emotionally nuanced pop arrangement");
-  const [singing, setSinging] = useState(false);
-  const [haimianConfig, setHaimianConfig] = useState<HaimianConfig>({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
-  const [haimianBusy, setHaimianBusy] = useState(false);
-  const [haimianTaskId, setHaimianTaskId] = useState("");
-  const [haimianTaskMode, setHaimianTaskMode] = useState<"cover" | "original">("cover");
-  const [haimianTimedLyrics, setHaimianTimedLyrics] = useState("");
-  const [haimianImportReceipt, setHaimianImportReceipt] = useState("");
-  const [haimianPitchShift, setHaimianPitchShift] = useState("0");
-  const [haimianStatus, setHaimianStatus] = useState("先填写 Cookie、角色音色 ID 和参考歌曲信息。");
+  const [taPiece, setTaPiece] = useState<TaPiece | null>(null);
+  const [taPlaying, setTaPlaying] = useState(false);
+  const [taLit, setTaLit] = useState<Set<number>>(() => new Set());
+  const [taBar, setTaBar] = useState(0);
+  const [taGenerating, setTaGenerating] = useState(false);
+  const [taStatus, setTaStatus] = useState("");
+  const [performanceVersion, setPerformanceVersion] = useState(0);
+  /** 时间轴上选中的音符，用于微调（音高/拍位/时值/删除）。 */
+  const [selectedNote, setSelectedNote] = useState<{ trackId: StudioInstrument; noteId: string } | null>(null);
+  const [arrangeOptions, setArrangeOptions] = useState<StudioPerformance[]>([]);
+  const [arrangePickId, setArrangePickId] = useState("");
   const projectInputRef = useRef<HTMLInputElement>(null);
   const startedAt = useRef(0);
   const activeKeys = useRef(new Map<number, string>());
@@ -90,10 +95,13 @@ export default function MusicStudio() {
   const recordingStarts = useRef(new Map<string, number>());
   const countInTimer = useRef<number | null>(null);
   const metronomeTimer = useRef<number | null>(null);
-  const undoStack = useRef<Array<{ tracks: typeof tracks; drumPattern: boolean[][] }>>([]);
+  const undoStack = useRef<Array<{ tracks: typeof tracks; drumPattern: boolean[][]; bpm?: number }>>([]);
+  /** 每次 TA 开弹换一个编号；被「停止」或别的播放打断后，旧的回调就不再生效。 */
+  const taSession = useRef(0);
+  const taLitCounts = useRef(new Map<number, number>());
   const PITCHES = Array.from({ length: PITCH_RANGE }, (_, index) => 60 + octaveShift * 12 + index);
-  const pushUndo = useCallback(() => {
-    undoStack.current.push({ tracks, drumPattern: drumPattern.map((row) => [...row]) });
+  const pushUndo = useCallback((extra?: { bpm: number }) => {
+    undoStack.current.push({ tracks, drumPattern: drumPattern.map((row) => [...row]), bpm: extra?.bpm });
     if (undoStack.current.length > 30) undoStack.current.shift();
   }, [drumPattern, tracks]);
   const undoLast = () => {
@@ -101,14 +109,15 @@ export default function MusicStudio() {
     if (!previous) return;
     setTracks(previous.tracks);
     setDrumPattern(previous.drumPattern);
+    if (previous.bpm !== undefined) setBpm(previous.bpm);
     setMessage("已撤销上一步演奏或编辑");
   };
 
   useEffect(() => {
     try {
-      const raw = kvGet("music-studio-project-v1");
+      const raw = kvGet(PROJECT_KEY);
       if (raw) {
-        const saved = JSON.parse(raw) as { instrument?: StudioInstrument; bpm?: number; events?: StudioNoteEvent[]; tracks?: Array<{ instrument: StudioInstrument; events: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][]; title?: string; lyrics?: string; creationPrompt?: string };
+        const saved = JSON.parse(raw) as SavedProject;
         if (saved.instrument && STUDIO_INSTRUMENTS.some((item) => item.id === saved.instrument)) { setInstrument(saved.instrument); setSelectedTrackId(saved.instrument); }
         if (Array.isArray(saved.tracks)) setTracks(createTracks().map((base) => {
           const stored = saved.tracks!.find((track) => track.instrument === base.instrument);
@@ -119,9 +128,19 @@ export default function MusicStudio() {
         if (typeof saved.title === "string") setSongTitle(saved.title);
         if (typeof saved.lyrics === "string") setLyrics(saved.lyrics);
         if (typeof saved.creationPrompt === "string") setCreationPrompt(saved.creationPrompt);
+        const restoredPiece = readTaPiece(saved.taPiece);
+        setTaPiece(restoredPiece);
+        // 留档功能上线前弹过的曲子也补记一份，不让它只留在工程里。
+        if (restoredPiece) {
+          saveStudioPerformance(restoredPiece);
+          setPerformanceVersion((value) => value + 1);
+        }
 
         if (Array.isArray(saved.drumPattern) && saved.drumPattern.length === 3) setDrumPattern(saved.drumPattern.map((row) => Array.from({ length: STEP_COUNT }, (_, index) => Boolean(row?.[index]))));
       }
+      // 旧版把海绵任务 ID 记在本机；现在由「听 TA 的」页签自己接续，这两项不再使用。
+      kvRemove("music-studio-haimian-task-v1");
+      kvRemove("music-studio-haimian-task-mode-v1");
     } catch { setMessage("上次作品读取失败，已为你打开空白工程"); }
     setLoaded(true);
   }, []);
@@ -135,29 +154,6 @@ export default function MusicStudio() {
     refresh();
     window.addEventListener("characters-updated", refresh);
     return () => window.removeEventListener("characters-updated", refresh);
-  }, []);
-
-  useEffect(() => {
-    try {
-      const raw = kvGet("music-studio-haimian-config-v1");
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<HaimianConfig>;
-        setHaimianConfig((current) => ({ ...current, ...saved }));
-      }
-      const savedTaskId = kvGet("music-studio-haimian-task-v1");
-      if (savedTaskId) setHaimianTaskId(savedTaskId);
-      setHaimianTaskMode(kvGet("music-studio-haimian-task-mode-v1") === "original" ? "original" : "cover");
-    } catch { /* keep defaults */ }
-  }, []);
-
-  useEffect(() => {
-    try {
-      const raw = kvGet("music-studio-singing-config-v1");
-      if (raw) {
-        const saved = JSON.parse(raw) as Partial<SingingConfig>;
-        setSingingConfig((current) => ({ ...current, ...saved }));
-      }
-    } catch { /* keep defaults */ }
   }, []);
 
   useEffect(() => engine.setVolume(volume / 100), [engine, volume]);
@@ -184,12 +180,11 @@ export default function MusicStudio() {
     if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
     engine.dispose();
   }, [engine]);
-  useEffect(() => () => { if (vocalPreviewUrl) URL.revokeObjectURL(vocalPreviewUrl); }, [vocalPreviewUrl]);
 
   useEffect(() => {
     if (!loaded) return;
-    kvSet("music-studio-project-v1", JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern, title: songTitle, lyrics, creationPrompt }));
-  }, [bpm, creationPrompt, drumPattern, instrument, lyrics, loaded, selectedTrackId, songTitle, tracks]);
+    kvSet(PROJECT_KEY, JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern, title: songTitle, lyrics, creationPrompt, taPiece }));
+  }, [bpm, creationPrompt, drumPattern, loaded, lyrics, selectedTrackId, songTitle, taPiece, tracks]);
 
   const ensureAudio = useCallback(async () => {
     try {
@@ -204,6 +199,7 @@ export default function MusicStudio() {
   }, [engine]);
 
   const noteOn = useCallback(async (pitch: number) => {
+    // 自己的回放期间保持原样不响应；TA 弹奏（taPlaying）时不拦，跟着按只出声、不会被录进去。
     if (playing || activeKeys.current.has(pitch)) return;
     const id = `take-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     activeKeys.current.set(pitch, id);
@@ -257,6 +253,7 @@ export default function MusicStudio() {
 
   const startRecording = async () => {
     if (!(await ensureAudio())) return;
+    stopTa();
     engine.stopAll();
     activeKeys.current.clear();
     activeNoteMeta.current.clear();
@@ -305,6 +302,7 @@ export default function MusicStudio() {
     const patternEvents: StudioNoteEvent[] = drumsAudible ? drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78 * (drumTrack?.volume ?? 100) / 100, startBeat: step * 0.25, durationBeats: 0.18 }] : [])) : [];
     if (!audibleTracks.some((track) => track.events.length) && !patternEvents.length) return;
     if (!(await ensureAudio())) return;
+    stopTa();
     setRecording(false);
     if (metronomeTimer.current !== null) window.clearInterval(metronomeTimer.current);
     metronomeTimer.current = null;
@@ -325,286 +323,133 @@ export default function MusicStudio() {
     }
   };
 
+  const stopTa = () => {
+    taSession.current += 1;
+    engine.stopAll();
+    taLitCounts.current.clear();
+    setTaPlaying(false);
+    setTaLit(new Set());
+  };
 
-  const generateArrangementDraft = async () => {
-    const character = characters.find((item) => item.id === selectedCharacterId);
-    if (!character) {
-      setCreationNote("先选择一位角色，TA 才能以自己的身份写歌。");
+  const playTaPiece = async (piece: TaPiece) => {
+    setTaStatus("");
+    if (!(await ensureAudio())) {
+      setTaStatus("声音没能启动，请先点一下琴键。");
       return;
     }
-    if (generatingCharacter) return;
-    setGeneratingCharacter(true);
-    setCreationNote(`${character.name} 正在构思旋律、歌词和乐器编排…`);
+    stopTa();
+    if (recording || countingIn) stopRecording();
+    setPlaying(false);
+    const session = taSession.current;
     try {
-      const draft = await generateCharacterMusicDraft({ character, prompt: creationPrompt, existingLyrics: lyrics });
-      pushUndo();
-      const nextTracks = createTracks().map((base) => {
-        const generated = draft.tracks.find((track) => track.instrument === base.instrument);
-        return generated ? {
-          ...base,
-          events: generated.events.map((event) => ({ ...event, id: `ai-${Date.now()}-${event.id}` })),
-          volume: Math.round(generated.volume * 100),
-          muted: generated.muted,
-          solo: generated.solo,
-        } : base;
+      await engine.preloadInstrument(piece.instrument);
+      if (session !== taSession.current) return;
+      setTaBar(0);
+      setTaPlaying(true);
+      await engine.playSequence(piece.events, piece.bpm, () => {
+        if (session !== taSession.current) return;
+        taLitCounts.current.clear();
+        setTaPlaying(false);
+        setTaLit(new Set());
+        setTaBar(Math.ceil(lastBeat(piece.events) / 4));
+      }, (event, started) => {
+        if (session !== taSession.current) return;
+        const counts = taLitCounts.current;
+        // 同一个音可能在和弦里被两个音符同时用到，用计数避免提前熄灭。
+        const count = (counts.get(event.pitch) ?? 0) + (started ? 1 : -1);
+        if (count > 0) counts.set(event.pitch, count); else counts.delete(event.pitch);
+        setTaLit(new Set(counts.keys()));
+        if (started) setTaBar(Math.floor(event.startBeat / 4) + 1);
       });
-      setTracks(nextTracks);
-      setDrumPattern(EMPTY_DRUM_PATTERN());
-      setBpm(draft.bpm);
-      setSongTitle(draft.title);
-      const lyricText = draft.sections.map((section) => {
-        const lines = draft.lyrics.filter((line) => line.sectionId === section.id).map((line) => line.text);
-        return lines.length ? `[${section.name}]\n${lines.join("\n")}` : "";
-      }).filter(Boolean).join("\n\n") || draft.lyrics.map((line) => line.text).join("\n");
-      setLyrics(lyricText);
-      setSelectedTrackId("piano");
-      setInstrument("piano");
-      setCreationNote(`${character.name} 已完成《${draft.title}》：${draft.sections.map((section) => section.name).join(" / ")}，${draft.bpm} BPM，${draft.tracks.reduce((sum, track) => sum + track.events.length, 0)} 个音符。你可以试听、修改每条音轨，或继续完善歌词。`);
-      setMessage(`已收到 ${character.name} 为你创作的歌曲`);
-      setView("arrange");
     } catch (error) {
-      setCreationNote(error instanceof Error ? error.message : "角色创作失败，请稍后重试。");
-    } finally {
-      setGeneratingCharacter(false);
+      if (session !== taSession.current) return;
+      setTaPlaying(false);
+      setTaLit(new Set());
+      setTaStatus(error instanceof Error ? error.message : "TA 的演奏没能开始，请检查网络后重试");
     }
   };
 
-
-  const copyHaimianCloneScript = async () => {
-    const script = "今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。";
-    try {
-      await navigator.clipboard.writeText(script);
-      setHaimianStatus("克隆朗读台词已复制。请用 TTS 生成 22–27 秒、单人干声、无混响的音频。");
-    } catch {
-      setHaimianStatus("复制失败：请长按下方台词手动全选复制。");
-    }
+  const replayTa = () => {
+    if (!taPiece || taGenerating) return;
+    void playTaPiece(taPiece);
   };
 
-  const saveHaimianConfig = () => {
-    kvSet("music-studio-haimian-config-v1", JSON.stringify(haimianConfig));
-    setHaimianStatus("海绵音乐配置已保存在这台设备的本机数据库中。");
-  };
-
-  const clearHaimianConfig = () => {
-    kvRemove("music-studio-haimian-config-v1");
-    kvRemove("music-studio-haimian-task-v1");
-    setHaimianConfig({ cookie: "", voiceId: "", itemId: "", referenceVid: "", referenceDuration: "" });
-    setHaimianTaskId("");
-    setHaimianStatus("已清除本机保存的海绵音乐 Cookie 和配置。");
-  };
-
-  const testHaimianVoice = async () => {
-    if (haimianBusy) return;
-    setHaimianBusy(true);
-    setHaimianStatus("正在检查音色状态…");
-    try {
-      const result = await getHaimianVoiceInfo(haimianConfig.cookie, haimianConfig.voiceId);
-      const data = (result as { data?: { status?: number } }).data;
-      const status = data?.status;
-      setHaimianStatus(status === 2 ? "连接成功：这个音色已经训练完成，可以用于翻唱。" : status === 3 ? "Cookie 有效，但音色训练失败，请重新检查音色素材。" : "已连接海绵音乐，音色当前状态：" + (status ?? "未知") + "（2 表示训练完成）。");
-    } catch (error) {
-      setHaimianStatus(error instanceof Error ? error.message : "音色检查失败。");
-    } finally {
-      setHaimianBusy(false);
-    }
-  };
-
-  const waitForHaimianSong = async (taskId: string, verifyReference = true): Promise<string> => {
-    for (let attempt = 0; attempt < 36; attempt += 1) {
-      await new Promise((resolve) => window.setTimeout(resolve, 10000));
-      const response = await getHaimianTask(haimianConfig.cookie, taskId);
-      const task = response.data ?? {};
-      const payload = readHaimianTaskPayload(task);
-      const vid = typeof payload.vid === "string" ? payload.vid : "";
-      const progress = Number(payload.progress ?? 0);
-      if (Number(task.status) === 3 || (vid && progress >= 100)) {
-        if (!vid) throw new Error("任务已结束，但没有返回成品 vid。请在海绵音乐任务记录中检查。");
-        const expectedSourceVid = verifyReference ? haimianConfig.referenceVid.trim() : "";
-        const actualSourceVid = readHaimianSourceVid(task);
-        if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
-          throw new Error("海绵音乐返回的 source_vid 与你选择的参考歌曲不一致。为避免把错误版本当成角色翻唱，已停止获取成品；请检查 item_id / vid 后重试。");
-        }
-        if (expectedSourceVid && !actualSourceVid) {
-          throw new Error("任务已完成，但海绵音乐响应没有 source_vid，无法确认是否使用了你选的参考歌曲。请到海绵音乐任务记录核对 source_vid；确认无误后再继续。");
-        }
-        return vid;
-      }
-      if ([4, 5].includes(Number(task.status))) {
-        throw new Error("海绵音乐生成失败（任务状态 " + task.status + "）。请检查歌词、参考歌曲和 Prompt。");
-      }
-      setHaimianStatus("海绵音乐正在演唱… " + (progress ? progress + "%" : "处理中") + "（最多等待约 6 分钟）");
-    }
-    throw new Error("等待超时：任务尚未完成。任务 ID 已保留，可点击“继续检查任务”。");
-  };
-
-  const generateHaimianCover = async () => {
+  /**
+   * 让角色写一段独奏，写好就在演奏页弹出来。
+   * 还没离开原页签就失败时返回原因，由调用方显示；之后的失败显示在演奏页的 TA 面板里。
+   */
+  const requestTaPerformance = async (performInstrument: PerformanceInstrument, idea: string, bars?: number, apiConfigId?: string): Promise<string | null> => {
     const character = characters.find((item) => item.id === selectedCharacterId);
-    if (!character) { setHaimianStatus("请先在角色创作页选择演唱角色。"); return; }
-    if (haimianBusy) return;
-    const timedLyrics = haimianTimedLyrics.trim() ? parseHaimianTimedLyrics(haimianTimedLyrics) : null;
-    const submittedLyrics = timedLyrics?.lyrics || lyrics;
-    if (timedLyrics?.warnings.some((warning) => warning.includes("混合了带时间戳"))) {
-      setHaimianStatus("LRC 中混有带时间戳和不带时间戳的歌词，可能导致漏唱。请先补齐或清理这些行，再提交。");
-      return;
-    }
-    const referenceDuration = haimianConfig.referenceDuration.trim() ? Number(haimianConfig.referenceDuration) : undefined;
-    if (referenceDuration !== undefined && (!Number.isFinite(referenceDuration) || referenceDuration <= 0 || referenceDuration > 300)) {
-      setHaimianStatus("参考歌曲时长必须大于 0 且不超过 300 秒。超过 5 分钟可能被海绵音乐静默切换成 AI 写歌。");
-      return;
-    }
-    const pitchShift = Number(haimianPitchShift);
-    if (/[㐀-鿿]/.test(singingStylePrompt)) {
-      setHaimianStatus("按海绵音乐教程，唱法描述请使用英文音乐术语（例如 breathy、legato、dry vocal），避免中文描述触发内容审核。");
-      return;
-    }
-    if (pitchShift > 0 && pitchShift < 5) {
-      setHaimianStatus("教程实测 1–4 个半音容易造成段落错位。请设为不降调，或从 5 个半音以上开始对照。");
-      return;
-    }
-    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !haimianConfig.itemId.trim() || !submittedLyrics.trim()) {
-      setHaimianStatus("请填写 Cookie、角色音色 ID、参考歌曲 item_id，并准备好歌词。");
-      return;
-    }
-    setHaimianBusy(true);
-    setHaimianTaskId("");
-    kvRemove("music-studio-haimian-task-v1");
-    setHaimianStatus(character.name + " 正在向海绵音乐提交翻唱…");
+    if (!character) return "还没有角色，请先创建一个角色。";
+    // 必须在点击手势里启动声音；等曲子写完再启动，浏览器可能不放行。
+    if (!(await ensureAudio())) return "声音没能启动。请先去「演奏」点一下琴键，再回来试。";
+    stopTa();
+    if (recording || countingIn) stopRecording();
+    setTaGenerating(true);
+    setTaStatus("");
+    setView("play");
+    setMessage(`${character.name} 正在写曲子，大约一分钟…`);
     try {
-      const prompt = [
-        "改编翻唱，保持参考原曲的旋律、和弦、段落结构和节奏速度，不重新编曲。",
-        "时间轴优先，保持原曲逐句的咬字速度、字密度、停顿和换气位置，不赶唱、不挤压唱句。",
-        timedLyrics?.anchors.length ? "歌词时间锚点：" + timedLyrics.anchors.join("，") + "。这些时间只作定位，不要唱出时间或编号。" : "",
-        pitchShift >= 5 ? "将整体调性降低" + pitchShift + "个半音，保持原曲节奏和每句时值不变。" : "不调整原曲音高。",
-        "严格按照提供的歌词顺序演唱，不改词、不跳句、不加句。前奏、间奏、尾奏保持纯器乐，不要加入人声哼唱或即兴填充。",
-        "演唱风格：" + (singingStylePrompt.trim() || "warm expressive lead vocal, breathy close-miked, legato phrasing, dry vocal") + "。",
-        "角色声音气质：" + buildCharacterVocalMood(character) + ". Natural expressive singing, never read the lyrics aloud.",
-      ].filter(Boolean).join("\n");
-      const submitted = await submitHaimianCover({
-        cookie: haimianConfig.cookie,
-        voiceId: haimianConfig.voiceId,
-        itemId: haimianConfig.itemId,
-        referenceVid: haimianConfig.referenceVid,
-        duration: haimianConfig.referenceDuration ? Number(haimianConfig.referenceDuration) : undefined,
-        title: songTitle || (character.name + " 的歌"),
-        lyrics: submittedLyrics,
-        prompt,
-      });
-      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
-      const taskId = taskIdValue == null ? "" : String(taskIdValue);
-      if (!taskId) throw new Error("海绵音乐没有返回 task_id，请检查 Cookie 和提交参数。");
-      setHaimianTaskId(taskId);
-      setHaimianTaskMode("cover");
-      kvSet("music-studio-haimian-task-mode-v1", "cover");
-      kvSet("music-studio-haimian-task-v1", taskId);
-      setHaimianStatus("已提交任务 " + taskId + "，正在等待演唱生成…");
-      const finishedVid = await waitForHaimianSong(taskId);
-      setHaimianStatus("歌曲已生成，正在获取成品音频…");
-      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
-      setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || character.name + "翻唱") + ".mp3");
-      setHaimianStatus(character.name + " 已经唱好啦！可以直接试听或保存成品。");
+      const written = await writeCharacterPerformance({ character, instrument: performInstrument, prompt: idea, bars, apiConfigId });
+      const piece: TaPiece = { ...written, characterId: character.id, characterName: character.name };
+      setTaPiece(piece);
+      // 留档：TA 弹过的曲子都记一份，之后可以再听、加入编曲或导出音频 / MIDI。
+      saveStudioPerformance(piece);
+      setPerformanceVersion((value) => value + 1);
+      // 曲子已经写好，先结束「正在写」状态：面板要显示曲名/小节数，「停止」也要能按。
+      setTaGenerating(false);
+      setMessage(`收到 ${character.name} 写的《${piece.title}》`);
+      await playTaPiece(piece);
     } catch (error) {
-      setHaimianStatus(error instanceof Error ? error.message : "海绵音乐翻唱失败。");
+      const text = error instanceof Error ? error.message : `${character.name} 这次没写出曲子，再让 TA 试一次。`;
+      // TA 面板在失败后会收起，错误必须同时写到主状态栏，否则会一直停在「正在写曲子」。
+      setTaStatus(text);
+      setMessage(text);
     } finally {
-      setHaimianBusy(false);
+      setTaGenerating(false);
     }
+    return null;
   };
 
-  const generateHaimianOriginal = async () => {
-    const character = characters.find((item) => item.id === selectedCharacterId);
-    if (!character) { setHaimianStatus("请先在角色创作页选择演唱角色。"); return; }
-    if (haimianBusy) return;
-    if (!haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim() || !lyrics.trim()) {
-      setHaimianStatus("原创模式需要 Cookie、已训练完成的角色 voice_id 和歌词；不需要参考歌曲 item_id。");
-      return;
-    }
-    if (/[㐀-鿿]/.test(singingStylePrompt)) {
-      setHaimianStatus("唱法描述请使用英文音乐术语，例如 warm、breathy、legato、dry vocal。");
-      return;
-    }
-    setHaimianBusy(true);
-    setHaimianTaskId("");
-    kvRemove("music-studio-haimian-task-v1");
-    setHaimianTaskMode("original");
-    kvSet("music-studio-haimian-task-mode-v1", "original");
-    setHaimianStatus("正在尝试海绵音乐原创写歌。当前使用无 source_item 的写歌路径；克隆音色能否用于原创仍需账号实测。");
-    try {
-      const prompt = [
-        "Create a completely original full-length vocal song. Do not imitate or reproduce any existing song.",
-        "Compose a memorable, singable piano-led main melody. Piano is the lead melodic instrument; violin is only a secondary countermelody and emotional accompaniment.",
-        "Use a complete song structure with intro, verse, chorus, and outro. Keep the arrangement warm and coherent.",
-        "Style and mood: " + (singingStylePrompt.trim() || "warm expressive pop, piano-led, gentle guitar, clear melodic vocal"),
-        "Character vocal delivery: " + buildCharacterVocalMood(character) + ".",
-        "Sing the supplied lyrics in order. Do not speak or read them aloud.",
-      ].join("\n");
-      const submitted = await submitHaimianOriginal({
-        cookie: haimianConfig.cookie,
-        voiceId: haimianConfig.voiceId,
-        title: songTitle || (character.name + " 的原创歌曲"),
-        lyrics,
-        prompt,
-      });
-      const taskIdValue = submitted.data?.tasks?.[0]?.task_id || submitted.data?.task_id;
-      const taskId = taskIdValue == null ? "" : String(taskIdValue);
-      if (!taskId) throw new Error("海绵音乐没有返回 task_id。当前原创接口参数可能已变化，请检查海绵音乐任务记录。");
-      setHaimianTaskId(taskId);
-      kvSet("music-studio-haimian-task-v1", taskId);
-      setHaimianStatus("原创任务已提交（" + taskId + "），正在等待生成…");
-      const finishedVid = await waitForHaimianSong(taskId, false);
-      setHaimianStatus("原创歌曲已生成，正在获取成品音频…");
-      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, finishedVid);
-      setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || character.name + "原创") + ".mp3");
-      setHaimianStatus(character.name + " 的原创歌曲已生成，可以试听或保存。请试听确认实际演唱音色是否为所填克隆音色。");
-    } catch (error) {
-      setHaimianStatus(error instanceof Error ? error.message : "海绵音乐原创生成失败。");
-    } finally {
-      setHaimianBusy(false);
-    }
+  /** 把一段 TA 的独奏接到编曲里对应乐器的音轨末尾（整小节处），不覆盖已有内容。 */
+  const addPieceToArrangement = (piece: TaPiece) => {
+    const target = tracks.find((track) => track.id === piece.instrument);
+    const offset = target ? Math.ceil(lastBeat(target.events) / 4) * 4 : 0;
+    const stamp = Date.now();
+    pushUndo(bpm !== piece.bpm ? { bpm } : undefined);
+    setTracks((previous) => previous.map((track) => track.id !== piece.instrument ? track : { ...track, events: [...track.events, ...piece.events.map((event, index) => ({ ...event, id: `ta-${stamp}-${index}`, startBeat: event.startBeat + offset }))] }));
+    // 工程只有一个总速度，TA 的曲子按它自己的速度弹才不走样。
+    setBpm(piece.bpm);
+    setMessage(`《${piece.title}》已接进${STUDIO_INSTRUMENTS.find((item) => item.id === piece.instrument)?.name ?? ""}轨，第 ${offset / 4 + 1} 小节起 · 速度按 TA 的 ${piece.bpm} BPM`);
+    setView("arrange");
   };
 
-  const resumeHaimianTask = async () => {
-    if (haimianBusy || !haimianTaskId || !haimianConfig.cookie.trim()) return;
-    setHaimianBusy(true);
-    setHaimianStatus("正在继续检查海绵音乐任务…");
-    try {
-      const vid = await waitForHaimianSong(haimianTaskId, haimianTaskMode === "cover");
-      const audioUrl = await getHaimianSongUrl(haimianConfig.cookie, vid);
-      setVocalPreviewUrl(audioUrl);
-      setVocalFileName((songTitle || (haimianTaskMode === "original" ? "角色原创" : "角色翻唱")) + ".mp3");
-      setHaimianStatus("歌曲已生成，可以试听或保存成品。");
-    } catch (error) {
-      setHaimianStatus(error instanceof Error ? error.message : "任务检查失败。");
-    } finally {
-      setHaimianBusy(false);
-    }
+  const addTaToArrangement = () => {
+    if (taPiece) addPieceToArrangement(taPiece);
   };
 
-  const generateSinging = async () => {
-    const character = characters.find((item) => item.id === selectedCharacterId);
-    if (!character) { setMessage("先在角色创作页选择演唱角色"); return; }
-    if (!lyrics.trim()) { setMessage("先写好歌词，再让角色演唱"); return; }
-    if (singing) return;
-    setSinging(true);
-    setMessage(`${character.name} 正在录制这首歌…`);
-    try {
-      const blob = await generateSungSong({
-        config: singingConfig,
-        title: songTitle,
-        lyrics,
-        characterName: character.name,
-        characterPersona: [character.personality, character.persona].filter(Boolean).join("\\n"),
-        stylePrompt: singingStylePrompt,
-      });
-      const url = URL.createObjectURL(blob);
-      setVocalPreviewUrl(url);
-      setVocalFileName(`${songTitle || "角色演唱"}.mp3`);
-      setMessage(`${character.name} 已经唱好啦，可以试听或保存音频`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "歌声生成失败");
-    } finally {
-      setSinging(false);
-    }
+  const toTaPiece = (performance: StudioPerformance): TaPiece => ({
+    title: performance.title,
+    bpm: performance.bpm,
+    instrument: performance.instrument,
+    // 留档里旧曲子存的是当时的断音；播放 / 加入编曲时按乐器重新分句。
+    events: applyInstrumentPhrasing(performance.events, performance.instrument),
+    characterId: performance.characterId,
+    characterName: performance.characterName,
+  });
+
+  /** 留档里点一首：当成当前曲子，跳到演奏页弹。 */
+  const playArchivedPerformance = async (performance: StudioPerformance) => {
+    const piece = toTaPiece(performance);
+    stopTa();
+    setTaPiece(piece);
+    setView("play");
+    await playTaPiece(piece);
+  };
+
+  /** 留档里点「加入编曲」。 */
+  const addArchivedPerformance = (performance: StudioPerformance) => {
+    addPieceToArrangement(toTaPiece(performance));
   };
 
   const exportProject = () => {
@@ -623,7 +468,7 @@ export default function MusicStudio() {
     try {
       const parsed: unknown = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== "object") throw new Error("工程文件格式不正确");
-      const saved = parsed as { schemaVersion?: number; title?: string; bpm?: number; lyrics?: string; creationPrompt?: string; tracks?: Array<{ instrument?: StudioInstrument; events?: StudioNoteEvent[]; muted?: boolean; solo?: boolean; volume?: number }>; drumPattern?: boolean[][] };
+      const saved = parsed as { schemaVersion?: number; title?: string; bpm?: number; lyrics?: string; creationPrompt?: string; tracks?: SavedTrack[]; drumPattern?: boolean[][] };
       if (saved.schemaVersion !== 1 || !Array.isArray(saved.tracks)) throw new Error("这不是受支持的音乐工程文件");
       const nextTracks = createTracks().map((base) => {
         const source = saved.tracks!.find((track) => track.instrument === base.instrument);
@@ -669,7 +514,76 @@ export default function MusicStudio() {
     } catch (error) { setMessage(error instanceof Error ? error.message : "WAV 导出失败"); }
   };
   const totalNotes = tracks.reduce((sum, track) => sum + track.events.length, 0);
+  // 编曲页的「选择 TA 的曲子」：留档变化时刷新。
+  useEffect(() => {
+    setArrangeOptions(loadStudioPerformances());
+  }, [performanceVersion]);
   const maxBeat = tracks.reduce((max, track) => track.events.reduce((trackMax, event) => Math.max(trackMax, event.startBeat + event.durationBeats), max), 16);
+  const taRange = useMemo(() => taPiece ? resolveTaKeyRange(taPiece.events) : null, [taPiece]);
+
+  const activeTrack = tracks.find((track) => track.instrument === selectedTrackId) ?? tracks[0];
+  const selectedNoteData = (() => {
+    if (!selectedNote) return null;
+    const track = tracks.find((item) => item.instrument === selectedNote.trackId);
+    const note = track?.events.find((event) => event.id === selectedNote.noteId);
+    return track && note ? { track, note } : null;
+  })();
+  const patchNote = (patch: Partial<StudioNoteEvent>) => {
+    if (!selectedNote) return;
+    pushUndo();
+    setTracks((previous) => previous.map((track) => track.instrument !== selectedNote.trackId ? track : {
+      ...track,
+      events: track.events.map((event) => event.id === selectedNote.noteId ? { ...event, ...patch } : event),
+    }));
+  };
+  const deleteSelectedNote = () => {
+    if (!selectedNote) return;
+    pushUndo();
+    setTracks((previous) => previous.map((track) => track.instrument !== selectedNote.trackId ? track : {
+      ...track,
+      events: track.events.filter((event) => event.id !== selectedNote.noteId),
+    }));
+    setSelectedNote(null);
+  };
+  const quantizeTrack = () => {
+    if (!activeTrack) return;
+    pushUndo();
+    setTracks((previous) => previous.map((track) => track.id !== activeTrack.id ? track : {
+      ...track,
+      events: track.events.map((event) => ({
+        ...event,
+        startBeat: Math.max(0, Math.round(event.startBeat * 4) / 4),
+        durationBeats: Math.max(0.25, Math.round(event.durationBeats * 4) / 4),
+      })),
+    }));
+  };
+  const transposeTrack = (semitones: number) => {
+    if (!activeTrack) return;
+    pushUndo();
+    setTracks((previous) => previous.map((track) => track.id !== activeTrack.id ? track : {
+      ...track,
+      events: track.events.map((event) => ({ ...event, pitch: Math.min(127, Math.max(0, event.pitch + semitones)) })),
+    }));
+  };
+
+  const pickedPerformance = arrangeOptions.find((item) => item.id === arrangePickId) ?? null;
+  const addPickedToArrangement = () => {
+    if (!pickedPerformance) return;
+    addPieceToArrangement(toTaPiece(pickedPerformance));
+  };
+  /** 用选中的 TA 曲子替换该乐器当前轨（先撤销可还原）。 */
+  const replaceTrackWithPicked = () => {
+    if (!pickedPerformance) return;
+    const piece = toTaPiece(pickedPerformance);
+    pushUndo(bpm !== piece.bpm ? { bpm } : undefined);
+    const stamp = Date.now();
+    setTracks((previous) => previous.map((track) => track.id !== piece.instrument ? track : {
+      ...track,
+      events: piece.events.map((event, index) => ({ ...event, id: `ta-${stamp}-${index}` })),
+    }));
+    setBpm(piece.bpm);
+    setMessage(`《${piece.title}》已替换${STUDIO_INSTRUMENTS.find((item) => item.id === piece.instrument)?.name ?? ""}轨 · 速度 ${piece.bpm} BPM`);
+  };
 
   const drumPads = [
     { pitch: 36, label: "底鼓", symbol: "●" },
@@ -677,218 +591,40 @@ export default function MusicStudio() {
     { pitch: 42, label: "踩镲", symbol: "✳" },
   ];
 
-  return (
-    <section className="music-studio">
-      <style>{`
-        .music-studio{height:100%;overflow:auto;padding:18px 16px 150px;color:var(--c-text,#292735);background:linear-gradient(160deg,rgba(255,255,255,.9),rgba(246,239,248,.94))}
-        .ms-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}
-        .ms-kicker{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#a18aa8}
-        .ms-title{font-size:23px;font-weight:750;margin:4px 0}
-        .ms-sub{font-size:12px;color:#8b8491}
-        .ms-status{font-size:11px;padding:7px 10px;border-radius:99px;background:#f0e8f3;color:#8b6d98;white-space:nowrap}
-        .ms-panel{background:rgba(255,255,255,.8);border:1px solid rgba(166,145,174,.18);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 6px 22px rgba(74,52,83,.045)}
-        .ms-label{font-size:12px;font-weight:700;margin-bottom:10px}
-        .ms-instruments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.ms-instrument:last-child{grid-column:auto;width:auto;justify-self:stretch}
-        .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:15px;padding:7px 5px;color:#776d7d;font-size:11px;min-width:0;min-height:46px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(74,52,83,.035)}
-        .ms-instrument[aria-pressed=true]{background:#f2e8f6;border-color:#c8afd2;color:#765783;font-weight:700}
-        .ms-instrument span{display:block;font-size:17px;line-height:1.2;margin:0}.ms-tone-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f7f1f8;color:#806b88;font-size:12px;line-height:1.5;text-align:center}
-        .ms-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-        .ms-btn{border:0;border-radius:12px;padding:10px 14px;background:#eee7f1;color:#72567f;font-size:12px;font-weight:700}
-        .ms-btn.primary{background:#8d6b9b;color:#fff}
-        .ms-btn:disabled{opacity:.4}
-        .ms-tempo{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:#777}
-        .ms-tempo input{width:92px;accent-color:#9875a6}
-        .ms-keys{position:relative;display:flex;gap:2px;height:132px;touch-action:pan-y;user-select:none}
-        .ms-key{border:1px solid #e0d9e4;border-radius:0 0 9px 9px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding:0 0 10px;font-size:9px;user-select:none;-webkit-user-select:none;touch-action:none}.ms-key.white{position:relative;z-index:1;flex:1;min-width:0}.ms-key.black{position:absolute;z-index:2;top:0;height:78px;width:5.4%;transform:translateX(-50%);border:1px solid #28232d;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#29242e,#4b4550 55%,#211d25);box-shadow:0 3px 0 #17141a;color:#fff;padding-bottom:7px}.ms-key.black:active,.ms-key.black[data-down=true]{background:#80658d;box-shadow:0 1px 0 #594664;transform:translate(-50%,2px)}
-        .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
-        .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-        .ms-sequencer{display:grid;grid-template-columns:42px repeat(16,minmax(0,1fr));gap:4px;align-items:center;overflow-x:auto}
-        .ms-step-label{font-size:10px;color:#827687;text-align:center}
-        .ms-step{height:25px;min-width:0;border:1px solid #e5dce9;border-radius:6px;background:#f8f5f9;padding:0}
-        .ms-step[data-active=true]{background:#9875a6;border-color:#876494;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-        .ms-pad{aspect-ratio:1.4;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
-        .ms-pad span{display:block;font-size:20px;margin-bottom:3px}
-        .ms-take{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#817989}
-        .ms-take strong{color:#68566f}
-        .ms-wave{display:flex;align-items:center;gap:3px;height:38px;margin-top:10px;overflow:hidden}
-        .ms-wave i{display:block;flex:1;min-width:2px;border-radius:3px;background:#d6c3df;height:var(--h)}
-        .ms-empty{font-size:12px;color:#aaa2ad;text-align:center;padding:15px 0}
-        @media(max-width:360px){.ms-instruments{gap:8px}.ms-instrument{font-size:12px;padding:12px 6px;min-height:70px}.ms-keys{height:116px}.ms-key.black{height:68px}}
-      `}</style>
-      <div className="ms-head">
-        <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">先把脑海里的旋律，真正弹出来。</div></div>
-        <div className="ms-status">{countingIn ? "♪ 准备倒数" : recording ? "● 正在录制" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
-      </div>
-      <div className="ms-panel" style={{ padding: 7 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 4 }}>
-          {([{ id: "play", label: "演奏" }, { id: "arrange", label: "编曲" }, { id: "lyrics", label: "歌词" }, { id: "character", label: "角色创作" }, { id: "vocal", label: "演唱" }] as const).map((item) => <button key={item.id} type="button" className="ms-btn" aria-pressed={view === item.id} onClick={() => setView(item.id)} style={{ padding: "10px 3px", background: view === item.id ? "#8d6b9b" : "#eee7f1", color: view === item.id ? "#fff" : "#72567f" }}>{item.label}</button>)}
-        </div>
-      </div>
-      {view === "arrange" && <>
-        <div className="ms-panel">
-          <div className="ms-label">作品信息</div>
-          <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
-          <input ref={projectInputRef} type="file" accept=".json,.music.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); }} />
-          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><button className="ms-btn" onClick={() => projectInputRef.current?.click()}>导入工程</button><button className="ms-btn primary" onClick={() => void exportWav()}>导出 WAV</button><button className="ms-btn" onClick={exportMidi}>导出 MIDI</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
-        </div>
-        <div className="ms-panel">
-          <div className="ms-toolbar"><div className="ms-label" style={{ margin: 0, flex: 1 }}>多轨时间轴 · 点击音符块可删除</div><button className="ms-btn primary" onClick={() => { setView("play"); void playTake(); }}>▶ 试听编曲</button></div>
-          <div style={{ display: "grid", gridTemplateColumns: "58px repeat(4,minmax(0,1fr))", gap: 4, marginBottom: 8 }}>{Array.from({ length: 4 }, (_, bar) => <React.Fragment key={bar}>{bar === 0 && <span className="ms-step-label">小节</span>}<span className="ms-step-label">{bar + 1}</span></React.Fragment>)}</div>
-          {tracks.map((track) => <div key={track.id} style={{ display: "grid", gridTemplateColumns: "58px minmax(0,1fr)", gap: 7, alignItems: "center", borderTop: "1px solid #f0eaf2", padding: "9px 0" }}>
-            <button className="ms-btn" onClick={() => { setSelectedTrackId(track.instrument); setInstrument(track.instrument); setView("play"); }} style={{ padding: "7px 4px", fontSize: 10 }}>{track.name}</button>
-            <div style={{ position: "relative", minHeight: 34, borderRadius: 8, background: "repeating-linear-gradient(90deg,#f8f5f9 0, #f8f5f9 calc(25% - 1px),#e8e0eb calc(25% - 1px),#e8e0eb 25%)", overflow: "hidden" }}>
-              {track.events.map((event) => <button key={event.id} title={`删除音符 ${event.pitch}`} onClick={() => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, events: item.events.filter((note) => note.id !== event.id) } : item))} style={{ position: "absolute", left: `${event.startBeat / maxBeat * 100}%`, width: `${Math.max(1.5, event.durationBeats / maxBeat * 100)}%`, top: 6 + (event.pitch % 3) * 2, height: 19, border: 0, borderRadius: 5, background: track.instrument === "drums" ? "#d5b6a7" : track.instrument === "violin" ? "#c5b1d9" : "#9b7ba9", opacity: .9, padding: 0 }} />)}
-              {!track.events.length && <span style={{ position: "absolute", left: 8, top: 10, fontSize: 9, color: "#b3a9b8" }}>空轨道</span>}
-            </div>
-          </div>)}
-        </div>
-        <div className="ms-panel"><div className="ms-label">混音台</div>{tracks.map((track) => <div key={track.id} style={{ display: "flex", alignItems: "center", gap: 7, padding: "6px 0", fontSize: 10 }}><span style={{ width: 45 }}>{track.name}</span><input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(event) => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, volume: Number(event.target.value) } : item))} style={{ flex: 1, accentColor: "#9875a6" }} /><button className="ms-btn" onClick={() => setTracks((previous) => previous.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))}>{track.muted ? "取消静音" : "静音"}</button></div>)}</div>
-      </>}
-      {view === "lyrics" && <div className="ms-panel">
-        <div className="ms-label">歌词本 · 与作品一起自动保存</div>
-        <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} placeholder="作品名称" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13, marginBottom: 10 }} />
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>{["主歌", "预副歌", "副歌", "桥段"].map((section) => <button key={section} className="ms-btn" onClick={() => setLyrics((previous) => previous ? previous + `\n\n[${section}]\n` : `[${section}]\n`)}>{section}</button>)}</div>
-        <textarea value={lyrics} onChange={(event) => setLyrics(event.target.value)} placeholder={"[主歌]\n把想说的话写在这里……\n\n[副歌]\n让旋律替你表达。"} rows={13} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.8 }} />
-        <div className="ms-sub" style={{ marginTop: 9 }}>已输入 {lyrics.length} 个字符 · 自动保存到当前工程</div>
-      </div>}
+  /** 吉他的常用和弦（六根弦的开放把位），点一下从低弦到高弦扫过去。 */
+  const guitarChords = [
+    { name: "C", pitches: [48, 52, 55, 60, 64] },
+    { name: "G", pitches: [43, 47, 50, 55, 59] },
+    { name: "Am", pitches: [45, 48, 52, 57, 60] },
+    { name: "F", pitches: [41, 45, 48, 53, 57] },
+    { name: "Dm", pitches: [50, 53, 57, 62] },
+    { name: "Em", pitches: [40, 43, 47, 52, 55] },
+  ];
 
-      {view === "vocal" && <div className="ms-panel">
-        <div className="ms-kicker">HAIMIAN MUSIC · VOCAL WORKSPACE</div>
-        <div className="ms-title" style={{ fontSize: 20 }}>让 TA 用自己的声音唱出来</div>
-        <div className="ms-sub" style={{ marginBottom: 14 }}>海绵音乐是首选演唱引擎。先把角色音色克隆到海绵音乐，再把参考歌曲导入海绵音乐，最后由 TA 的音色完成翻唱。Cookie 保存在当前设备；请求时会经过本站固定接口转发给海绵音乐，不写入服务器数据库或应用日志。</div>
-        <div style={{ borderRadius: 14, padding: 13, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.75, marginBottom: 13 }}>
-          <strong style={{ display: "block", fontSize: 12, marginBottom: 4 }}>第一步 · 克隆角色音色（只需每个角色做一次）</strong>
-          <a href="https://www.haimian.com/create" target="_blank" rel="noreferrer" style={{ color: "#805b99", textDecoration: "underline" }}>打开海绵音乐创作页</a>，先在真实 Chrome / Edge 浏览器登录。按教程进入「选音色」→「新增音色」，必须选最后一张「朗读以下文字」台词卡（不要选默认《茉莉花》）。用 TTS 生成下方固定台词，建议 22–27 秒、单人、干声、无混响、无背景音乐；台词必须逐字一致。按教程完成录制/提交后，在音色状态为 2 时复制数字 voice_id。
-          <div style={{ marginTop: 7, padding: 9, background: "#fff", borderRadius: 9, userSelect: "text" }}>今天天气很好，阳光从窗帘的缝隙里照进来，让整个房间都变得明亮。我准备收拾一下出门，沿着街边慢慢走到附近的咖啡馆，找一个靠窗的位置坐坐。想点一杯热拿铁，再选一块小蛋糕，一边看看路上的行人，一边整理最近的想法。</div>
-          <button type="button" className="ms-btn" style={{ marginTop: 7 }} onClick={() => void copyHaimianCloneScript()}>复制固定朗读台词</button>
-          <div style={{ marginTop: 7, color: "#8b7c91" }}>注意：教程中的音频注入依赖 Playwright 持久化浏览器上下文、addInitScript 和 AudioContext 解码补丁。普通手机网页无法访问海绵音乐页面的浏览器内部上下文，所以这里不伪装成一键自动克隆；当前先把台词、步骤和 voice_id 接入做顺。</div>
-          <strong style={{ display: "block", fontSize: 12, margin: "11px 0 4px" }}>第二步 · 准备参考歌曲（每首歌上传一次）</strong>
-          教程建议使用带清晰主唱的 MP3，320kbps 以上、时长不超过 5 分钟；不要使用 Live / Remix / 纯伴奏。到海绵音乐页面导入，不能手拼上传接口。如果使用工作室自己编的伴奏，目前需先将导出的 WAV 转成 MP3（工作室尚未内置转换器）。上传完成后可粘贴响应 JSON 自动提取 item_id / vid / duration；duration 应与本地文件时长一致。
-        </div>
-        <div className="ms-sub" style={{ marginBottom: 8 }}>Cookie 获取：用电脑 Chrome / Edge 登录海绵音乐 → F12 → Network → 点开任意海绵请求 → Request Headers → 复制完整 Cookie（不要截断或换行）。Cookie 属于登录凭证；本机 KV 未加密，请勿在公用设备保存，用完可点“清除凭证”。</div>
-        <label className="ms-label" htmlFor="ms-haimian-cookie">海绵音乐 Cookie</label>
-        <input id="ms-haimian-cookie" type="password" value={haimianConfig.cookie} onChange={(event) => setHaimianConfig((current) => ({ ...current, cookie: event.target.value }))} placeholder="粘贴完整 Cookie（仅你自己的海绵账号）" autoComplete="off" spellCheck={false} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 11, marginBottom: 9 }} />
-        <label className="ms-label" htmlFor="ms-haimian-voice">角色音色 voice_id（数字）</label>
-        <input id="ms-haimian-voice" inputMode="numeric" value={haimianConfig.voiceId} onChange={(event) => setHaimianConfig((current) => ({ ...current, voiceId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="克隆完成后得到的数字 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-        <div className="ms-label">参考歌曲信息</div>
-        <div role="note" style={{ margin: "0 0 10px", padding: 10, borderRadius: 10, background: "#fff7e9", color: "#8a6738", fontSize: 11, lineHeight: 1.65 }}>这里必须填写海绵音乐页面导入的<strong>带清晰主唱人声的原曲</strong>。纯伴奏、工作室导出的五轨 MIDI/WAV，单纯转成 MP3 也不能当作有效翻唱参考；海绵会依照参考歌曲的旋律和人声轨翻唱。当前版本还不能把 TA 自己编的纯器乐工程自动变成歌声导唱。</div>
-        <input inputMode="numeric" aria-label="参考歌曲 item_id" value={haimianConfig.itemId} onChange={(event) => setHaimianConfig((current) => ({ ...current, itemId: event.target.value.replace(/[^0-9]/g, "") }))} placeholder="item_id（必填）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
-        <details style={{ marginBottom: 9 }}>
-          <summary style={{ color: "#806b88", fontSize: 11, cursor: "pointer" }}>不想手动抄字段？粘贴导入响应自动识别</summary>
-          <textarea value={haimianImportReceipt} onChange={(event) => setHaimianImportReceipt(event.target.value)} rows={3} placeholder="粘贴海绵音乐上传完成后的 JSON 响应正文" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 11, marginTop: 8 }} />
-          <button className="ms-btn" style={{ marginTop: 7 }} onClick={() => {
-            try {
-              const item = extractHaimianReferenceItem(haimianImportReceipt);
-              setHaimianConfig((current) => ({ ...current, itemId: item.itemId, referenceVid: item.vid, referenceDuration: item.duration }));
-              setHaimianStatus("已识别参考歌曲信息，item_id / vid / duration 已自动填入。");
-            } catch (error) { setHaimianStatus(error instanceof Error ? error.message : "无法识别导入记录。"); }
-          }} disabled={!haimianImportReceipt.trim()}>自动识别并填入</button>
-        </details>
-        <input aria-label="参考歌曲 vid" value={haimianConfig.referenceVid} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceVid: event.target.value.trim() }))} placeholder="vid（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 8 }} />
-        <input inputMode="decimal" aria-label="参考歌曲时长" value={haimianConfig.referenceDuration} onChange={(event) => setHaimianConfig((current) => ({ ...current, referenceDuration: event.target.value.replace(/[^0-9.]/g, "") }))} placeholder="duration 秒数（建议填写）" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-        <details style={{ margin: "10px 0", border: "1px solid #eee7f1", borderRadius: 12, padding: 11 }}>
-          <summary style={{ color: "#806b88", fontSize: 12, cursor: "pointer" }}>高级：带时间戳歌词 / 歌词对齐</summary>
-          <div className="ms-sub" style={{ margin: "8px 0" }}>可粘贴 LRC 歌词。提交时会自动去掉时间戳和作词/作曲等制作信息，并每 10 句生成一个定位锚点；留空则直接使用上面的歌词页内容。</div>
-          <textarea aria-label="带时间戳歌词 LRC" value={haimianTimedLyrics} onChange={(event) => setHaimianTimedLyrics(event.target.value)} rows={6} placeholder={"[00:16.30]第一句歌词\n[00:20.10]第二句歌词"} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 11, lineHeight: 1.6, marginBottom: 9 }} />
-          {haimianTimedLyrics.trim() && (() => {
-            const parsed = parseHaimianTimedLyrics(haimianTimedLyrics);
-            return <div className="ms-sub" style={{ marginBottom: 9, padding: 9, borderRadius: 9, background: "#f8f4fa" }}>
-              已识别 {parsed.timedLineCount} 句带时间戳歌词
-              {parsed.anchors.length > 0 && <div style={{ marginTop: 4 }}>时间锚点：{parsed.anchors.join("；")}</div>}
-              {parsed.warnings.map((warning) => <div key={warning} style={{ marginTop: 4, color: "#a36c35" }}>⚠ {warning}</div>)}
-            </div>;
-          })()}
-          <label className="ms-label" htmlFor="ms-haimian-pitch">整体降调（半音）</label>
-          <select id="ms-haimian-pitch" value={haimianPitchShift} onChange={(event) => setHaimianPitchShift(event.target.value)} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 10, padding: 10, color: "#62566b", background: "#fff", fontSize: 12 }}>
-            <option value="0">不降调</option>{[5,6,7,8,9,10,11,12].map((value) => <option key={value} value={value}>降低 {value} 个半音</option>)}
-          </select>
-          <div className="ms-sub" style={{ marginTop: 7 }}>按教程经验，1–4 个半音容易造成对齐错位；降调没有通用答案，建议同一首歌分几版试听对照。</div>
-        </details>
-        <label className="ms-label" htmlFor="ms-haimian-style">角色演唱风格</label>
-        <div className="ms-sub" style={{ marginBottom: 6 }}>唱法请用英文音乐术语，例如 breathy、close-miked、legato、dry vocal。角色性格会自动转换为中性的演唱气质，不会把整段角色设定直接塞进接口。</div>
-        <textarea id="ms-haimian-style" value={singingStylePrompt} onChange={(event) => setSingingStylePrompt(event.target.value)} rows={3} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: 11, color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-        <div className="ms-toolbar" style={{ marginBottom: 10 }}>
-          <button className="ms-btn" onClick={saveHaimianConfig}>保存海绵配置</button>
-          <button className="ms-btn" onClick={() => void testHaimianVoice()} disabled={haimianBusy || !haimianConfig.cookie.trim() || !haimianConfig.voiceId.trim()}>检查音色</button>
-          <button className="ms-btn" onClick={clearHaimianConfig}>清除凭证</button>
-        </div>
-        <button className="ms-btn primary" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianCover()} disabled={haimianBusy || !lyrics.trim()}>{haimianBusy ? "♫ 海绵音乐正在处理…" : "♫ 让 TA 用海绵音乐唱出来"}</button>
-        <button className="ms-btn" style={{ width: "100%", marginBottom: 10 }} onClick={() => void generateHaimianOriginal()} disabled={haimianBusy || !lyrics.trim()}>✦ 尝试原创写歌并演唱</button>
-        <div className="ms-sub" style={{ margin: "0 0 10px", padding: 9, borderRadius: 9, background: "#f7f1f8", lineHeight: 1.6 }}>原创模式不需要参考歌曲。当前根据教程中“缺少 source_item 即进入写歌路径”的线索接入；海绵没有公开 API 文档，克隆 voice_id 是否能用于原创尚未验证。首次建议用少量积分测试。</div>
-        {haimianTaskId && <button className="ms-btn" style={{ width: "100%", marginBottom: 10 }} onClick={() => void resumeHaimianTask()} disabled={haimianBusy}>继续检查上次任务</button>}
-        <div style={{ borderRadius: 11, padding: 11, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7, whiteSpace: "pre-wrap" }}>{haimianStatus}{haimianTaskId ? "\n任务 ID：" + haimianTaskId : ""}</div>
-        <div className="ms-label" style={{ marginTop: 14 }}>当前歌词</div>
-        <div style={{ whiteSpace: "pre-wrap", minHeight: 70, maxHeight: 160, overflow: "auto", border: "1px solid #e9e1ec", borderRadius: 12, padding: 12, color: "#76697e", fontSize: 12, lineHeight: 1.8 }}>{lyrics || "还没有歌词。先去歌词页写下主歌和副歌，之后可以在这里演唱。"}</div>
-        {vocalPreviewUrl && <div style={{ marginTop: 12 }}><div className="ms-sub" style={{ marginBottom: 7 }}>{vocalFileName}</div><audio controls src={vocalPreviewUrl} style={{ width: "100%" }} /><a className="ms-btn" href={vocalPreviewUrl} download={vocalFileName} target="_blank" rel="noreferrer" style={{ display: "inline-flex", marginTop: 9, textDecoration: "none" }}>试听 / 保存海绵成品</a></div>}
-        <details style={{ marginTop: 16, borderTop: "1px solid #eee7f1", paddingTop: 12 }}>
-          <summary style={{ color: "#8b7c91", fontSize: 12, cursor: "pointer" }}>其他歌声服务（备用）</summary>
-          <div style={{ marginTop: 12, borderRadius: 12, padding: 11, background: "#faf8fb", color: "#8b7c91", fontSize: 11, lineHeight: 1.65 }}>ElevenLabs 仅作为备用方案，不会替代海绵音乐的角色音色。普通 TTS voice_id 与海绵音乐 voice_id 不通用。</div>
-          <label className="ms-label" htmlFor="ms-singing-key" style={{ marginTop: 10 }}>ElevenLabs API Key</label>
-          <input id="ms-singing-key" type="password" autoComplete="off" value={singingConfig.apiKey} onChange={(event) => setSingingConfig((current) => ({ ...current, apiKey: event.target.value }))} placeholder="备用服务 API Key" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-          <label className="ms-label" htmlFor="ms-singing-finetune">Music Finetune ID（可选）</label>
-          <input id="ms-singing-finetune" value={singingConfig.finetuneId} onChange={(event) => setSingingConfig((current) => ({ ...current, finetuneId: event.target.value }))} placeholder="备用服务音色 ID" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 12, marginBottom: 9 }} />
-          <label className="ms-label" htmlFor="ms-singing-style-fallback">备用服务模型</label>
-          <select value={singingConfig.modelId} onChange={(event) => setSingingConfig((current) => ({ ...current, modelId: event.target.value as SingingConfig["modelId"] }))}><option value="music_v2_5">Music v2.5</option><option value="music_v2">Music v2</option><option value="music_v1">Music v1</option></select>
-          <div className="ms-toolbar" style={{ marginTop: 10 }}><button className="ms-btn" onClick={() => { kvSet("music-studio-singing-config-v1", JSON.stringify(singingConfig)); setMessage("备用歌声服务配置已保存"); }}>保存备用设置</button><button className="ms-btn" onClick={() => void generateSinging()} disabled={singing || !singingConfig.apiKey.trim() || !lyrics.trim()}>{singing ? "生成中…" : "使用备用服务生成"}</button></div>
-        </details>
-        <div className="ms-toolbar" style={{ marginTop: 14 }}><button className="ms-btn" onClick={() => setView("lyrics")}>编辑歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>返回编曲</button></div>
-      </div>}
-      {view === "character" && <div className="ms-panel">
-        <div className="ms-kicker">WRITE A SONG WITH YOUR CHARACTER</div>
-        <div className="ms-title" style={{ fontSize: 20 }}>把灵感交给 TA</div>
-        <div className="ms-sub" style={{ marginBottom: 13 }}>选一位角色，把灵感交给 TA。TA 会结合自己的人设创作歌词、旋律和五种乐器的编曲，再交给你试听和修改。</div>
-        <label className="ms-label" htmlFor="ms-character-select">让谁来创作？</label>
-        <select id="ms-character-select" value={selectedCharacterId} onChange={(event) => setSelectedCharacterId(event.target.value)} disabled={generatingCharacter} style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13, marginBottom: 10 }}>
-          {characters.length ? characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>) : <option value="">还没有创建角色</option>}
-        </select>
-        <textarea value={creationPrompt} onChange={(event) => setCreationPrompt(event.target.value)} placeholder="例如：写一首像深夜散步一样温柔的歌，关于终于见到重要的人……" rows={5} style={{ width: "100%", resize: "vertical", border: "1px solid #e9e1ec", borderRadius: 13, padding: 13, color: "#62566b", background: "#fff", fontSize: 13, lineHeight: 1.7 }} />
-        <button className="ms-btn primary" style={{ width: "100%", marginTop: 12 }} onClick={() => void generateArrangementDraft()} disabled={generatingCharacter || !characters.length}>{generatingCharacter ? "♫ TA 正在创作…" : "✦ 让 TA 为我写歌并编曲"}</button>
-        <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: "#f7f1f8", color: "#806b88", fontSize: 11, lineHeight: 1.7 }}>{creationNote}</div>
-        <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={() => setView("lyrics")}>去写歌词</button><button className="ms-btn" onClick={() => setView("arrange")}>查看时间轴</button><button className="ms-btn" onClick={() => setView("play")}>去演奏</button></div>
-      </div>}
+  /** 扫弦：相邻两音错开一点时间，听起来是一扫而过，而不是同时按下。 */
+  const strumChord = (pitches: number[]) => {
+    if (playing) return;
+    pitches.forEach((pitch, index) => {
+      const offset = index * 28;
+      window.setTimeout(() => { void noteOn(pitch); }, offset);
+      window.setTimeout(() => { noteOff(pitch); }, 900 + offset);
+    });
+  };
 
-      {view === "play" && <>
-      <div className="ms-panel">
-        <div className="ms-label">选择乐器</div>
-        <div className="ms-instruments">
-          {STUDIO_INSTRUMENTS.map((item, index) => (
-            <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => { setInstrument(item.id); setSelectedTrackId(item.id); void ensureAudio().then(async (ok) => { if (!ok) return; setMessage("正在加载" + item.name + "音源…"); try { await engine.preloadInstrument(item.id); setMessage(item.name + "音源加载完成"); } catch (error) { setMessage(error instanceof Error ? error.message : item.name + "音源加载失败"); } }); }}>
-              <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
-            </button>
-          ))}
-        </div>
-        <div className="ms-tone-note">每种乐器保留一款经典音色 · {STUDIO_INSTRUMENTS.find((item) => item.id === instrument)?.description}</div>
-      </div>
+  const instrumentHint = instrument === "drums"
+    ? "敲击鼓垫 · 底鼓 / 军鼓 / 踩镲"
+    : instrument === "guitar"
+      ? "吉他 · 点和弦扫弦，或按住指板划过去拨弦"
+      : instrument === "violin"
+        ? "小提琴 · 按住品味运弓，划过去是滑音"
+        : "触屏键盘 · 支持多指同时演奏";
 
-      <div className="ms-panel">
-        <div className="ms-toolbar">
-          {!recording && !countingIn ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>{countingIn ? "取消倒数" : "■ 结束录制"}</button>}
-          <button type="button" className="ms-btn" onClick={undoLast} disabled={!undoStack.current.length || recording || countingIn}>撤销</button>
-          <button type="button" className="ms-btn" aria-pressed={metronome} onClick={() => setMetronome((value) => !value)}>{metronome ? "节拍器开" : "节拍器关"}</button>
-          <button type="button" className="ms-btn" aria-pressed={countIn} onClick={() => setCountIn((value) => !value)}>{countIn ? "4拍倒数开" : "4拍倒数关"}</button>
-          <span className="ms-step-label" aria-live="polite">{countingIn ? "准备：" : recording ? "节拍：" : " "} {beatPulse || ""}</span>
-          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length && !track.muted) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={playTake}>▶ 回放</button>
-          <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { pushUndo(); setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
-          <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
-          <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
-        </div>
-      </div>
-
-      <div className="ms-panel">
-        <div className="ms-label">音轨混音台</div>
-        {tracks.map((track) => <div key={track.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #f0eaf2", fontSize: 11 }}>
-          <button type="button" className="ms-btn" onClick={() => { setInstrument(track.instrument); setSelectedTrackId(track.instrument); }} style={{ padding: "7px 9px", minWidth: 58, background: selectedTrackId === track.id ? "#8d6b9b" : "#eee7f1", color: selectedTrackId === track.id ? "#fff" : "#72567f" }}>{track.name}</button>
-          <span style={{ color: "#96899b", whiteSpace: "nowrap" }}>{track.events.length}音符</span>
-          <label style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, color: "#817989" }}>音量<input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(e) => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, volume: Number(e.target.value) } : item))} style={{ width: "100%", accentColor: "#9875a6" }} /></label>
-          <button type="button" className="ms-btn" aria-pressed={track.solo} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, solo: !item.solo } : item))} style={{ padding: "7px 8px", background: track.solo ? "#f5e9ce" : "#eee7f1", color: track.solo ? "#956c24" : "#72567f" }}>独奏</button>
-          <button type="button" className="ms-btn" aria-pressed={track.muted} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))} style={{ padding: "7px 8px", background: track.muted ? "#f7e6e8" : "#eee7f1", color: track.muted ? "#a45f68" : "#72567f" }}>{track.muted ? "已静音" : "静音"}</button>
-        </div>)}
-      </div>
-
+  /** 乐器输入区：演奏页和编曲页各放一份，共用同一套状态，录到当前选中的轨。 */
+  const renderInstrumentInput = () => (
       <div className="ms-panel">
         <div className="ms-toolbar" style={{ marginBottom: 10 }}>
-          <div className="ms-label" style={{ margin: 0, flex: 1 }}>{instrument === "drums" ? "敲击鼓垫" : "触屏键盘"} · {instrument === "violin" ? "按住音符感受延音" : "支持多指同时演奏"}</div>
-          {instrument !== "drums" && <><button type="button" className="ms-btn" disabled={octaveShift <= -2} onClick={() => setOctaveShift((value) => Math.max(-2, value - 1))}>低八度</button><span className="ms-step-label">{octaveShift > 0 ? "+" : ""}{octaveShift} 八度</span><button type="button" className="ms-btn" disabled={octaveShift >= 2} onClick={() => setOctaveShift((value) => Math.min(2, value + 1))}>高八度</button></>}
+          <div className="ms-label" style={{ margin: 0, flex: 1 }}>{instrumentHint}</div>
+          {(instrument === "piano" || instrument === "synth") && <><button type="button" className="ms-btn" disabled={octaveShift <= -2} onClick={() => setOctaveShift((value) => Math.max(-2, value - 1))}>低八度</button><span className="ms-step-label">{octaveShift > 0 ? "+" : ""}{octaveShift} 八度</span><button type="button" className="ms-btn" disabled={octaveShift >= 2} onClick={() => setOctaveShift((value) => Math.min(2, value + 1))}>高八度</button></>}
         </div>
         {instrument === "drums" ? (
           <div className="ms-drums">
@@ -896,12 +632,38 @@ export default function MusicStudio() {
           </div>
         ) : (instrument === "guitar" || instrument === "violin") ? (
           <div style={{ display: "grid", gap: 9 }}>
+            {instrument === "guitar" && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {guitarChords.map((chord) => (
+                  <button key={chord.name} type="button" className="ms-btn" style={{ minWidth: 56, fontWeight: 700 }} onPointerDown={(event) => { event.preventDefault(); strumChord(chord.pitches); }}>{chord.name}</button>
+                ))}
+              </div>
+            )}
             {(instrument === "guitar" ? [{ name: "E", pitch: 40 }, { name: "A", pitch: 45 }, { name: "D", pitch: 50 }, { name: "G", pitch: 55 }, { name: "B", pitch: 59 }, { name: "高E", pitch: 64 }] : [{ name: "G", pitch: 55 }, { name: "D", pitch: 62 }, { name: "A", pitch: 69 }, { name: "E", pitch: 76 }]).map((string) => (
               <div key={string.pitch} style={{ display: "grid", gridTemplateColumns: "26px repeat(7,minmax(0,1fr))", gap: 4, alignItems: "center" }}>
                 <span style={{ fontSize: 11, color: "#806b88", textAlign: "center" }}>{string.name}</span>
                 {[0, 1, 2, 3, 4, 5, 6].map((fret) => {
                   const pitch = string.pitch + fret;
-                  return <button key={fret} type="button" aria-label={string.name + "弦 " + (fret === 0 ? "空弦" : fret + "品")} onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pitch); }} onPointerUp={() => noteOff(pitch)} onLostPointerCapture={() => noteOff(pitch)} onPointerCancel={() => noteOff(pitch)} style={{ height: 40, border: "1px solid #e4dbe8", borderRadius: 8, background: "linear-gradient(#fff,#f1eaf4)", color: "#796781", fontSize: 10, touchAction: "none" }}>{fret === 0 ? "空" : fret}</button>;
+                  return <button
+                    key={fret}
+                    type="button"
+                    data-pitch={pitch}
+                    aria-label={string.name + "弦 " + (fret === 0 ? "空弦" : fret + "品")}
+                    onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); void noteOn(pitch); }}
+                    onPointerMove={(e) => {
+                      // 按住划过去时，经过哪根弦/哪一品就拨响哪个音，像扫弦或滑音。
+                      if (!e.buttons) return;
+                      const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+                      const next = Number(under?.dataset?.pitch);
+                      if (!Number.isFinite(next) || next === pitch || activeKeys.current.has(next)) return;
+                      void noteOn(next);
+                      window.setTimeout(() => noteOff(next), instrument === "violin" ? 520 : 240);
+                    }}
+                    onPointerUp={() => noteOff(pitch)}
+                    onLostPointerCapture={() => noteOff(pitch)}
+                    onPointerCancel={() => noteOff(pitch)}
+                    style={{ height: 40, border: "1px solid #e4dbe8", borderRadius: 8, background: "linear-gradient(#fff,#f1eaf4)", color: "#796781", fontSize: 10, touchAction: "none" }}
+                  >{fret === 0 ? "空" : fret}</button>;
                 })}
               </div>
             ))}
@@ -933,6 +695,242 @@ export default function MusicStudio() {
           </div>
         )}
       </div>
+
+  );
+
+  return (
+    <section className="music-studio">
+      <style>{`
+        .music-studio{height:100%;overflow:auto;padding:18px 16px 150px;color:var(--c-text,#292735);background:linear-gradient(160deg,rgba(255,255,255,.9),rgba(246,239,248,.94))}
+        .ms-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}
+        .ms-kicker{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#a18aa8}
+        .ms-title{font-size:23px;font-weight:750;margin:4px 0}
+        .ms-sub{font-size:12px;color:#8b8491}
+        .ms-status{font-size:11px;padding:7px 10px;border-radius:99px;background:#f0e8f3;color:#8b6d98;white-space:nowrap}
+        .ms-panel{background:rgba(255,255,255,.8);border:1px solid rgba(166,145,174,.18);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 6px 22px rgba(74,52,83,.045)}
+        .ms-label{font-size:12px;font-weight:700;margin-bottom:10px}
+        .ms-instruments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.ms-instrument:last-child{grid-column:auto;width:auto;justify-self:stretch}
+        .ms-instrument{border:1px solid #e9e1ec;background:#fff;border-radius:15px;padding:7px 5px;color:#776d7d;font-size:11px;min-width:0;min-height:46px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:5px;box-shadow:0 3px 10px rgba(74,52,83,.035)}
+        .ms-instrument[aria-pressed=true]{background:#f2e8f6;border-color:#c8afd2;color:#765783;font-weight:700}
+        .ms-instrument span{display:block;font-size:17px;line-height:1.2;margin:0}.ms-tone-note{margin-top:12px;padding:10px 12px;border-radius:12px;background:#f7f1f8;color:#806b88;font-size:12px;line-height:1.5;text-align:center}
+        .ms-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .ms-btn{border:0;border-radius:12px;padding:10px 14px;background:#eee7f1;color:#72567f;font-size:12px;font-weight:700}
+        .ms-btn.primary{background:#8d6b9b;color:#fff}
+        .ms-btn:disabled{opacity:.4}
+        .ms-tempo{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:#777}
+        .ms-tempo input{width:92px;accent-color:#9875a6}
+        .ms-keys{position:relative;display:flex;gap:2px;height:132px;touch-action:pan-y;user-select:none}
+        .ms-key{border:1px solid #e0d9e4;border-radius:0 0 9px 9px;background:linear-gradient(#fff 0%,#fff 88%,#f3eff5 100%);box-shadow:0 3px 0 #d8d0dc;color:#777;display:flex;align-items:flex-end;justify-content:center;padding:0 0 10px;font-size:9px;user-select:none;-webkit-user-select:none;touch-action:none}.ms-key.white{position:relative;z-index:1;flex:1;min-width:0}.ms-key.black{position:absolute;z-index:2;top:0;height:78px;width:5.4%;transform:translateX(-50%);border:1px solid #28232d;border-radius:0 0 6px 6px;background:linear-gradient(90deg,#29242e,#4b4550 55%,#211d25);box-shadow:0 3px 0 #17141a;color:#fff;padding-bottom:7px}.ms-key.black:active,.ms-key.black[data-down=true]{background:#80658d;box-shadow:0 1px 0 #594664;transform:translate(-50%,2px)}
+        .ms-key:active,.ms-key[data-down=true]{background:#eadcf0;box-shadow:0 1px 0 #d1c0d8;transform:translateY(2px)}
+        .ms-ta-keys{position:relative;display:flex;gap:2px;height:64px;user-select:none;-webkit-user-select:none}
+        .ms-ta-key{border-radius:0 0 7px 7px;transition:background .08s}
+        .ms-ta-key.white{position:relative;z-index:1;flex:1;min-width:0;border:1px solid #e6dfe9;box-shadow:0 2px 0 #ddd5e1;background:linear-gradient(#fff,#f6f2f8);display:flex;align-items:flex-end;justify-content:center;padding:0 0 4px;font-size:8px;line-height:1.2;color:#a89fb0}
+        .ms-ta-key.black{position:absolute;z-index:2;top:0;height:38px;border:1px solid #2a2530;background:linear-gradient(90deg,#35303a,#59525f 55%,#2b2630);box-shadow:0 2px 0 #17141a;transform:translateX(-50%)}
+        .ms-ta-key.white[data-down=true]{background:#c9a9d8;border-color:#b391c4;box-shadow:0 0 0 2px rgba(141,107,155,.35),0 2px 0 #a486b3}
+        .ms-ta-key.black[data-down=true]{background:#b48cc6;box-shadow:0 0 0 2px rgba(141,107,155,.5),0 2px 0 #8a6a99}
+        .ms-ta-tab{display:grid;gap:3px;align-items:center;overflow-x:auto;padding:2px 0 5px}
+        .ms-ta-string-label{font-size:9px;color:#827687;text-align:center}
+        .ms-ta-fret-num{font-size:8px;color:#a99bb0;text-align:center}
+        .ms-ta-fret{height:20px;min-width:0;border:1px solid #e7dfea;border-radius:5px;background:linear-gradient(#fff,#f6f1f8)}
+        .ms-ta-fret[data-down=true]{background:#b48cc6;border-color:#a17bb2;box-shadow:0 0 0 2px rgba(141,107,155,.3)}
+        .ms-drums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+        .ms-sequencer{display:grid;grid-template-columns:42px repeat(16,minmax(0,1fr));gap:4px;align-items:center;overflow-x:auto}
+        .ms-step-label{font-size:10px;color:#827687;text-align:center}
+        .ms-step{height:25px;min-width:0;border:1px solid #e5dce9;border-radius:6px;background:#f8f5f9;padding:0}
+        .ms-step[data-active=true]{background:#9875a6;border-color:#876494;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+        .ms-pad{aspect-ratio:1.4;border:1px solid #e5d9e9;border-radius:18px;background:radial-gradient(circle at 35% 25%,#fff,#eee5f2);color:#856b90;font-size:14px;font-weight:700}
+        .ms-pad span{display:block;font-size:20px;margin-bottom:3px}
+        .ms-take{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#817989}
+        .ms-take strong{color:#68566f}
+        .ms-wave{display:flex;align-items:center;gap:3px;height:38px;margin-top:10px;overflow:hidden}
+        .ms-wave i{display:block;flex:1;min-width:2px;border-radius:3px;background:#d6c3df;height:var(--h)}
+        .ms-empty{font-size:12px;color:#aaa2ad;text-align:center;padding:15px 0}
+        @media(max-width:360px){.ms-instruments{gap:8px}.ms-instrument{font-size:12px;padding:12px 6px;min-height:70px}.ms-keys{height:116px}.ms-key.black{height:68px}}
+      `}</style>
+      <div className="ms-head">
+        <div><div className="ms-kicker">CREATE TOGETHER</div><div className="ms-title">音乐工作室</div><div className="ms-sub">把脑海里的旋律，真正弹出来。</div></div>
+        <div className="ms-status">{countingIn ? "♪ 准备倒数" : recording ? "● 正在录制" : taPlaying ? "♫ TA 正在演奏" : playing ? "♫ 正在播放" : ready ? "音频就绪" : "待启动"}</div>
+      </div>
+      <div className="ms-panel" style={{ padding: 7 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 4 }}>
+          {([{ id: "play", label: "演奏" }, { id: "arrange", label: "编曲" }, { id: "perform", label: "演唱" }] as const).map((item) => <button key={item.id} type="button" className="ms-btn" aria-pressed={view === item.id} onClick={() => setView(item.id)} style={{ padding: "10px 3px", background: view === item.id ? "#8d6b9b" : "#eee7f1", color: view === item.id ? "#fff" : "#72567f" }}>{item.label}</button>)}
+        </div>
+      </div>
+      {view === "arrange" && <>
+        <div className="ms-panel">
+          <div className="ms-label">选择乐器</div>
+          <div className="ms-instruments">
+            {STUDIO_INSTRUMENTS.map((item, index) => (
+              <button key={item.id} type="button" className="ms-instrument" aria-pressed={instrument === item.id} onClick={() => { setInstrument(item.id); setSelectedTrackId(item.id); void ensureAudio().then(async (ok) => { if (!ok) return; setMessage("正在加载" + item.name + "音源…"); try { await engine.preloadInstrument(item.id); setMessage(item.name + "音源加载完成"); } catch (error) { setMessage(error instanceof Error ? error.message : item.name + "音源加载失败"); } }); }}>
+                <span>{["🎹", "🥁", "🎛️", "🎸", "🎻"][index]}</span>{item.name}
+              </button>
+            ))}
+          </div>
+          <div className="ms-tone-note">每种乐器保留一款经典音色 · {STUDIO_INSTRUMENTS.find((item) => item.id === instrument)?.description}</div>
+        </div>
+
+        <div className="ms-panel">
+          <div className="ms-toolbar">
+            {!recording && !countingIn ? <button type="button" className="ms-btn primary" onClick={startRecording}>● 录制</button> : <button type="button" className="ms-btn primary" onClick={stopRecording}>{countingIn ? "取消倒数" : "■ 结束录制"}</button>}
+            <button type="button" className="ms-btn" onClick={undoLast} disabled={!undoStack.current.length || recording || countingIn}>撤销</button>
+            <button type="button" className="ms-btn" aria-pressed={metronome} onClick={() => setMetronome((value) => !value)}>{metronome ? "节拍器开" : "节拍器关"}</button>
+            <button type="button" className="ms-btn" aria-pressed={countIn} onClick={() => setCountIn((value) => !value)}>{countIn ? "4拍倒数开" : "4拍倒数关"}</button>
+            <span className="ms-step-label" aria-live="polite">{countingIn ? "准备：" : recording ? "节拍：" : " "} {beatPulse || ""}</span>
+            <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length && !track.muted) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={playTake}>▶ 回放</button>
+            <button type="button" className="ms-btn" disabled={!tracks.some((track) => track.events.length) && !drumPattern.some((row) => row.some(Boolean)) || recording || playing} onClick={() => { pushUndo(); setTracks((prev) => prev.map((track) => ({ ...track, events: [] }))); setDrumPattern(EMPTY_DRUM_PATTERN()); setMessage("已清空全部音轨"); }}>清空</button>
+            <label className="ms-tempo">速度 <input type="range" min="50" max="180" value={bpm} disabled={recording || playing} onChange={(e) => setBpm(Number(e.target.value))} />{bpm}</label>
+            <label className="ms-tempo">音量 <input type="range" min="0" max="100" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />{volume}%</label>
+          </div>
+        </div>
+
+        <div className="ms-panel">
+          <div className="ms-label">音轨混音台</div>
+          {tracks.map((track) => <div key={track.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #f0eaf2", fontSize: 11 }}>
+            <button type="button" className="ms-btn" onClick={() => { setInstrument(track.instrument); setSelectedTrackId(track.instrument); }} style={{ padding: "7px 9px", minWidth: 58, background: selectedTrackId === track.id ? "#8d6b9b" : "#eee7f1", color: selectedTrackId === track.id ? "#fff" : "#72567f" }}>{track.name}</button>
+            <span style={{ color: "#96899b", whiteSpace: "nowrap" }}>{track.events.length}音符</span>
+            <label style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, color: "#817989" }}>音量<input aria-label={track.name + "音量"} type="range" min="0" max="100" value={track.volume} onChange={(e) => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, volume: Number(e.target.value) } : item))} style={{ width: "100%", accentColor: "#9875a6" }} /></label>
+            <button type="button" className="ms-btn" aria-pressed={track.solo} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, solo: !item.solo } : item))} style={{ padding: "7px 8px", background: track.solo ? "#f5e9ce" : "#eee7f1", color: track.solo ? "#956c24" : "#72567f" }}>独奏</button>
+            <button type="button" className="ms-btn" aria-pressed={track.muted} onClick={() => setTracks((prev) => prev.map((item) => item.id === track.id ? { ...item, muted: !item.muted } : item))} style={{ padding: "7px 8px", background: track.muted ? "#f7e6e8" : "#eee7f1", color: track.muted ? "#a45f68" : "#72567f" }}>{track.muted ? "已静音" : "静音"}</button>
+          </div>)}
+        </div>
+
+        <div className="ms-panel">
+          <div className="ms-label">选择 TA 的曲子</div>
+          <div className="ms-sub" style={{ marginTop: 4 }}>从弹奏记录里挑一首，接着放进编曲；也可以替换该乐器当前轨。</div>
+          <div className="ms-toolbar" style={{ marginTop: 8 }}>
+            <select
+              className="ms-p-input"
+              aria-label="选择 TA 的曲子"
+              style={{ flex: 1, minWidth: 0 }}
+              value={arrangePickId}
+              onChange={(event) => setArrangePickId(event.target.value)}
+            >
+              <option value="">{arrangeOptions.length ? "从弹奏记录里选一首…" : "弹奏记录还是空的"}</option>
+              {arrangeOptions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title} · {STUDIO_INSTRUMENTS.find((entry) => entry.id === item.instrument)?.name ?? item.instrument} · {item.bpm} BPM
+                </option>
+              ))}
+            </select>
+            <button type="button" className="ms-btn primary" disabled={!pickedPerformance} onClick={addPickedToArrangement}>加入编曲</button>
+            <button type="button" className="ms-btn" disabled={!pickedPerformance} onClick={replaceTrackWithPicked}>替换当前轨</button>
+          </div>
+        </div>
+
+        <div className="ms-panel">
+          <div className="ms-label">作品信息</div>
+          <input value={songTitle} onChange={(event) => setSongTitle(event.target.value)} aria-label="作品名称" placeholder="给作品取个名字" style={{ width: "100%", border: "1px solid #e9e1ec", borderRadius: 11, padding: "11px 12px", color: "#62566b", background: "#fff", fontSize: 13 }} />
+          <input ref={projectInputRef} type="file" accept=".json,.music.json,application/json" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); }} />
+          <div className="ms-toolbar" style={{ marginTop: 12 }}><button className="ms-btn" onClick={exportProject}>导出工程 JSON</button><button className="ms-btn" onClick={() => projectInputRef.current?.click()}>导入工程</button><button className="ms-btn primary" onClick={() => void exportWav()}>导出 WAV</button><button className="ms-btn" onClick={exportMidi}>导出 MIDI</button><label className="ms-tempo" style={{ marginLeft: 0 }}>速度 <input type="range" min="50" max="180" value={bpm} onChange={(event) => setBpm(Number(event.target.value))} />{bpm} BPM</label><span className="ms-tempo">{totalNotes} 个音符 · {Math.ceil(maxBeat / 4)} 小节</span></div>
+        </div>
+        {renderInstrumentInput()}
+
+        <div className="ms-panel">
+          <div className="ms-toolbar"><div className="ms-label" style={{ margin: 0, flex: 1 }}>多轨时间轴 · 点音符可微调，点左侧轨名选中该轨</div><button className="ms-btn primary" disabled={playing} onClick={() => { void playTake(); }}>{playing ? "♪ 正在播放编曲…" : "▶ 试听编曲"}</button></div>
+          <div className="ms-toolbar" style={{ marginBottom: 8 }}>
+            <span className="ms-step-label">当前轨：{activeTrack?.name ?? "—"}</span>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={quantizeTrack}>量化到十六分</button>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={() => transposeTrack(-1)}>降半音</button>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={() => transposeTrack(1)}>升半音</button>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={() => transposeTrack(-12)}>降八度</button>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={() => transposeTrack(12)}>升八度</button>
+            <button type="button" className="ms-btn" style={{ padding: "5px 8px" }} onClick={() => { pushUndo(); setTracks((previous) => previous.map((track) => track.id === activeTrack?.id ? { ...track, events: [] } : track)); }}>清空当前轨</button>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "58px repeat(4,minmax(0,1fr))", gap: 4, marginBottom: 8 }}>{Array.from({ length: 4 }, (_, bar) => <React.Fragment key={bar}>{bar === 0 && <span className="ms-step-label">小节</span>}<span className="ms-step-label">{bar + 1}</span></React.Fragment>)}</div>
+          {tracks.map((track) => <div key={track.id} onClick={() => { setSelectedTrackId(track.instrument); setInstrument(track.instrument); }} style={{ display: "grid", gridTemplateColumns: "58px minmax(0,1fr)", gap: 7, alignItems: "center", borderTop: "1px solid #f0eaf2", padding: "9px 0", background: selectedTrackId === track.id ? "rgba(141,107,155,.05)" : undefined }}>
+            <button className="ms-btn" style={{ padding: "7px 4px", fontSize: 10 }}>{track.name}</button>
+            <div style={{ position: "relative", minHeight: 34, borderRadius: 8, background: "repeating-linear-gradient(90deg,#f8f5f9 0, #f8f5f9 calc(25% - 1px),#e8e0eb calc(25% - 1px),#e8e0eb 25%)", overflow: "hidden" }}>
+              {track.events.map((event) => <button key={event.id} title={`点一下微调 ${event.pitch}`} onClick={() => setSelectedNote({ trackId: track.instrument, noteId: event.id })} style={{ position: "absolute", left: `${event.startBeat / maxBeat * 100}%`, width: `${Math.max(1.5, event.durationBeats / maxBeat * 100)}%`, top: 6 + (event.pitch % 3) * 2, height: 19, border: 0, borderRadius: 5, background: track.instrument === "drums" ? "#d5b6a7" : track.instrument === "violin" ? "#c5b1d9" : "#9b7ba9", opacity: .9, padding: 0, boxShadow: selectedNote?.noteId === event.id ? "0 0 0 2px #5b3f6b" : undefined }} />)}
+              {!track.events.length && <span style={{ position: "absolute", left: 8, top: 10, fontSize: 9, color: "#b3a9b8" }}>空轨道</span>}
+            </div>
+          </div>)}
+          {selectedNoteData && (
+            <div style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "#faf7fb", border: "1px solid #ece3f0" }}>
+              <div className="ms-label" style={{ marginTop: 0 }}>
+                微调音符 · {selectedNoteData.track.name} · {PITCH_NAMES[selectedNoteData.note.pitch % 12]}{Math.floor(selectedNoteData.note.pitch / 12) - 1} · 第 {(selectedNoteData.note.startBeat / 4 + 1).toFixed(2)} 小节 · 时值 {selectedNoteData.note.durationBeats} 拍
+              </div>
+              <div className="ms-toolbar" style={{ marginTop: 6 }}>
+                <span className="ms-step-label">音高</span>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ pitch: Math.max(0, selectedNoteData.note.pitch - 1) })}>−</button>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ pitch: Math.min(127, selectedNoteData.note.pitch + 1) })}>＋</button>
+                <span className="ms-step-label">拍位</span>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ startBeat: Math.max(0, Math.round((selectedNoteData.note.startBeat - 0.25) * 4) / 4) })}>−</button>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ startBeat: Math.round((selectedNoteData.note.startBeat + 0.25) * 4) / 4 })}>＋</button>
+                <span className="ms-step-label">时值</span>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ durationBeats: Math.max(0.0625, Math.round((selectedNoteData.note.durationBeats - 0.25) * 4) / 4) })}>−</button>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => patchNote({ durationBeats: Math.round((selectedNoteData.note.durationBeats + 0.25) * 4) / 4 })}>＋</button>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px", color: "#ef4444" }} onClick={deleteSelectedNote}>删除</button>
+                <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => setSelectedNote(null)}>完成</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </>}
+      <div style={{ display: view === "perform" ? "block" : "none" }}>
+        <MusicStudioPerform
+          section="sing"
+          characters={characters}
+          selectedCharacterId={selectedCharacterId}
+          onSelectCharacter={setSelectedCharacterId}
+          songTitle={songTitle}
+          setSongTitle={setSongTitle}
+          lyrics={lyrics}
+          setLyrics={setLyrics}
+          inspiration={creationPrompt}
+          setInspiration={setCreationPrompt}
+          performBusy={taGenerating}
+          taTitle={taPiece?.title ?? null}
+          onPerform={requestTaPerformance}
+          onReplayTa={replayTa}
+          performanceVersion={performanceVersion}
+          onPlayArchived={(performance) => { void playArchivedPerformance(performance); }}
+          onAddArchived={addArchivedPerformance}
+        />
+      </div>
+
+      {view === "play" && <>
+      <MusicStudioPerform
+        section="perform"
+        characters={characters}
+        selectedCharacterId={selectedCharacterId}
+        onSelectCharacter={setSelectedCharacterId}
+        songTitle={songTitle}
+        setSongTitle={setSongTitle}
+        lyrics={lyrics}
+        setLyrics={setLyrics}
+        inspiration={creationPrompt}
+        setInspiration={setCreationPrompt}
+        performBusy={taGenerating}
+        taTitle={taPiece?.title ?? null}
+        onPerform={requestTaPerformance}
+        onReplayTa={replayTa}
+        performanceVersion={performanceVersion}
+        onPlayArchived={(performance) => { void playArchivedPerformance(performance); }}
+        onAddArchived={addArchivedPerformance}
+      />
+      {(taGenerating || taPiece) && (
+        <div className="ms-panel">
+          <div className="ms-toolbar" style={{ marginBottom: taPiece ? 10 : 0 }}>
+            {/* 标题独占一行，三个按钮平分下一行，免得曲名被挤成竖条 */}
+            <div style={{ flex: "1 1 100%", minWidth: 0 }}>
+              <div className="ms-kicker">{taPiece?.instrument === "guitar" || taPiece?.instrument === "violin" ? "TA 的指板" : "TA 的琴键"}</div>
+              <div className="ms-sub" style={{ color: "#68566f", fontWeight: 700 }}>
+                {taGenerating ? "TA 正在写曲子，大约一分钟…" : taPiece ? <>《{taPiece.title}》 · {taPiece.characterName} · 第 {taBar} / {Math.max(1, Math.ceil(lastBeat(taPiece.events) / 4))} 小节</> : null}
+              </div>
+            </div>
+            {taPiece && <>
+              <button type="button" className="ms-btn" style={{ flex: 1 }} onClick={replayTa} disabled={taGenerating}>再听一遍</button>
+              <button type="button" className="ms-btn" style={{ flex: 1 }} onClick={stopTa} disabled={!taPlaying}>停止</button>
+              <button type="button" className="ms-btn primary" style={{ flex: 1 }} onClick={addTaToArrangement} disabled={taGenerating}>加入编曲</button>
+            </>}
+          </div>
+          {taPiece && taRange && <TaInstrumentView instrument={taPiece.instrument} range={taRange} lit={taLit} />}
+          {taPiece && <div className="ms-sub" style={{ marginTop: 7 }}>TA 弹的时候，你也可以在你专属{taPiece.instrument === "guitar" || taPiece.instrument === "violin" ? "的指板" : "的键盘"}参与演奏。</div>}
+          {taStatus && <div className="ms-sub" role="status" style={{ marginTop: 7 }}>{taStatus}</div>}
+        </div>
+      )}
+
+      {renderInstrumentInput()}
 
       {instrument === "drums" && (
         <div className="ms-panel">

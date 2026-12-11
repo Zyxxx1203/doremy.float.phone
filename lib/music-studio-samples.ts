@@ -2,11 +2,15 @@ import type { StudioInstrument } from "@/lib/music-studio-engine";
 type SampleEntry = { pitch: number; url: string };
 const BASE = "https://cdn.jsdelivr.net/gh/nbrosowsky/tonejs-instruments@master/samples";
 const pianoNotes = [["A1",33],["E2",40],["A2",45],["E3",52],["A3",57],["E4",64],["A4",69],["E5",76],["A5",81],["E6",88],["A6",93],["A7",105]] as const;
-const guitarNotes = [["E2",40],["Fs2",42],["A2",45],["C3",48],["Fs3",54],["A3",57],["C4",60],["Fs4",66],["A4",69],["C5",72],["Fs5",78],["A5",81],["C6",84]] as const;
+// 原声吉他的采样覆盖到近乎每个半音，换音时的音色跳变小；之前的电吉他只有 13 个音、间隔六个半音，移调痕迹明显。
+const guitarNotes = [
+  ["E2",40],["G2",43],["A2",45],["B2",47],["C3",48],["D3",50],["E3",52],["Fs3",54],["G3",55],["A3",57],["B3",59],
+  ["C4",60],["D4",62],["E4",64],["Fs4",66],["G4",67],["A4",69],["B4",71],
+] as const;
 const violinNotes = [["G3",55],["C4",60],["E4",64],["G4",67],["C5",72],["E5",76],["G5",79],["C6",84],["E6",88],["C7",96]] as const;
 const MAP: Partial<Record<StudioInstrument, SampleEntry[]>> = {
   piano: pianoNotes.map(([note,pitch])=>({pitch,url:`${BASE}/piano/${note}.mp3`})),
-  guitar: guitarNotes.map(([note,pitch])=>({pitch,url:`${BASE}/guitar-electric/${note}.mp3`})),
+  guitar: guitarNotes.map(([note,pitch])=>({pitch,url:`${BASE}/guitar-acoustic/${note}.mp3`})),
   violin: violinNotes.map(([note,pitch])=>({pitch,url:`${BASE}/violin/${note}.mp3`})),
   drums: [
     { pitch: 36, url: "https://cdn.jsdelivr.net/gh/michaelwillis/tchimera-drum-kit@master/samples/kick/kick_prem_damp_a_01.wav" },

@@ -66,9 +66,11 @@ export class MusicStudioEngine {
       const source=ctx.createBufferSource();source.buffer=sampled.buffer;source.playbackRate.setValueAtTime(instrument === "drums" ? 1 : Math.pow(2,(pitch-sampled.rootPitch)/12),now);
       const envelope=ctx.createGain();envelope.gain.setValueAtTime(1,now);
       if(instrument==="drums")envelope.gain.setTargetAtTime(0.0001,now+Math.max(0.15,sampled.buffer.duration),0.04);
-      else if(instrument!=="violin")envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.25),instrument==="piano"?0.22:0.08);
+      // 小提琴以前不安排收尾，每个音都把采样尾部（约 2 秒）拖完，连续音符叠成一团，听起来发阴。
+      // 现在跟其他乐器一样按音长收弓，只留很短的余音。
+      else envelope.gain.setTargetAtTime(0.0001,now+Math.max(duration,0.3),instrument==="piano"?0.22:instrument==="guitar"?0.08:0.14);
       source.connect(envelope).connect(root);source.start(now);
-      source.stop(now+(instrument === "drums" ? sampled.buffer.duration + 0.05 : Math.max(duration,0.25)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:2.2)));
+      source.stop(now+(instrument === "drums" ? sampled.buffer.duration + 0.05 : Math.max(duration,0.3)+(instrument==="piano"?1.7:instrument==="guitar"?0.8:0.5)));
       const nodes:AudioNode[]=[root,source,envelope];
       const stop=()=>{const t=ctx.currentTime;root.gain.cancelScheduledValues(t);root.gain.setTargetAtTime(0.0001,t,0.018);try{source.stop(t+0.12);}catch{}};
       this.active.set(key,{nodes,stop});
@@ -130,7 +132,8 @@ export class MusicStudioEngine {
   }
   stop(key: string): void { const entry = this.active.get(key); if (!entry) return; entry.stop(); this.active.delete(key); }
   stopAll(): void { for (const key of this.active.keys()) this.stop(key); for (const timer of this.scheduled) window.clearTimeout(timer); this.scheduled = []; }
-  async playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void): Promise<void> {
+  /** onNote 在每个音符真正响起/结束时回调（用定时器近似，只用于界面上的琴键亮灭，不参与发声）。 */
+  async playSequence(events: StudioNoteEvent[], bpm: number, onDone?: () => void, onNote?: (event: StudioNoteEvent, started: boolean) => void): Promise<void> {
     this.stopAll(); const ctx = this.audio;
     await Promise.all([...new Set(events.map(event=>event.instrument))].map(instrument=>this.preloadInstrument(instrument)));
     const beat = 60 / clamp(bpm, 40, 220), startAt = ctx.currentTime + 0.08;
@@ -138,6 +141,11 @@ export class MusicStudioEngine {
     for (const event of ordered) {
       const at = event.startBeat * beat; last = Math.max(last, at + event.durationBeats * beat);
       this.play(event.instrument, event.pitch, event.velocity, event.durationBeats * beat, event.id, startAt + at, event.tone);
+      if (onNote) {
+        const delay = (ms: number) => Math.max(0, (startAt + ms - ctx.currentTime) * 1000);
+        this.scheduled.push(window.setTimeout(() => onNote(event, true), delay(at)));
+        this.scheduled.push(window.setTimeout(() => onNote(event, false), delay(at + event.durationBeats * beat)));
+      }
     }
     this.scheduled.push(window.setTimeout(() => { this.scheduled = []; onDone?.(); }, (last + 0.9) * 1000));
   }
