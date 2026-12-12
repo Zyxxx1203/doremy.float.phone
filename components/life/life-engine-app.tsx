@@ -44,7 +44,7 @@ import { setLifeSceneForegroundLease } from "@/lib/life/life-scheduler-coordinat
 import { clearActiveLifeSceneTurn, recoverPendingLifeSceneTurns, savePendingLifeSceneTurns, setActiveLifeSceneTurn, type PendingLifeSceneTurn } from "@/lib/life/life-scene-turn-queue";
 
 import { beginTurn } from "@/lib/turn-coordinator";
-import { loadBindingConfig, loadImageGenerationSettings, loadWorldBooks, resolveBinding, resolveUserIdentity, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
+import { loadBindingConfig, loadImageGenerationSettings, loadPresets, loadWorldBooks, resolveBinding, resolveUserIdentity, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
 import type { BindingConfig, WorldBookConfig } from "@/lib/settings-types";
 import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import "./life-rose-garden.css";
@@ -756,14 +756,27 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     let repaired = false;
     try {
       const onlineHistory = loadChatMessages(input.session.id).filter(message => message.status !== "failed" && !message.isRetracted);
-      // 现场描述是生活系统的核心输出，不能取决于预设里有没有启用对应条目：
-      // 这里每轮都把输出协议直接附在本回合的提示里（预设里重复也无害，模型看的是同一份规则）。
+      // 预设里已经启用了新版输出协议时，不要再把同一份协议塞进用户消息，避免提示词重复。
+      // 只有预设缺失/仍是旧 v4/被关闭时，才用本回合的提示补一份 v5。
+      const lifeCharacterId = resolveSessionCharacterId(input.session) || undefined;
+      const lifePresetId = resolveBinding(loadBindingConfig(), lifeCharacterId, "life").presetId;
+      const presets = loadPresets();
+      const lifePreset = presets.find(item => item.id === lifePresetId) || presets.find(item => item.builtIn);
+      const presetContract = lifePreset?.prompts?.find(item => item.identifier === "life_scene_output_contract");
+      const presetContractEnabled = Boolean(
+        presetContract
+        && presetContract.enabled !== false
+        && (lifePreset?.prompt_order ?? []).find(entry => entry.identifier === "life_scene_output_contract")?.enabled !== false
+        && String(presetContract.content || "").includes("image_brief")
+        && (presetContract.tags ?? []).every(tag => input.appTags.includes(tag)),
+      );
       const contractPromptMessage: ChatMessage = {
         ...input.promptMessage,
         id: id("life-contract"),
         content: [input.promptMessage.content, LIFE_SCENE_OUTPUT_CONTRACT_PROMPT].join("\n\n"),
       };
-      const requestHistory = [...onlineHistory, contractPromptMessage];
+      const requestPromptMessage = presetContractEnabled ? input.promptMessage : contractPromptMessage;
+      const requestHistory = [...onlineHistory, requestPromptMessage];
       let result = await generateOfflineChatCompletion(input.session, requestHistory, requestOptions);
       // DeepSeek 有时把工具调用写成 DSML 标记塞进正文。这里把调用取出来真正执行，
       // 再把结果交给模型续写本轮 JSON；否则标记会被生活解析器拆成一串对白气泡。
@@ -781,10 +794,10 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           toolSummary = "工具执行失败：" + (error instanceof Error ? error.message : String(error));
         }
         const toolFollowUp: ChatMessage = {
-          ...contractPromptMessage,
+          ...requestPromptMessage,
           id: id("life-tool-followup"),
           content: [
-            contractPromptMessage.content,
+            requestPromptMessage.content,
             "【工具执行结果】",
             toolSummary || "（没有返回可见结果）",
             "工具已经由系统执行完毕。请基于结果输出本轮生活现场 JSON；不要再输出任何工具调用标记（DSML、action_xxx、function_calls）。",
@@ -802,10 +815,10 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       if (issues.length > 0 && settings.enableLifeFormatRepair !== false && !input.signal?.aborted) {
         repaired = true;
         const repairPrompt: ChatMessage = {
-          ...contractPromptMessage,
+          ...requestPromptMessage,
           id: id("life-format-repair"),
           content: [
-            contractPromptMessage.content,
+            requestPromptMessage.content,
             "【格式修复】你上一轮输出不符合生活现场 JSON 协议。",
             "问题：" + describeLifeOutputIssues(issues),
             "上一轮原始输出：",

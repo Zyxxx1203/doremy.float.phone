@@ -295,12 +295,27 @@ export function loadPresets(): PresetConfig[] {
         }
         if (normalizedAny) savePresets(presets);
 
-        // 自定义预设也可能复制了旧的生活现场输出协议。协议新增 image_brief 后，
-        // 旧条目里的「不要输出这些字段之外的字段」会让模型拒绝新字段，必须一起刷新。
+        // 自定义预设也可能复制了旧的生活现场输出协议，甚至复制成两条。协议新增
+        // image_brief 后，旧条目的「不要输出这些字段之外的字段」会让模型拒绝新字段。
+        // 这里逐预设去重，并只把旧协议刷成最新内容。
         const freshContract = createBuiltinAppPrompts().find(prompt => prompt.identifier === "life_scene_output_contract");
         let contractRefreshed = false;
         if (freshContract) {
             for (const preset of presets) {
+                const prompts = preset.prompts ?? [];
+                const contracts = prompts.filter(prompt => prompt.identifier === "life_scene_output_contract");
+                if (contracts.length > 1) {
+                    const keep = contracts[0];
+                    preset.prompts = prompts.filter(prompt => prompt === keep || prompt.identifier !== "life_scene_output_contract");
+                    let keptOrder = false;
+                    preset.prompt_order = (preset.prompt_order ?? []).filter(entry => {
+                        if (entry.identifier !== "life_scene_output_contract") return true;
+                        if (keptOrder) return false;
+                        keptOrder = true;
+                        return true;
+                    });
+                    contractRefreshed = true;
+                }
                 for (const prompt of preset.prompts ?? []) {
                     if (prompt.identifier !== "life_scene_output_contract") continue;
                     if (String(prompt.content || "").includes("image_brief")) continue;
