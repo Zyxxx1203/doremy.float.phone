@@ -719,6 +719,12 @@ export async function syncNativeSignalFeed(): Promise<number> {
       acknowledged.push(id);
       continue;
     }
+    // Older native queues did not include rule/action metadata. Drop those stale
+    // boot-time events instead of flooding the feed on the first upgrade.
+    if (!Array.isArray(event.rules) && !Array.isArray(event.actions)) {
+      acknowledged.push(id);
+      continue;
+    }
     const parsedTime = typeof event.createdAt === "number" ? event.createdAt : Date.parse(String(event.createdAt || ""));
     const receivedAt = new Date(Number.isFinite(parsedTime) && parsedTime > 0 ? parsedTime : Date.now()).toISOString();
     const rules = Array.isArray(event.rules) ? event.rules.map(String).filter(Boolean) : [];
