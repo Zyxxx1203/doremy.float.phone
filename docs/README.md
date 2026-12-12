@@ -28,6 +28,9 @@
 
 - [角色 ID 契约](./character-id-contract.md)：Character ID、contact ID 和会话数据边界。
 - [角色音乐工作室](./music-studio.md)：五类乐器、统一音符事件、角色创作/编曲/演奏/演唱路线与阶段验收；状态需以当前代码和 CI 为准。
+- [代码差异台账](./fork-changes-overview.md)：本仓库相对指定对照快照的文件差异概览，不是逐行审计或功能验收报告。
+- [公开分享发布门禁](./公开分享发布门禁.md)：发布前检查项；门禁文档不代表所有检查已通过。
+- [历史开发差异台账](./从诊断开始的开发差异台账.md)：2026-10-24 的阶段性对照记录，基线已过期，仅供追溯历史，不应用作当前版本结论。
 - [Android Shell 诊断](../android-shell/DIAGNOSTICS.md)：跨网页、原生和服务端链路的证据收集方式。
 - [自定义 App → 内置 App 转换指南](./custom-app-to-builtin-porting-guide.md)：把市场 zip 应用内置化的通用七步流程、沙盒边界与验收清单（以 heartcraft 为范本）。
 - [内置应用制作规范](./builtin-app-authoring-guide.md)：React 内置应用的注册、组件契约、数据/聊天/记忆/媒体/钱包同步标准，以聊天 App 为范本；并说明钱包、匿名提问箱为什么应做成 React 内置应用。
@@ -47,7 +50,9 @@
   - [资源集市说明](./resource-hub.md)：资源市场的外部仓库/CDN 依赖说明；外部仓库结构和可用性可能变化。
   - [成年审核与激活码部署说明](./verify-setup.md)：历史部署说明；当前新申请开关关闭，仅供重新开放时核对，已有申请仍可查询。
 - **功能专项与设计记录**：
+  - [内置答疑 App 调研报告](./qa-app-design-research.md)：设计调研与方案记录，不应当作当前功能清单。
   - [小红书发布版更新说明](./release-notes-xhs.md)：历史宣传文案，不是当前版本发布说明。
+  - [本次功能同步说明](./本次功能同步说明.md)：阶段性历史快照；当前状态以源码和最新发布门禁为准。
 - **可选视频工具**：
   - [本地视频解析服务](../tools/video-resolver/README.md)：需单独安装运行。
   - [本地视频转写服务](../tools/video-transcriber/README.md)：需单独安装运行。
