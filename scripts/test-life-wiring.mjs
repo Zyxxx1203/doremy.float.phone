@@ -565,6 +565,15 @@ assert.match(nativeReality, /INSTANT_LOCAL_TYPES/, "device state signals must ha
 assert.match(nativeReality, /isInstantLocalSignal/, "native callers must be able to identify instant-local signals");
 assert.match(nativeReality, /"收到通知"/, "notification signals must be part of the native signal set");
 assert.match(nativeReality, /wantsScreenSignals/, "screen rules must be able to start the native monitor");
+assert.match(nativeReality, /pendingSignalFeed/, "native signals must feed the user-visible signal record");
+assert.match(nativeReality, /updateSignalFeedEvent/, "native feed entries must carry matched rule/action metadata");
+assert.match(await read("../lib/reality-bridge/native-sync.ts"), /chatRole/, "native rules must carry the configured chat role");
+assert.match(nativeReality, /\.put\("role", rule\.optString\("chatRole"/, "native chat imports must preserve system/assistant role");
+assert.match(await read("../lib/reality-bridge/engine.ts"), /const role: ChatMessage\["role"\]/, "native offline imports must preserve system messages as narration");
+assert.match(await read("../components/reality-bridge-scheduler.tsx"), /syncNativeRealityBridgeRules/, "startup must refresh the native rule snapshot");
+assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/MainActivity.kt"), /getPendingNativeRealitySignals/, "the WebView must be able to read native signal records");
+assert.match(await read("../lib/reality-bridge/engine.ts"), /syncNativeSignalFeed/, "the WebView must import native signal records separately from chat actions");
+assert.match(await read("../components/reality-bridge-scheduler.tsx"), /syncNativeSignalFeed/, "the scheduler must import native signal records on every poll");
 assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/NativeRealityRealtimeMonitorService.kt"), /registerScreenMonitor/, "the always-on native monitor must capture screen/keyguard events");
 assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/NativeRealityStateMonitor.kt"), /wantsScreenSignals/, "screen rules must start monitoring even when battery/network are off");
 assert.match(callControl, /instantLocal = instantLocal/, "native event enqueue must pass the instant-local flag into capture");

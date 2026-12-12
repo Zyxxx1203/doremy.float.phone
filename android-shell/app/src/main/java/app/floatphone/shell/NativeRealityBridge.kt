@@ -220,6 +220,8 @@ object NativeRealityBridge {
             return false
         }
         val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        val feedRules = JSONArray()
+        val feedActions = JSONArray()
         var matched = false
         var notifiedAny = false
         // AI rules cannot run inside the native process; keep the event for the
@@ -249,6 +251,7 @@ object NativeRealityBridge {
                 continue
             }
             matched = true
+            if (feedRules.length() < 8) feedRules.put(rule.optString("name", ruleId))
             val aiRule = rule.optBoolean("requiresCloudAI", false)
             // For state-change signals (charging, battery, network, screen, notifications)
             // run the offline library immediately even when the rule normally requests AI.
@@ -309,6 +312,8 @@ object NativeRealityBridge {
                 JSONObject().put("id", "native_bridge_" + event.optString("id") + "_" + ruleId)
                     .put("eventId", event.optString("id")).put("ruleId", ruleId)
                     .put("characterId", characterId).put("characterName", title)
+                    .put("role", rule.optString("chatRole", "assistant"))
+                    .put("historyRole", rule.optString("historyRole", ""))
                     .put("body", replyMessage).put("createdAt", now))
             // 前台由现有聊天室横幅提醒；后台才发 Android heads-up，避免同一消息双重通知。
             val notified = shouldNotify && ((MainActivity.isForeground && ShellBus.isWebAlive() && queuedChat) || postNotification(context, title, message, now, rule.optString("sessionId")))
@@ -322,8 +327,12 @@ object NativeRealityBridge {
                 notified -> "已匹配；本机离线回复：$message；系统已接受通知提交"
                 else -> "已匹配；本机回复：$message；通知未显示（请检查通知权限/系统渠道）"
             }
+            if (feedActions.length() < 8) feedActions.put(result)
             record(context, event, rule.optString("name", ruleId), result)
         }
+        if (!matched) feedActions.put("未匹配任何启用规则")
+        event.put("rules", feedRules).put("actions", feedActions)
+        updateSignalFeedEvent(prefs, stableId, event)
         if (!matched) record(context, event, null, "未执行：没有启用且匹配的本机规则")
         if (needsWebAi) appendWebEvent(context, event)
         rememberProcessedEvent(prefs, stableId)
@@ -365,6 +374,48 @@ object NativeRealityBridge {
         }
         true
     }.getOrDefault(false)
+
+    /** Every native signal, including unmatched ones, for the user-visible signal feed. */
+    fun pendingSignalFeed(context: Context): String = synchronized(this) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        readArray(prefs.getString(KEY_EVENTS, "[]")).toString()
+    }
+
+    fun acknowledgeSignalFeed(context: Context, idsJson: String): Boolean = runCatching {
+        val ids = readArray(idsJson).let { array -> (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }.toSet() }
+        if (ids.isEmpty()) return@runCatching true
+        synchronized(this) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val queue = readArray(prefs.getString(KEY_EVENTS, "[]"))
+            val next = JSONArray()
+            for (i in 0 until queue.length()) {
+                val item = queue.optJSONObject(i) ?: continue
+                if (item.optString("id") !in ids) next.put(item)
+            }
+            prefs.edit().putString(KEY_EVENTS, next.toString()).commit()
+        }
+        true
+    }.getOrDefault(false)
+
+    private fun updateSignalFeedEvent(prefs: android.content.SharedPreferences, id: String, event: JSONObject) {
+        val queue = readArray(prefs.getString(KEY_EVENTS, "[]"))
+        val next = JSONArray()
+        var found = false
+        for (i in 0 until queue.length()) {
+            val item = queue.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) {
+                next.put(event)
+                found = true
+            } else {
+                next.put(item)
+            }
+        }
+        if (!found) {
+            next.put(event)
+            trim(next, MAX_ITEMS)
+        }
+        prefs.edit().putString(KEY_EVENTS, next.toString()).apply()
+    }
 
     /** 本机事件离线回复：持久化聊天室消息并显示系统提醒，不重复执行设备动作。 */
     fun postOfflineNotificationFallback(context: Context, eventId: String, type: String, payload: String): Boolean {
@@ -413,6 +464,8 @@ object NativeRealityBridge {
                 JSONObject().put("id", "native_bridge_" + eventId + "_" + rule.optString("id"))
                     .put("eventId", eventId).put("ruleId", rule.optString("id"))
                     .put("characterId", characterId).put("characterName", title)
+                    .put("role", rule.optString("chatRole", "assistant"))
+                    .put("historyRole", rule.optString("historyRole", ""))
                     .put("body", body).put("createdAt", System.currentTimeMillis()))
             // WebView 前台时交给聊天室横幅；退到后台才显示原生 heads-up 通知。
             val shown = (MainActivity.isForeground && queued) || postNotification(context, title, body, eventId.hashCode().toLong(), rule.optString("sessionId"))

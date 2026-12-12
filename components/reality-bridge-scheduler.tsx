@@ -4,22 +4,30 @@ import { useEffect } from "react";
 
 import { bgSetTimeout } from "@/lib/bg-timer";
 import { hydrateKvDb } from "@/lib/kv-db";
-import { migrateNativeDelayedTasks, processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages, syncNativeRealityEvents } from "@/lib/reality-bridge/engine";
+import { migrateNativeDelayedTasks, processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages, syncNativeRealityEvents, syncNativeSignalFeed } from "@/lib/reality-bridge/engine";
 import { bridgeConnection, loadBridgeSettings, pullBridgeInbox } from "@/lib/reality-bridge/storage";
+import { syncNativeRealityBridgeRules } from "@/lib/reality-bridge/native-sync";
 import { SHELL_OVERLAY_EVENT, type ShellOverlayEvent } from "@/lib/shell-call-overlay";
 
 export const REALITY_BRIDGE_FEED_UPDATED_EVENT = "reality-bridge-feed-updated";
 
 let pollRunning = false;
+let nativeRulesSynced = false;
 
 async function pollOnce(force = false): Promise<number> {
   if (pollRunning) return 0;
   pollRunning = true;
   try {
     await hydrateKvDb();
+    // Push rule shape changes (chatRole/historyRole, new native actions) even when
+    // the user has not opened the bridge page after an APK update.
+    if (!nativeRulesSynced) nativeRulesSynced = syncNativeRealityBridgeRules();
     // Replay native AI events first: it writes the signal's system line, so the
     // offline-message importer can recognise and skip the duplicate assistant line.
     const nativeEvents = await syncNativeRealityEvents();
+    // Every native signal — matched or not — belongs in 「信号记录」. This only
+    // records; it never writes chat or triggers a reply by itself.
+    const nativeSignals = await syncNativeSignalFeed();
     // 原生离线通知在 Android 端持久化；WebView 恢复后写入角色聊天室并触发现有消息横幅。
     const nativeImported = await syncNativeOfflineBridgeMessages();
     const settings = loadBridgeSettings();
@@ -48,10 +56,10 @@ async function pollOnce(force = false): Promise<number> {
     }
 
     // 任一有动静就通知界面刷新（历史页/概览都要跟着变）
-    if ((pulled > 0 || localFired > 0 || nativeImported > 0 || nativeEvents > 0) && typeof window !== "undefined") {
+    if ((pulled > 0 || localFired > 0 || nativeImported > 0 || nativeEvents > 0 || nativeSignals > 0) && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(REALITY_BRIDGE_FEED_UPDATED_EVENT));
     }
-    return pulled + nativeEvents;
+    return pulled + nativeEvents + nativeSignals;
   } catch (err) {
     console.warn("[现实桥] 轮询失败", err);
     return 0;

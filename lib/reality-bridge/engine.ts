@@ -564,7 +564,7 @@ export async function syncNativeOfflineBridgeMessages(): Promise<number> {
   }).AndroidShell;
   if (!shell?.getPendingNativeRealityBridgeMessages || !shell.acknowledgeNativeRealityBridgeMessages) return 0;
 
-  let entries: Array<{ id?: string; characterId?: string; characterName?: string; body?: string; createdAt?: number | string }> = [];
+  let entries: Array<{ id?: string; characterId?: string; characterName?: string; body?: string; createdAt?: number | string; role?: string }> = [];
   try {
     const parsed: unknown = JSON.parse(shell.getPendingNativeRealityBridgeMessages());
     if (Array.isArray(parsed)) entries = parsed.filter(item => item && typeof item === "object") as typeof entries;
@@ -593,19 +593,24 @@ export async function syncNativeOfflineBridgeMessages(): Promise<number> {
         acknowledged.push(id);
         continue;
       }
+      const role: ChatMessage["role"] = entry.role === "system" || entry.role === "user" ? entry.role : "assistant";
       const result = upsertImportedChatMessage({
-        id, sessionId: session.id, role: "assistant", content: body,
+        id, sessionId: session.id, role, content: body,
         status: "sent", createdAt, channel: "reality_bridge",
       });
       if (result.inserted) {
         reindexSessionMessageOrdersByTime(session.id);
         notifyChatUpdated(session.id);
-        const character = loadCharacters().find(item => item.id === characterId);
-        dispatchChatMessageNotice({
-          sessionId: session.id, body,
-          senderName: character?.name || String(entry.characterName || "角色"),
-          avatar: character?.avatar || null,
-        });
+        // A system/narration signal belongs in the chat timeline but must not be
+        // announced as a message sent by the character.
+        if (role !== "system") {
+          const character = loadCharacters().find(item => item.id === characterId);
+          dispatchChatMessageNotice({
+            sessionId: session.id, body,
+            senderName: character?.name || String(entry.characterName || "角色"),
+            avatar: character?.avatar || null,
+          });
+        }
         imported += 1;
       }
       acknowledged.push(id);
@@ -669,6 +674,71 @@ export async function syncNativeRealityEvents(): Promise<number> {
     console.warn("[现实桥] 原生事件队列确认失败；下次按事件 ID 重试");
   }
   return processed;
+}
+
+/**
+ * Import every native signal into the user-visible bridge feed.
+ *
+ * This is deliberately separate from rule execution: unmatched signals still
+ * belong in 「信号记录」, and matched signals show which rule/action handled them.
+ * It never writes chat by itself — only a rule action may do that.
+ */
+export async function syncNativeSignalFeed(): Promise<number> {
+  if (typeof window === "undefined") return 0;
+  const shell = (window as Window & {
+    AndroidShell?: {
+      getPendingNativeRealitySignals?: () => string;
+      acknowledgeNativeRealitySignals?: (idsJson: string) => boolean;
+    };
+  }).AndroidShell;
+  if (!shell?.getPendingNativeRealitySignals || !shell.acknowledgeNativeRealitySignals) return 0;
+
+  let events: Array<{
+    id?: string;
+    type?: string;
+    payload?: string;
+    createdAt?: number | string;
+    rules?: unknown;
+    actions?: unknown;
+  }> = [];
+  try {
+    const parsed: unknown = JSON.parse(shell.getPendingNativeRealitySignals());
+    if (Array.isArray(parsed)) events = parsed.filter(item => item && typeof item === "object") as typeof events;
+  } catch {
+    return 0;
+  }
+
+  const acknowledged: string[] = [];
+  const existingIds = new Set(loadBridgeFeed().map(entry => entry.id));
+  let imported = 0;
+  for (const event of events) {
+    const id = String(event.id ?? "").trim();
+    const type = String(event.type ?? "").trim();
+    if (!id || !type) continue;
+    if (existingIds.has(id)) {
+      acknowledged.push(id);
+      continue;
+    }
+    const parsedTime = typeof event.createdAt === "number" ? event.createdAt : Date.parse(String(event.createdAt || ""));
+    const receivedAt = new Date(Number.isFinite(parsedTime) && parsedTime > 0 ? parsedTime : Date.now()).toISOString();
+    const rules = Array.isArray(event.rules) ? event.rules.map(String).filter(Boolean) : [];
+    const actions = Array.isArray(event.actions) ? event.actions.map(String).filter(Boolean) : [];
+    appendBridgeFeed({
+      id,
+      type,
+      payload: String(event.payload ?? "").slice(0, 2000),
+      rules,
+      actions,
+      receivedAt,
+    });
+    existingIds.add(id);
+    acknowledged.push(id);
+    imported += 1;
+  }
+  if (acknowledged.length && !shell.acknowledgeNativeRealitySignals(JSON.stringify(acknowledged))) {
+    console.warn("[现实桥] 信号记录确认失败；下次按事件 ID 重试");
+  }
+  return imported;
 }
 
 function matchesPayloadFilter(filter: string | undefined, payload: string): boolean {

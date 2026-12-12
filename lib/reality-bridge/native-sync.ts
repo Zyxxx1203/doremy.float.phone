@@ -63,6 +63,8 @@ export function buildNativeRealityBridgePayload(rules: BridgeRule[]) {
         .filter(line => line.trim()).slice(0, 80),
       notificationEnabled: !!rule.actions.chat || !!rule.actions.notify,
       characterId: rule.actions.chat?.characterId || "",
+      chatRole: rule.actions.chat?.role || "",
+      historyRole: rule.actions.chat?.historyRole || "",
       sessionId: (() => {
         const characterId = rule.actions.chat?.characterId || "";
         const contactIds = new Set(chatContacts.filter(contact => contact.characterId === characterId).map(contact => contact.id));

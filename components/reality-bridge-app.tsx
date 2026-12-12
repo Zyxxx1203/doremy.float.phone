@@ -1888,7 +1888,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
                         <span className="rb-time">{fmtTime(entry.receivedAt)}</span>
                       </div>
                       <p className="rb-payload">{(entry.processed || entry.payload).slice(0, 120)}</p>
-                      <p className="rb-meta">{entry.actions.join("、")}{entry.error ? ` · 出了点问题：${entry.error}` : ""}</p>
+                      <p className="rb-meta">{entry.rules?.length ? `规则：${entry.rules.join("、")} · ` : ""}{(entry.actions ?? []).join("、")}{entry.error ? ` · 出了点问题：${entry.error}` : ""}</p>
                     </div>
                   ))}
                 </>

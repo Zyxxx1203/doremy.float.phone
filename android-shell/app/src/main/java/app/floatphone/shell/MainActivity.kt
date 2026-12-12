@@ -2804,6 +2804,15 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         fun acknowledgeNativeRealityEvents(idsJson: String): Boolean =
             isTrustedShellPage() && NativeRealityBridge.acknowledgeWebEvents(this@MainActivity, idsJson)
 
+        /** 全部原生信号（含未匹配规则）供现实桥「信号记录」展示，不直接触发聊天。 */
+        @JavascriptInterface
+        fun getPendingNativeRealitySignals(): String =
+            if (isTrustedShellPage()) NativeRealityBridge.pendingSignalFeed(this@MainActivity) else "[]"
+
+        @JavascriptInterface
+        fun acknowledgeNativeRealitySignals(idsJson: String): Boolean =
+            isTrustedShellPage() && NativeRealityBridge.acknowledgeSignalFeed(this@MainActivity, idsJson)
+
         /** 原生后台事件队列状态；只返回计数和时间，不暴露事件正文。 */
         @JavascriptInterface
         fun getNativePerceptionDiagnostics(): String = try {
