@@ -2928,6 +2928,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
                 persistToHistory: false,
             };
         }
+        // 使用时长规则在原生层按触发应用锁定；显式多应用工具仍走 appLockStart 的多目标路径。
         const requested = (Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app])
             // 现实桥旧规则会把多个应用写成 "小红书,星布谷地"；统一拆成多个目标。
             .flatMap(value => String(value || "").split(/[,，、]/))
