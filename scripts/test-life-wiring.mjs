@@ -198,13 +198,13 @@ assert.match(app, /title: "与我同行：" \+ destination\.name/, "companion sc
 assert.match(app, /activeSlot\?\.kind === "appointment" \|\| activeSlot\?\.source === "event"/, "characters with appointments or fixed events must not be moved by a companion trip");
 assert.match(app, /有约会，未同行/, "skipped companions must be reported to the player");
 assert.match(app, /locationSource: "schedule",\s*manualSetAt: undefined,\s*manualPinned: undefined/, "companion travel must merge a schedule-sourced actual location without leaving manual markers");
-assert.match(app, /前台后续兜底任务已挂载/);
-assert.match(app, /请先启用生活系统、角色自主行动和主动消息/);
+assert.match(app, /LIFE_CLOUD_PROACTIVE_ENABLED \? pickCandidate\(\) : null/);
+assert.match(app, /当前版本已暂停云端后台预约/);
 assert.match(runtime, /export function synchronizeCharacterHomeSchedule/);
 assert.match(runtime, /export function reserveCharacterLocationStay/);
 assert.match(runtime, /export function resolveActorLocation/);
 assert.match(cloud, /resolveActorLocation\(state, "player", "player"\)/);
-assert.match(scheduler, /resolveActorLocation\(state, "character", characterId\)/);
+assert.match(scheduler, /runAutoScheduleRenewal/);
 assert.match(observation, /生活片段补写完成/);
 assert.match(observation, /生活片段补写失败/);
 assert.match(observation, /const fromMs = Math\.max\(previousCovered, defaultStart\)/);
@@ -232,18 +232,14 @@ assert.match(push, /isLifeSleepActivity/);
 assert.match(push, /appendLifeScheduleContext/);
 assert.match(push, /onlineChatCharacterId === lifeSceneMeta\.characterId/);
 assert.match(push, /daily generation cap reached/);
-assert.match(scheduler, /cloudManaged: true/);
-assert.doesNotMatch(scheduler, /remaining: 72|repeatUntil/);
-
-assert.match(scheduler, /await syncLifeScheduleSnapshot\(\)/);
+assert.match(scheduler, /LIFE_CLOUD_PROACTIVE_ENABLED/);
+assert.match(scheduler, /cancelBailoutPrefix\("life-scene:"\)/);
+assert.match(scheduler, /后台主动任务已清理/);
+assert.match(scheduler, /一次性清理，不再每 5 分钟重复/);
+assert.doesNotMatch(scheduler, /armLifeSceneProactiveBailout/);
+assert.doesNotMatch(scheduler, /syncLifeScheduleSnapshot/);
 assert.match(scheduler, /rerunRequested = true/);
 assert.match(scheduler, /const onScheduleChanged = \(\) => \{ start\(\); \}/);
-assert.match(scheduler, /const scene = state\.scenes\.find\(item => item\.status === "active"\s*&& item\.participants\.some/);
-assert.match(scheduler, /source: "schedule"/);
-assert.match(scheduler, /主动消息已关闭，撤销待执行任务/);
-assert.match(scheduler, /云端仍按七日日程计算角色活动与地点/);
-assert.match(scheduler, /scene\.status === "active" && participant\.activity !== "离开"/);
-assert.doesNotMatch(scheduler, /cancelBailoutPrefix\(prefix\)/);
 assert.match(bailout, /input\.source \?\? "foreground"/);
 assert.match(bailout, /characterId \+ ":foreground"/);
 assert.match(bailout, /resolveChatSessionCharacterId\(session\) !== input\.characterId/, "life-scene arm must resolve the session's character through the canonical session resolver (legacy sessions store Character.id in contactId)");
@@ -448,8 +444,8 @@ assert.match(lifeTypesSource, /imageId\?: string/,
   "scene image chat cards must reference gallery media by ID rather than duplicate image bytes");
 assert.match(app, /legacySceneImageMessages/,
   "pre-existing gallery images must be backfilled into the scene chat timeline");
-assert.match(app, /sceneMessages: \[\.\.\.latest\.sceneMessages, \.\.\.imageMessages\]/,
-  "newly generated scene images must append chat cards in the same state commit");
+assert.match(app, /sceneMessages: nextMessages/,
+  "newly generated scene images must commit chat cards together; regeneration replaces the old image card");
 assert.match(app, /message\.imageId \? <div/,
   "scene chat must render image references as image cards");
 assert.match(app, /setImageViewerOpen\(true\)/,

@@ -62,19 +62,19 @@ assert.match(snapshot, /autonomyEnabled/);
 assert.match(snapshot, /proactiveEnabled: false/);
 assert.match(snapshot, /LIFE_SCHEDULE_CLOUD_SYNC_ENABLED = false/, "unused seven-day cloud snapshot uploads must stay disabled");
 assert.match(snapshot, /if \(!LIFE_SCHEDULE_CLOUD_SYNC_ENABLED\) return false/);
-assert.match(client, /LIFE_PROACTIVE_MESSAGES_ENABLED = false/);
+assert.match(client, /LIFE_CLOUD_PROACTIVE_ENABLED/);
 assert.match(snapshot, /proactiveIntervalMax/);
 assert.match(snapshot, /version: 5/);
 assert.doesNotMatch(snapshot, /if \(!state\.settings\.enabled\) return false/);
 
-assert.match(client, /cloudManaged: true/);
-assert.match(client, /armLifeSceneProactiveBailout/);
-assert.match(client, /activeScenePairs/);
-assert.match(client, /participant\.activity !== "离开"/);
+assert.match(client, /cancelBailoutPrefix\("life-scene:"\)/);
+assert.match(client, /后台主动任务已清理/);
+assert.doesNotMatch(client, /armLifeSceneProactiveBailout/);
+assert.doesNotMatch(client, /cloudManaged/);
+assert.doesNotMatch(client, /syncLifeScheduleSnapshot/);
 assert.doesNotMatch(client, /remaining: 72/);
 assert.doesNotMatch(client, /repeatUntil/);
 assert.doesNotMatch(client, /repeat: \{ intervalMs/);
-assert.match(client, /syncLifeScheduleSnapshot\(true\)/);
 
 assert.match(generator, /currentLocationName/);
 assert.match(generator, /weekly-generation/);

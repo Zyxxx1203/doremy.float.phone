@@ -34,7 +34,7 @@ assert.match(service, /monitoringAvailable/, "status must report whether foregro
 assert.match(service, /缺少前台应用监测能力/, "lock activation must fail rather than pretend to work without a monitor");
 assert.match(service, /current_package_updated_at/, "accessibility fallback must reject stale foreground state");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/CallControlService.kt"), /current_package_updated_at/, "accessibility service must publish a foreground heartbeat");
-assert.match(service, /now - lastShowAt > 2500L/, "returning to a blocked app must be re-intercepted promptly");
+assert.match(service, /now - lastShowAt <= 800L/, "returning to a blocked app must be re-intercepted promptly");
 assert.match(activity, /EXTRA_OPEN_URL/, "the lock screen must deep-link back to the originating chat");
 assert.match(activity, /#open-chat=/, "the lock screen must route to the original chat session");
 assert.doesNotMatch(activity, /temporaryPass\(this@PlayfulLockActivity, 1\)/, "temporary passes must be granted by the character, not self-served from the lock page");
@@ -49,7 +49,7 @@ assert.match(activity, /updateCountdown\(\)/, "the lock screen must show remaini
 assert.match(activity, /TYPE_CLASS_NUMBER or InputType\.TYPE_NUMBER_VARIATION_PASSWORD/, "six-digit native password should use a numeric keypad");
 assert.match(main, /o\.optString\("sessionId"\)/, "the native bridge must receive the originating session id");
 assert.match(service, /fun startTargets\(/, "native lock service must support several blocked apps at once");
-assert.match(service, /fg in targets/, "foreground monitor must intercept every selected app");
+assert.match(service, /pkg !in targets/, "foreground monitor must intercept every selected app");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /setExactAndAllowWhileIdle/, "scheduled app lock must use a native alarm");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /canScheduleExactAlarms/, "scheduled app lock must verify exact-alarm permission");
 assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulAppLockScheduler.kt"), /fun restore\(/, "scheduled app lock must restore after reboot");
