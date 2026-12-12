@@ -186,17 +186,27 @@ export default function MusicStudio() {
     kvSet(PROJECT_KEY, JSON.stringify({ instrument: selectedTrackId, bpm, tracks, drumPattern, title: songTitle, lyrics, creationPrompt, taPiece }));
   }, [bpm, creationPrompt, drumPattern, loaded, lyrics, selectedTrackId, songTitle, taPiece, tracks]);
 
+  const preloadedRef = useRef(new Set<StudioInstrument>());
   const ensureAudio = useCallback(async () => {
     try {
       await engine.unlock();
       setReady(true);
-      setMessage("声音已就绪");
+      // 第一次用某个乐器时先报「正在加载」，采样下完再报「就绪」，避免以为已经能弹。
+      if (instrument !== "drums" && !preloadedRef.current.has(instrument)) {
+        preloadedRef.current.add(instrument);
+        setMessage(`正在加载${STUDIO_INSTRUMENTS.find((item) => item.id === instrument)?.name ?? ""}音源…`);
+        void engine.preloadInstrument(instrument)
+          .then(() => setMessage("声音已就绪"))
+          .catch((error) => setMessage(error instanceof Error ? error.message : "音源加载失败"));
+      } else {
+        setMessage("声音已就绪");
+      }
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "音频启动失败");
       return false;
     }
-  }, [engine]);
+  }, [engine, instrument]);
 
   const noteOn = useCallback(async (pitch: number) => {
     // 自己的回放期间保持原样不响应；TA 弹奏（taPlaying）时不拦，跟着按只出声、不会被录进去。
@@ -612,17 +622,26 @@ export default function MusicStudio() {
   };
 
   const instrumentHint = instrument === "drums"
-    ? "敲击鼓垫 · 底鼓 / 军鼓 / 踩镲"
+    ? "敲击鼓垫"
     : instrument === "guitar"
-      ? "吉他 · 点和弦扫弦，或按住指板划过去拨弦"
+      ? "吉他"
       : instrument === "violin"
-        ? "小提琴 · 按住品味运弓，划过去是滑音"
-        : "触屏键盘 · 支持多指同时演奏";
+        ? "小提琴"
+        : "触屏键盘";
 
   /** 乐器输入区：演奏页和编曲页各放一份，共用同一套状态，录到当前选中的轨。 */
   const renderInstrumentInput = () => (
       <div className="ms-panel">
         <div className="ms-toolbar" style={{ marginBottom: 10 }}>
+          <span className="ms-step-label">我的乐器</span>
+          <select
+            aria-label="我的乐器"
+            value={instrument}
+            onChange={(event) => { const next = event.target.value as StudioInstrument; setInstrument(next); setSelectedTrackId(next); }}
+            style={{ padding: "6px 8px", borderRadius: 9, border: "1px solid #e4dbe8", background: "#fff", color: "#62566b", fontSize: 12 }}
+          >
+            {STUDIO_INSTRUMENTS.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
           <div className="ms-label" style={{ margin: 0, flex: 1 }}>{instrumentHint}</div>
           {(instrument === "piano" || instrument === "synth") && <><button type="button" className="ms-btn" disabled={octaveShift <= -2} onClick={() => setOctaveShift((value) => Math.max(-2, value - 1))}>低八度</button><span className="ms-step-label">{octaveShift > 0 ? "+" : ""}{octaveShift} 八度</span><button type="button" className="ms-btn" disabled={octaveShift >= 2} onClick={() => setOctaveShift((value) => Math.min(2, value + 1))}>高八度</button></>}
         </div>

@@ -9,6 +9,7 @@ import { kvGet, kvRemove, kvSet } from "@/lib/kv-db";
 import { PERFORMANCE_INSTRUMENTS, applyInstrumentPhrasing, parseNumberedScore, sanitizePerformanceNotes, writeCharacterSong, type PerformanceInstrument } from "@/lib/music-studio-ai";
 import {
     downloadHaimianSong,
+    getHaimianSongFileUrls,
     getHaimianTask,
     getHaimianVoiceStatus,
     importHaimianSongByLink,
@@ -253,6 +254,8 @@ export default function MusicStudioPerform({
     const [voicePanelOpen, setVoicePanelOpen] = useState(false);
     const [voices, setVoices] = useState<HaimianVoice[]>([]);
     const [voicesLoading, setVoicesLoading] = useState(false);
+    const [previewingVoiceId, setPreviewingVoiceId] = useState("");
+    const previewAudioRef = useRef<HTMLAudioElement | null>(null);
     const [voiceNote, setVoiceNote] = useState("");
     const [manualVoiceId, setManualVoiceId] = useState("");
     const [cloning, setCloning] = useState(false);
@@ -368,12 +371,13 @@ export default function MusicStudioPerform({
             artist: work.characterName || "TA",
             album: "角色音乐工作室",
             duration: await getAudioDuration(blob),
+            lyrics: work.kind === "cover" ? coverLyrics : lyrics,
             liked: false,
             addedAt: new Date().toISOString(),
         };
         await saveTrack(track, blob);
         return track;
-    }, []);
+    }, [coverLyrics, lyrics]);
 
     const addWorkToLibrary = async (work: StudioWork) => {
         const blob = await loadStudioWorkAudio(work);
@@ -528,6 +532,35 @@ export default function MusicStudioPerform({
         const next = !voicePanelOpen;
         setVoicePanelOpen(next);
         if (next && !voices.length) void refreshVoices();
+    };
+
+    /** 试听音色：海绵列表带 preview_vid，取到播放地址就能在本页听。 */
+    const previewVoice = async (voice: HaimianVoice) => {
+        if (previewingVoiceId === voice.id) {
+            previewAudioRef.current?.pause();
+            previewAudioRef.current = null;
+            setPreviewingVoiceId("");
+            return;
+        }
+        if (!voice.previewVid) {
+            setVoiceNote("这个音色没有可试听的片段。");
+            return;
+        }
+        try {
+            setVoiceNote("正在加载试听…");
+            const urls = await getHaimianSongFileUrls(cookie, voice.previewVid);
+            if (!urls.length) throw new Error("海绵没有返回试听地址。");
+            previewAudioRef.current?.pause();
+            const audio = new Audio(urls[0]);
+            previewAudioRef.current = audio;
+            audio.onended = () => { setPreviewingVoiceId(""); previewAudioRef.current = null; };
+            audio.onerror = () => { setPreviewingVoiceId(""); setVoiceNote("试听播放失败。"); };
+            await audio.play();
+            setPreviewingVoiceId(voice.id);
+            setVoiceNote("");
+        } catch (error) {
+            setVoiceNote(haimianMessage(error));
+        }
     };
 
     const waitForVoice = async (voiceId: string): Promise<number> => {
@@ -909,10 +942,21 @@ export default function MusicStudioPerform({
                         <div className="ms-sub">列表里是你自己克隆的音色和平台官方音色，点一个就绑给 {character?.name}。</div>
                         <button type="button" className="ms-btn" style={{ margin: "9px 0" }} onClick={() => void refreshVoices()} disabled={voicesLoading || !cookie.trim()}>{voicesLoading ? "读取中…" : "刷新列表"}</button>
                         {voices.map((voice) => (
-                            <button type="button" key={voice.id} className="ms-p-song" aria-current={binding?.voiceId === voice.id} onClick={() => { saveBinding(voice.id, voice.title || character?.name || "我的音色"); setVoicePanelOpen(false); }}>
-                                <span>{voice.title}{voice.source === 3 ? " · 官方" : voice.source === 2 ? " · 我的" : ""}</span>
-                                <small>{voice.status === 2 ? "可用" : voice.status === 3 ? "训练失败" : "训练中"}</small>
-                            </button>
+                            <div key={voice.id} className="ms-p-song" aria-current={binding?.voiceId === voice.id}>
+                                <button type="button" style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", textAlign: "left", padding: 0, color: "inherit", font: "inherit" }} onClick={() => { saveBinding(voice.id, voice.title || character?.name || "我的音色"); setVoicePanelOpen(false); }}>
+                                    <span>{voice.title}{voice.source === 3 ? " · 官方" : voice.source === 2 ? " · 我的" : ""}</span>
+                                    <small>{voice.status === 2 ? "可用" : voice.status === 3 ? "训练失败" : "训练中"}</small>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ms-btn"
+                                    style={{ padding: "4px 8px", flexShrink: 0 }}
+                                    disabled={!voice.previewVid || !cookie.trim()}
+                                    onClick={() => void previewVoice(voice)}
+                                >
+                                    {previewingVoiceId === voice.id ? "停止" : "试听"}
+                                </button>
+                            </div>
                         ))}
                         {voiceNote && <div className="ms-sub">{voiceNote}</div>}
                         <div className="ms-p-row" style={{ marginBottom: 0 }}>

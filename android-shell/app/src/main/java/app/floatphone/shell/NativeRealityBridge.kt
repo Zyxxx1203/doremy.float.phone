@@ -35,11 +35,22 @@ object NativeRealityBridge {
         val app = context.applicationContext
         val enabled = config.optBoolean("enabled", false)
         val watchAmbientLight = enabled && config.optBoolean("watchAmbientLight", false)
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val rulesJson = config.optJSONArray("rules")?.toString() ?: "[]"
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 规则改了要重新评估：否则旧的 usageSignalTiers 会把新规则（例如从锁一个
+        // 应用改成锁多个应用）挡在下一次阈值之前，用户看到的就是“规则改了也不锁”。
+        if (prefs.getString(KEY_RULES, "[]") != rulesJson) {
+            app.getSharedPreferences("native_background_perception", Context.MODE_PRIVATE).edit()
+                .remove("usageSignalTiers")
+                .remove("usageSignalDate")
+                .apply()
+            clearUsageEventHistory(app)
+        }
+        prefs.edit()
             .putBoolean(KEY_ENABLED, enabled)
             .putBoolean(KEY_DEVICE_ACTIONS_ENABLED, config.optBoolean("deviceActionsEnabled", false))
             .putString(KEY_ALLOWED_DEVICE_ACTIONS, config.optJSONArray("allowedDeviceActions")?.toString() ?: "[]")
-            .putString(KEY_RULES, config.optJSONArray("rules")?.toString() ?: "[]")
+            .putString(KEY_RULES, rulesJson)
             .apply()
         val nativeRules = if (enabled) config.optJSONArray("rules") ?: JSONArray() else JSONArray()
         NativeRealityScheduleManager.configure(app, nativeRules)
@@ -427,34 +438,63 @@ object NativeRealityBridge {
         if ((0 until allowed.length()).none { allowed.optString(it) == name }) return "未执行设备动作：该动作未在设置中明确授权"
         val args = action.optJSONObject("args") ?: JSONObject()
         if (name == "appLock") {
-            val filter = args.optString("appFilter", "").trim()
-            val app = context.packageManager.getInstalledApplications(0)
-                .mapNotNull { info ->
-                    val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrDefault("")
-                    val packageName = info.packageName
-                    val payloadMatches = payload.contains(label, ignoreCase = true) ||
-                        payload.contains(packageName, ignoreCase = true)
-                    val filterMatches = filter.isBlank() ||
-                        label.contains(filter, ignoreCase = true) ||
-                        packageName.contains(filter, ignoreCase = true)
-                    if (label.isBlank() || !payloadMatches || !filterMatches) null
-                    else Triple(packageName, label, info)
+            val filters = buildList {
+                val array = args.optJSONArray("appFilters")
+                if (array != null) {
+                    for (index in 0 until array.length()) {
+                        val value = array.optString(index, "").trim()
+                        if (value.isNotEmpty()) add(value)
+                    }
                 }
-                .maxByOrNull { it.second.length }
-                ?: return "应用限制未执行：没有从使用时长事件中识别到目标应用，请把规则关键词填写为准确的应用名"
-            val result = PlayfulAppLockService.start(
+                val single = args.optString("appFilter", "").trim()
+                if (single.isNotEmpty()) {
+                    single.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+                }
+            }.distinct().take(10)
+            val installed = context.packageManager.getInstalledApplications(0).mapNotNull { info ->
+                val label = runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrDefault("")
+                if (label.isBlank()) null else info.packageName to label
+            }
+            val resolved = filters.mapNotNull { filter ->
+                installed
+                    .filter { it.second.contains(filter, ignoreCase = true) || it.first.contains(filter, ignoreCase = true) }
+                    .maxByOrNull { it.second.length }
+            }.distinctBy { it.first }
+            if (filters.isNotEmpty() && resolved.isEmpty()) {
+                return "应用限制未执行：找不到应用「${filters.joinToString("、")}」"
+            }
+            // 没有指定应用时退回旧逻辑：从使用时长事件里识别当前应用。
+            val targets = if (resolved.isEmpty()) {
+                val app = installed
+                    .filter { payload.contains(it.second, ignoreCase = true) || payload.contains(it.first, ignoreCase = true) }
+                    .maxByOrNull { it.second.length }
+                    ?: return "应用限制未执行：没有从使用时长事件中识别到目标应用，请把规则关键词填写为准确的应用名"
+                listOf(app)
+            } else {
+                // 规则可能列了多个应用用于监控，但这次是哪个应用的使用时长超时，就只锁哪个；
+                // 不能因为星布谷地超时把没到时间的小红书也锁上。
+                val triggered = resolved.filter {
+                    payload.contains(it.second, ignoreCase = true) || payload.contains(it.first, ignoreCase = true)
+                }
+                if (triggered.isEmpty()) return "应用限制未执行：使用时长事件与规则中的应用不匹配"
+                triggered
+            }
+            val labels = targets.associate { it.first to it.second }
+            val result = PlayfulAppLockService.startTargets(
                 context.applicationContext,
-                app.first,
-                app.second,
+                targets.map { it.first },
+                labels,
                 args.optString("characterId", ""),
                 args.optString("characterName", "角色"),
                 "",
                 args.optJSONObject("style")?.toString() ?: "{}",
                 args.optInt("durationMinutes", 30).coerceIn(1, 360),
                 args.optString("sessionId", ""),
+                replaceExisting = true,
             )
+            val names = targets.joinToString("、") { it.second }
             return if (result.optBoolean("ok", false)) {
-                "设备动作已执行：已为「${app.second}」开启角色应用限制"
+                "设备动作已执行：已为「${names}」开启角色应用限制"
             } else {
                 "应用限制启动失败：" + result.optString("reason", "手机未能启动原生应用限制服务")
             }
@@ -619,6 +659,19 @@ object NativeRealityBridge {
     }
 
     /** Persist a bounded idempotency window so cloud retries or repeated native callbacks cannot re-run actions. */
+    /** 重新评估使用时长时，清掉旧的 usage_* 事件去重记录；否则同一档位会因
+     *  “已处理”被永久跳过，规则改了或服务重连后仍然不锁。 */
+    fun clearUsageEventHistory(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val ids = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))
+        val next = JSONArray()
+        for (i in 0 until ids.length()) {
+            val id = ids.optString(i)
+            if (!id.startsWith("usage_")) next.put(id)
+        }
+        prefs.edit().putString(KEY_PROCESSED_EVENT_IDS, next.toString()).apply()
+    }
+
     private fun rememberProcessedEvent(prefs: android.content.SharedPreferences, eventId: String) {
         if (eventId.isBlank()) return
         val ids = readArray(prefs.getString(KEY_PROCESSED_EVENT_IDS, "[]"))

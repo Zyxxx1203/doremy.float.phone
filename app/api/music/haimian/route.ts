@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { HAIMIAN_CLONE_SCRIPT, HAIMIAN_COMMON_QUERY } from "@/lib/haimian-constants";
+import { normalizeHaimianCookie as normalizeCookie } from "@/lib/haimian-cookie";
 import { uploadAudioToHaimianVod } from "@/lib/haimian-vod-upload";
 
 export const runtime = "nodejs";
@@ -54,10 +55,6 @@ class HaimianError extends Error {
 
 function jsonError(message: string, status = 400, data?: unknown) {
   return NextResponse.json({ ok: false, error: message, ...(data === undefined ? {} : { data }) }, { status });
-}
-
-function normalizeCookie(raw: string): string {
-  return raw.trim().replace(/^cookie:\s*/i, "").replace(/[\r\n]+/g, "");
 }
 
 function readCookie(value: unknown): string | null {

@@ -24,6 +24,28 @@ function nearest(entries: SampleEntry[], pitch: number): SampleEntry {
   return entries.reduce((best,item)=>Math.abs(item.pitch-pitch)<Math.abs(best.pitch-pitch)?item:best,entries[0]);
 }
 const SAMPLE_TIMEOUT_MS = 20_000;
+
+/**
+ * 这套鼓采样是 24-bit，而且音量极低（峰值只有 0.01–0.03），
+ * 直接播放时只有军鼓勉强听得见。解码后按峰值归一化，再交给引擎。
+ */
+function normalizeDrumBuffer(buffer: AudioBuffer): void {
+  let peak = 0;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+    const data = buffer.getChannelData(channel);
+    for (let index = 0; index < data.length; index += 1) {
+      const value = Math.abs(data[index]);
+      if (value > peak) peak = value;
+    }
+  }
+  if (peak <= 0.0001) return;
+  const gain = Math.min(50, 0.9 / peak);
+  if (gain <= 1.5) return;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
+    const data = buffer.getChannelData(channel);
+    for (let index = 0; index < data.length; index += 1) data[index] *= gain;
+  }
+}
 async function responseFor(url: string): Promise<ArrayBuffer> {
   const cache = typeof caches !== "undefined" ? await caches.open("float-music-samples-v1") : null;
   const cached = await cache?.match(url);
@@ -52,7 +74,7 @@ export async function loadStudioSample(context: BaseAudioContext, instrument: St
   let tasks=pending.get(context); if(!tasks){tasks=new Map();pending.set(context,tasks);}
   let task=tasks.get(entry.url);
   if(!task){
-    task=(async()=>{const bytes=await responseFor(entry.url);const buffer=await context.decodeAudioData(bytes.slice(0));let map=decoded.get(context);if(!map){map=new Map();decoded.set(context,map);}map.set(entry.url,buffer);return buffer;})().catch(()=>null);
+    task=(async()=>{const bytes=await responseFor(entry.url);const buffer=await context.decodeAudioData(bytes.slice(0));if(instrument==="drums")normalizeDrumBuffer(buffer);let map=decoded.get(context);if(!map){map=new Map();decoded.set(context,map);}map.set(entry.url,buffer);return buffer;})().catch(()=>null);
     tasks.set(entry.url,task);
   }
   const buffer=await task;

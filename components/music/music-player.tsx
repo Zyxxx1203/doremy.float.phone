@@ -226,6 +226,7 @@ export default function MusicPlayer() {
 
     // ── Parse LRC lyrics ──
     const parsedLyrics = useRef<{ time: number; text: string }[]>([]);
+    const [, setLyricsVersion] = useState(0);
     const [activeLyricIdx, setActiveLyricIdx] = useState(-1);
     const lyricsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -233,6 +234,7 @@ export default function MusicPlayer() {
         const lrc = player.currentTrack?.lyrics || "";
         if (!lrc) {
             parsedLyrics.current = [];
+            setLyricsVersion(value => value + 1);
             return;
         }
         const lines: { time: number; text: string }[] = [];
@@ -245,15 +247,25 @@ export default function MusicPlayer() {
             }
         }
         lines.sort((a, b) => a.time - b.time);
+        // 原创歌曲/角色作品存的是纯歌词，没有 LRC 时间轴。以前这里直接当“没有歌词”，
+        // 播放器永远显示“暂无歌词”。没有时间轴时至少把歌词完整展示出来，不假装没有。
+        if (lines.length === 0) {
+            for (const raw of lrc.split("\n")) {
+                const text = raw.trim();
+                if (!text || /^\[(?:intro|verse|pre-chorus|chorus|bridge|outro)\]$/i.test(text)) continue;
+                lines.push({ time: -1, text });
+            }
+        }
         parsedLyrics.current = lines;
+        setLyricsVersion(value => value + 1);
     }, [player.currentTrack?.lyrics]);
 
     useEffect(() => {
         const lyrics = parsedLyrics.current;
-        if (lyrics.length === 0) { setActiveLyricIdx(-1); return; }
+        if (lyrics.length === 0 || lyrics.every(line => line.time < 0)) { setActiveLyricIdx(-1); return; }
         let idx = -1;
         for (let i = lyrics.length - 1; i >= 0; i--) {
-            if (player.currentTime >= lyrics[i].time) {
+            if (lyrics[i].time >= 0 && player.currentTime >= lyrics[i].time) {
                 idx = i;
                 break;
             }
@@ -271,7 +283,7 @@ export default function MusicPlayer() {
     const handleLyricClick = useCallback((idx: number, e: React.MouseEvent) => {
         e.stopPropagation();
         const line = parsedLyrics.current[idx];
-        if (line) player.seek(line.time);
+        if (line && line.time >= 0) player.seek(line.time);
     }, [player]);
 
     const [liked, setLiked] = useState(false);

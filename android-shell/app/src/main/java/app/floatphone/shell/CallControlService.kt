@@ -98,6 +98,11 @@ class CallControlService : AccessibilityService() {
         // 恢复上次计时基准。若进程中断期间系统也重启了服务，仍能继续判断；
         // 下次收到应用切换事件会重新建立准确基准。
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // 服务重连（安装更新/重启/权限重开）后重新评估一次当天使用时长，
+        // 否则旧的 usageSignalTiers 会把已经超时的应用挡到下一个 60 分钟档位。
+        prefs.edit().remove("usageSignalTiers").remove("usageSignalDate").apply()
+        NativeRealityBridge.clearUsageEventHistory(applicationContext)
+        PlayfulAppLockService.ensureRunning(applicationContext)
         currentPackage = prefs.getString(CURRENT_PACKAGE_KEY, "").orEmpty()
         dwellStartAt = prefs.getLong(DWELL_START_KEY, 0L)
         reportedPackage = prefs.getString(REPORTED_PACKAGE_KEY, "").orEmpty()
@@ -116,6 +121,8 @@ class CallControlService : AccessibilityService() {
         if (pkg.isEmpty()) return
 
         updateForegroundPackage(pkg)
+        // 应用一打开就立即检查是否已满足锁机/使用时长条件，不再等 15/60 秒轮询。
+        checkUsageThresholds(force = true, onlyPackage = pkg)
         // 原有网页感知与其他壳功能继续收到前台应用变化事件。
         ShellBus.dispatchOverlayEvent("foregroundApp", JSONObject().put("package", pkg))
     }
@@ -130,6 +137,8 @@ class CallControlService : AccessibilityService() {
             .putLong(DWELL_START_KEY, dwellStartAt)
             .putString(REPORTED_PACKAGE_KEY, "")
             .apply()
+        // 前台切换事件已经到了，直接通知应用锁服务判断，不再等它下一次轮询。
+        PlayfulAppLockService.notifyForeground(currentPackage)
     }
 
     private fun checkDwellThreshold() {
@@ -162,10 +171,11 @@ class CallControlService : AccessibilityService() {
         showReturnToStudyNotification(label, "已连续使用 ${thresholdMinutes} 分钟", prefs)
     }
 
-    /** 每分钟检查系统当天累计使用时长，处理「抖音今天累计超过 N 分钟」规则。 */
-    private fun checkUsageThresholds() {
+    /** 检查系统当天累计使用时长，处理「应用用太久」规则。
+     *  force=true 时忽略 60 秒节流，只检查刚切到前台的应用（打开应用立即判断）。 */
+    private fun checkUsageThresholds(force: Boolean = false, onlyPackage: String? = null) {
         val now = System.currentTimeMillis()
-        if (now - lastUsageCheckAt < 60_000L) return
+        if (!force && now - lastUsageCheckAt < 60_000L) return
         lastUsageCheckAt = now
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -189,6 +199,7 @@ class CallControlService : AccessibilityService() {
             val label = entry.optString("label").ifBlank { pkg }
             val minutes = entry.optInt("minutes", 0)
             if (pkg.isBlank() || minutes <= 0) continue
+            if (onlyPackage != null && pkg != onlyPackage) continue
 
             var threshold = defaultThreshold
             for (j in 0 until overrides.length()) {

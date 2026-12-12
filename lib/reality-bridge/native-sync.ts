@@ -30,8 +30,16 @@ export function buildNativeRealityBridgePayload(rules: BridgeRule[]) {
     const chosenAction = rule.actions.deviceAction;
     const chosenTool = rule.actions.tool;
     const isNativeAppLock = chosenTool?.name === "startAppLock" || chosenTool?.name === "锁应用";
-    const nativeAppLockApps = chosenTool?.args?.apps;
-    const firstNativeAppLockApp = Array.isArray(nativeAppLockApps) ? nativeAppLockApps[0] : "";
+    const nativeAppLockApps = Array.isArray(chosenTool?.args?.apps) ? chosenTool.args.apps : [];
+    const nativeAppLockSingle = chosenTool?.args?.app;
+    // 角色可能用 apps 数组锁多个应用，也可能只填 app；原生桥接两种都接。
+    const nativeAppLockFilters = [...new Set(
+      [...nativeAppLockApps, nativeAppLockSingle]
+        .flatMap(value => String(value ?? "").split(/[,，、]/))
+        .map(value => value.trim())
+        .filter(Boolean),
+    )].slice(0, 10);
+    const firstNativeAppLockApp = nativeAppLockFilters[0] ?? "";
     const nativeBackgroundActions = ["torch", "volume", "brightness", "dnd", "media"];
     const canSyncNativeAction = !!chosenAction
       && nativeBackgroundActions.includes(chosenAction.action)
@@ -67,8 +75,10 @@ export function buildNativeRealityBridgePayload(rules: BridgeRule[]) {
           action: "appLock",
           args: {
             appFilter: String(
-              chosenTool?.args?.app || firstNativeAppLockApp || rule.payloadFilter || "",
+              firstNativeAppLockApp || rule.payloadFilter || "",
             ).replace("{payload}", "").trim(),
+            // 新字段：原生侧会把这些应用全部解析出来一起锁；appFilter 保留给旧壳。
+            appFilters: nativeAppLockFilters,
             durationMinutes: Number(chosenTool?.args?.durationMinutes ?? 30),
             characterId: String(chosenTool?.characterId || rule.actions.chat?.characterId || ""),
             characterName: characters.find(character => character.id === (chosenTool?.characterId || rule.actions.chat?.characterId))?.name || "角色",

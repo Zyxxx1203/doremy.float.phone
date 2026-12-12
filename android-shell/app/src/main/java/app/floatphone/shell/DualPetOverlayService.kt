@@ -1367,7 +1367,7 @@ class DualPetOverlayService : Service() {
             phase == "apology" -> listOf(Triple("💗", "接受和好", "accept"), Triple("⏳", "再等等", "wait"))
             else -> (if (userBase == "angry" || userBase == "hurt") listOf(Triple("💗", "接受和好", "accept")) else emptyList()) + listOf(
                 Triple("٩(ˊᗜˋ*)و", "开心", "happy"), Triple("｡•́︿•̀｡", "难过", "sad"),
-                Triple("ಠ益ಠ", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
+                Triple("o(≧口≦)o", "生气", "angry"), Triple("⁄(⁄ ⁄•⁄ω⁄•⁄ ⁄)⁄", "害羞", "shy"),
                 Triple("－_－", "疲惫", "tired"), Triple("•ᴗ•", "平静", "neutral"),
             )
         }
@@ -2429,8 +2429,12 @@ private class PetAvatarView(
         val originY = boxY
         when (effect) {
             "hearts" -> {
-                drawHeart(canvas, originX + cx + facing * w * .30f, originY + h * .17f - abs(wave) * 5f * density, 15f * density, 230)
-                if (petPhase == "holding") drawHeart(canvas, originX + cx - facing * w * .28f, originY + h * .27f + floatY, 10f * density, 150)
+                // 爱心用 drawText 画在宠物视图顶部附近，baseline 太靠上时字形会被视图边界裁掉。
+                // 至少留出一行字高再起笔；holding 的第二颗心也往下挪一点。
+                val firstHeartY = originY + maxOf(h * .24f, 17f * density)
+                val secondHeartY = originY + maxOf(h * .34f, 24f * density)
+                drawHeart(canvas, originX + cx + facing * w * .30f, firstHeartY - abs(wave) * 5f * density, 15f * density, 230)
+                if (petPhase == "holding") drawHeart(canvas, originX + cx - facing * w * .28f, secondHeartY + floatY, 10f * density, 150)
             }
             "sparkle" -> {
                 text(canvas, "✦", originX + cx + facing * w * .31f, originY + h * .20f + floatY, 16f * density, 0xFFFFD47D.toInt(), 235)

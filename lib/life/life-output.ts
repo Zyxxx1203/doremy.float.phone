@@ -33,10 +33,17 @@ export type LifeOutputFollowRequest = {
     reason: string;
 };
 
+export type LifeOutputImageBrief = {
+    prompt: string;
+    participants: string[];
+};
+
 export type ParsedLifeOutput = {
     action?: string;
     /** 这一轮结束后的当前现场描述（供生图与观察记录）；旧模型缺省时为空串。 */
     sceneDescription: string;
+    /** 专门给生图的单帧简报；旧模型缺省时为空。 */
+    imageBrief?: LifeOutputImageBrief;
     dialogue: string;
     dialogues: string[];
     planChange?: LifeOutputPlanChange;
@@ -131,6 +138,19 @@ function normalizeFollowRequest(value: unknown): LifeOutputFollowRequest | undef
     return { durationMinutes, reason: asString(record.reason) };
 }
 
+function normalizeImageBrief(value: unknown): LifeOutputImageBrief | undefined {
+    const record = asRecord(value);
+    if (!record) return undefined;
+    const prompt = asString(record.prompt ?? record.description).slice(0, 4000);
+    const participants = asStringArray(record.participants ?? record.characters)
+        .flatMap(name => name.split(/[、,，]/))
+        .map(name => name.replace(/^["“”'「」]+|["“”'「」]+$/g, "").trim())
+        .filter(Boolean)
+        .slice(0, 12);
+    if (!prompt && participants.length === 0) return undefined;
+    return { prompt, participants };
+}
+
 function extractQuoted(text: string): { outside: string; quotes: string[] } {
     const quotes: string[] = [];
     const outside = text.replace(QUOTE_RE, (_whole, spoken: string) => {
@@ -220,12 +240,14 @@ function buildParsed(
         followRequest?: LifeOutputFollowRequest;
         toolCount?: number;
         sceneDescription?: string;
+        imageBrief?: LifeOutputImageBrief;
     },
 ): ParsedLifeOutput {
     const cleanDialogues = dialogues.map(value => value.trim()).filter(Boolean);
     return {
         action: action?.trim() || undefined,
         sceneDescription: extras?.sceneDescription ?? "",
+        imageBrief: extras?.imageBrief,
         dialogue: cleanDialogues.join("\n"),
         dialogues: cleanDialogues,
         planChange: extras?.planChange,
@@ -285,7 +307,10 @@ function parseJsonObject(raw: string): ParsedLifeOutput | null {
     if (rawDialogues != null && !Array.isArray(rawDialogues)) issues.push("schema");
     if (Array.isArray(rawDialogues) && rawDialogues.some(item => typeof item !== "string")) issues.push("schema");
     const sceneDescription = asString(record.scene_description ?? record.sceneDescription).slice(0, 5000);
-    return buildParsed(action, dialogues, "json", issues, { planChange, invitation, followRequest, toolCount, sceneDescription });
+    const rawImageBrief = record.image_brief ?? record.imageBrief;
+    const imageBrief = normalizeImageBrief(rawImageBrief);
+    if (rawImageBrief != null && !imageBrief) issues.push("schema");
+    return buildParsed(action, dialogues, "json", issues, { planChange, invitation, followRequest, toolCount, sceneDescription, imageBrief });
 }
 
 function parseXml(raw: string): ParsedLifeOutput | null {

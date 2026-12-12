@@ -200,7 +200,19 @@ function mergeMissingBuiltinAppPrompts(existing: PresetConfig): PresetConfig {
     if (dedupedPrompts.length !== (existing.prompts ?? []).length) {
         existing = { ...existing, prompts: dedupedPrompts };
     }
-    const existingIds = new Set(dedupedPrompts.map(prompt => prompt.identifier));
+    // 生活现场输出协议是内置协议，旧版本没有 image_brief 字段；用户不一定手动改过它。
+    // 只在内容明显是旧协议（没有 image_brief）时刷新，保留 enabled/顺序/名称，不动其他自定义提示词。
+    const refreshedPrompts = dedupedPrompts.map(prompt => {
+        if (prompt.identifier !== "life_scene_output_contract") return prompt;
+        const content = typeof prompt.content === "string" ? prompt.content : "";
+        if (!content.includes("生活现场输出协议") || content.includes("image_brief")) return prompt;
+        const fresh = freshPrompts.find(item => item.identifier === prompt.identifier);
+        return fresh ? { ...prompt, content: fresh.content } : prompt;
+    });
+    if (refreshedPrompts.some((prompt, index) => prompt !== dedupedPrompts[index])) {
+        existing = { ...existing, prompts: refreshedPrompts };
+    }
+    const existingIds = new Set(refreshedPrompts.map(prompt => prompt.identifier));
     const missing = freshPrompts.filter(prompt => !existingIds.has(prompt.identifier));
     if (missing.length === 0) return existing;
 

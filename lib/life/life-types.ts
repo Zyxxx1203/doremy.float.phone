@@ -288,10 +288,20 @@ export type LifeSceneImage = {
   sceneId: string;
   mediaRef: string;
   prompt: string;
+  /** 用户这次真正填写/可编辑的补充提示词；重新生成时用它回填，而不是整段内部提示词。 */
+  customPrompt?: string;
   participantIds: string[];
   createdAt: string;
   status: "active" | "archived";
   alt?: string;
+};
+
+export type LifeSceneImageBrief = {
+  /** AI 专为生图写的单帧画面描述。 */
+  prompt: string;
+  /** 这一帧实际出镜的角色/用户名字；用户为“用户本人”。 */
+  participants: string[];
+  updatedAt?: string;
 };
 
 export type LifeSceneState = {
@@ -305,6 +315,8 @@ export type LifeSceneState = {
   eventId?: string;
   participants: LifeSceneParticipant[];
   lastSettledEventIds: string[];
+  /** 最近一轮 AI 输出的生图简报；生图优先用它和 participants，而不是靠名字猜。 */
+  imageBrief?: LifeSceneImageBrief;
   images?: LifeSceneImage[];
   /** AI-maintained summary of what is currently true in this specific scene; separate from the location dossier and raw chat log. */
   currentDescription?: string;

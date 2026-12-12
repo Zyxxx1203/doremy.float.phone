@@ -34,6 +34,12 @@ class PlayfulAppLockService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        instance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         when (intent?.getStringExtra("action")) {
@@ -117,29 +123,46 @@ class PlayfulAppLockService : Service() {
                 handler.postDelayed(this, 1000)
                 return
             }
-            val targets = parseTargets(prefs.getString("targets", "[]") ?: "[]").ifEmpty {
-                listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() }
-            }
-            val fg = currentForegroundPackage()
-            // 按较短冷却重试：用户按返回离开锁页后，不会在目标应用里长时间裸奔。
-            if (fg.isNotBlank() && fg in targets && now - lastShowAt > 2500L) {
-                lastShowAt = now
-                val label = runCatching { JSONObject(prefs.getString("labels", "{}") ?: "{}").optString(fg) }
-                    .getOrDefault("").ifBlank { prefs.getString("label", "") ?: "" }
-                runCatching {
-                    startActivity(
-                        Intent(this@PlayfulAppLockService, PlayfulLockActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            .putExtra(PlayfulLockActivity.EXTRA_TARGET, fg)
-                            .putExtra(PlayfulLockActivity.EXTRA_LABEL, label)
-                            .putExtra(PlayfulLockActivity.EXTRA_CHAR_NAME, prefs.getString("charName", "") ?: "")
-                            .putExtra(PlayfulLockActivity.EXTRA_AVATAR, prefs.getString("avatar", "") ?: "")
-                            .putExtra(PlayfulLockActivity.EXTRA_STYLE, prefs.getString("style", "{}") ?: "{}")
-                            .putExtra(PlayfulLockActivity.EXTRA_EXPIRES_AT, expiresAt)
-                    )
-                }
-            }
+            showLockFor(currentForegroundPackage(), now, expiresAt, prefs)
             handler.postDelayed(this, 1200)
+        }
+    }
+
+    /** 无障碍服务送来的前台切换：条件满足就立即弹锁页。 */
+    private fun evaluateForeground(pkg: String) {
+        if (pkg.isBlank() || !prefs.getBoolean("running", false)) return
+        val now = System.currentTimeMillis()
+        val expiresAt = prefs.getLong("expiresAt", 0L)
+        if (expiresAt > 0L && now >= expiresAt) {
+            stopLock()
+            return
+        }
+        val focus = FocusLockService.status(this)
+        if (focus.optBoolean("running") && focus.optLong("until") > now) return
+        if (prefs.getLong("passUntil", 0L) > now) return
+        showLockFor(pkg, now, expiresAt, prefs)
+    }
+
+    private fun showLockFor(pkg: String, now: Long, expiresAt: Long, prefs: android.content.SharedPreferences) {
+        val targets = parseTargets(prefs.getString("targets", "[]") ?: "[]").ifEmpty {
+            listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() }
+        }
+        // 按较短冷却重试：用户按返回离开锁页后，不会在目标应用里长时间裸奔。
+        if (pkg.isBlank() || pkg !in targets || now - lastShowAt <= 800L) return
+        lastShowAt = now
+        val label = runCatching { JSONObject(prefs.getString("labels", "{}") ?: "{}").optString(pkg) }
+            .getOrDefault("").ifBlank { prefs.getString("label", "") ?: "" }
+        runCatching {
+            startActivity(
+                Intent(this@PlayfulAppLockService, PlayfulLockActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(PlayfulLockActivity.EXTRA_TARGET, pkg)
+                    .putExtra(PlayfulLockActivity.EXTRA_LABEL, label)
+                    .putExtra(PlayfulLockActivity.EXTRA_CHAR_NAME, prefs.getString("charName", "") ?: "")
+                    .putExtra(PlayfulLockActivity.EXTRA_AVATAR, prefs.getString("avatar", "") ?: "")
+                    .putExtra(PlayfulLockActivity.EXTRA_STYLE, prefs.getString("style", "{}") ?: "{}")
+                    .putExtra(PlayfulLockActivity.EXTRA_EXPIRES_AT, expiresAt)
+            )
         }
     }
 
@@ -220,6 +243,7 @@ class PlayfulAppLockService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         polling = false
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
@@ -230,6 +254,46 @@ class PlayfulAppLockService : Service() {
         private const val CHANNEL = "playful_app_lock"
         private const val NOTIFICATION_ID = 4621
         private val random = SecureRandom()
+
+        @Volatile
+        private var instance: PlayfulAppLockService? = null
+
+        /** 无障碍服务收到前台应用切换时调用：立即判断要不要弹锁页，不再等 1.2 秒轮询。 */
+        fun notifyForeground(packageName: String) {
+            val service = instance ?: return
+            if (packageName.isBlank()) return
+            service.handler.post { service.evaluateForeground(packageName) }
+        }
+
+        /** 安装更新/进程被回收后，prefs 里可能还有 running=true，但服务已经不在。
+         *  无障碍服务重连时把锁服务拉起来，否则锁记录看着在、实际没人弹锁页。 */
+        fun ensureRunning(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("running", false)) return
+            val expiresAt = prefs.getLong("expiresAt", 0L)
+            if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) {
+                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).apply()
+                return
+            }
+            if (instance != null) return
+            val targets = parseTargets(prefs.getString("targets", "[]") ?: "[]")
+                .ifEmpty { listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() } }
+            if (targets.isEmpty()) return
+            val intent = Intent(context, PlayfulAppLockService::class.java)
+                .putExtra("target", prefs.getString("target", "") ?: targets.first())
+                .putExtra("targets", prefs.getString("targets", "[]"))
+                .putExtra("labels", prefs.getString("labels", "{}"))
+                .putExtra("label", prefs.getString("label", "") ?: "")
+                .putExtra("charId", prefs.getString("charId", "") ?: "")
+                .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
+                .putExtra("avatar", prefs.getString("avatar", "") ?: "")
+                .putExtra("password", prefs.getString("password", "") ?: "")
+                .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
+                .putExtra("style", prefs.getString("style", "{}") ?: "{}")
+                .putExtra("expiresAt", expiresAt)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
+        }
 
         /** Restore an active lock after reboot without changing its password or expiry. */
         fun restore(context: Context) {
@@ -346,6 +410,8 @@ class PlayfulAppLockService : Service() {
             durationMinutes: Int = 30,
             sessionId: String = "",
             expiresAtEpochMs: Long = 0L,
+            /** 使用时长规则触发时只锁当前触发应用；允许用新目标替换同角色的旧锁。 */
+            replaceExisting: Boolean = false,
         ): JSONObject {
             val normalized = targets.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10)
             if (normalized.isEmpty()) return JSONObject().put("ok", false).put("reason", "没有选择应用")
@@ -357,16 +423,52 @@ class PlayfulAppLockService : Service() {
                 return JSONObject().put("ok", false).put("reason", "缺少前台应用监测能力，请先开启使用情况访问或 Float 无障碍服务")
             }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val boundedMinutes = durationMinutes.coerceIn(1, 360)
             if (prefs.getBoolean("running", false) && prefs.getLong("expiresAt", 0L) > System.currentTimeMillis()) {
                 val existingCharId = prefs.getString("charId", "") ?: ""
                 val existingTargets = parseTargets(prefs.getString("targets", "[]") ?: "[]")
                     .ifEmpty { listOf(prefs.getString("target", "").orEmpty()).filter { it.isNotBlank() } }
-                if (existingCharId != charId || existingTargets.toSet() != normalized.toSet()) {
+                if (existingCharId != charId) {
                     return JSONObject().put("ok", false).put("reason", "已有角色应用限制正在生效，请先结束当前限制，避免覆盖另一项设置")
+                }
+                // 使用时长规则触发时只锁当前触发应用，需要替换旧目标；
+                // 显式“锁多个应用”的工具调用才走合并，避免旧锁挡住新增目标。
+                if (!replaceExisting) {
+                val mergedTargets = (existingTargets + normalized).distinct().take(10)
+                val mergedLabels = try { JSONObject(prefs.getString("labels", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+                normalized.forEach { mergedLabels.put(it, labels[it] ?: it) }
+                val mergedFirst = mergedTargets.first()
+                val mergedExpiresAt = maxOf(
+                    prefs.getLong("expiresAt", 0L),
+                    System.currentTimeMillis() + boundedMinutes * 60_000L,
+                )
+                prefs.edit()
+                    .putString("target", mergedFirst)
+                    .putString("targets", JSONArray(mergedTargets).toString())
+                    .putString("labels", mergedLabels.toString())
+                    .putString("label", mergedLabels.optString(mergedFirst, labels[mergedFirst] ?: mergedFirst))
+                    .putLong("expiresAt", mergedExpiresAt)
+                    .apply()
+                // 进程被系统回收后 prefs 里可能还留着 running=true，但服务已经不在。
+                // 合并时顺带把服务拉起来，否则只更新了名单却没人弹锁页。
+                val resume = Intent(context, PlayfulAppLockService::class.java)
+                    .putExtra("target", mergedFirst)
+                    .putExtra("targets", JSONArray(mergedTargets).toString())
+                    .putExtra("labels", mergedLabels.toString())
+                    .putExtra("label", mergedLabels.optString(mergedFirst, labels[mergedFirst] ?: mergedFirst))
+                    .putExtra("charId", existingCharId)
+                    .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
+                    .putExtra("avatar", prefs.getString("avatar", "") ?: "")
+                    .putExtra("password", prefs.getString("password", "") ?: "")
+                    .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
+                    .putExtra("style", prefs.getString("style", "{}") ?: "{}")
+                    .putExtra("expiresAt", mergedExpiresAt)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(resume)
+                else context.startService(resume)
+                return JSONObject().put("ok", true).put("merged", true)
                 }
             }
             val password = (100000 + random.nextInt(900000)).toString()
-            val boundedMinutes = durationMinutes.coerceIn(1, 360)
             val expiresAt = expiresAtEpochMs.takeIf { it > System.currentTimeMillis() }
                 ?: (System.currentTimeMillis() + boundedMinutes * 60_000L)
             val first = normalized.first()

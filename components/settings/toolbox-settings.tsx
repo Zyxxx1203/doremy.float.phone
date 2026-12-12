@@ -36,6 +36,7 @@ import {
     TOOLBOX_MANAGEMENT_CAPABILITY_ID,
 } from "@/lib/internal-capability-storage";
 import { discoverMcpTools, startMcpOAuth, testBuiltinSearchConnection } from "@/lib/tool-executor";
+import { SEARCH_PROVIDERS, normalizeSearchProvider, searchEndpoint, searchProviderMeta } from "@/lib/search-providers";
 import { getMaxToolRounds, loadChatAppSettings, saveChatAppSettings } from "@/lib/chat-storage";
 import { SettingsContext } from "@/components/phone-settings-app";
 import { Toggle, Input, Textarea, Select } from "@/components/ui/form";
@@ -1310,11 +1311,15 @@ export function ToolboxSettings() {
                 const title = editRest.builtIn ? editRest.name : (isNewRest ? "添加工具" : "编辑工具");
                 if (editRest.builtIn) {
                     const isSearchTool = editRest.id === "builtin_search";
-                    const searchProvider = editRest.fixedParams?.provider === "tavily" ? "tavily" : "deepseek";
+                    const searchProvider = normalizeSearchProvider(editRest.fixedParams?.provider);
+                    const searchMeta = searchProviderMeta(searchProvider);
+                    const searchBaseUrl = String(editRest.fixedParams?.base_url || "");
+                    const canTestSearch = Boolean(String(editRest.fixedParams?.api_key || "").trim() || searchMeta.keyOptional)
+                        && (!searchMeta.needsBaseUrl || Boolean(searchBaseUrl.trim()));
                     const testSearchConnection = async () => {
                         setSearchTestState({ loading: true });
                         try {
-                            const result = await testBuiltinSearchConnection(searchProvider, String(editRest.fixedParams?.api_key || ""));
+                            const result = await testBuiltinSearchConnection(searchProvider, String(editRest.fixedParams?.api_key || ""), searchBaseUrl);
                             setSearchTestState({ loading: false, message: result.message });
                         } catch (error) {
                             setSearchTestState({ loading: false, error: true, message: error instanceof Error ? error.message : String(error) });
@@ -1328,28 +1333,45 @@ export function ToolboxSettings() {
                                 {isSearchTool && (
                                     <div className="flex flex-col gap-1">
                                         <label className="menu-desc ml-1">搜索服务</label>
-                                        <Select value={searchProvider} onChange={e => setR({ fixedParams: { ...editRest.fixedParams, provider: e.target.value } })}>
-                                            <option value="deepseek">DeepSeek Search</option>
-                                            <option value="tavily">Tavily</option>
+                                        <Select value={searchProvider} onChange={e => {
+                                            const provider = normalizeSearchProvider(e.target.value);
+                                            setR({
+                                                endpoint: searchEndpoint(provider, String(editRest.fixedParams?.base_url || "")),
+                                                method: provider === "brave" || provider === "searxng" ? "GET" : "POST",
+                                                fixedParams: { ...editRest.fixedParams, provider },
+                                            });
+                                        }}>
+                                            {SEARCH_PROVIDERS.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
                                         </Select>
+                                    </div>
+                                )}
+                                {isSearchTool && searchMeta.needsBaseUrl && (
+                                    <div className="flex flex-col gap-1">
+                                        <label className="menu-desc ml-1">SearXNG Base URL</label>
+                                        <Input value={searchBaseUrl} placeholder="https://search.example.com"
+                                            onChange={e => setR({
+                                                endpoint: searchEndpoint("searxng", e.target.value),
+                                                method: "GET",
+                                                fixedParams: { ...editRest.fixedParams, base_url: e.target.value },
+                                            })} />
+                                        <span className="menu-desc ml-1">实例需要开启 JSON 输出；建议用自己部署的 HTTPS 地址。</span>
                                     </div>
                                 )}
                                 {apiKeyField && (
                                     <div className="flex flex-col gap-1">
-                                        <label className="menu-desc ml-1">{isSearchTool ? (searchProvider === "deepseek" ? "DeepSeek API Key" : "Tavily API Key") : "API Key"}</label>
-                                        <Input type="password" value={editRest.fixedParams?.[apiKeyField] ?? ""} placeholder="填入你的 API Key"
+                                        <label className="menu-desc ml-1">{isSearchTool ? searchMeta.keyLabel : "API Key"}</label>
+                                        <Input type="password" value={editRest.fixedParams?.[apiKeyField] ?? ""} placeholder={searchMeta.keyOptional ? "公共实例可留空" : "填入你的 API Key"}
                                             onChange={e => setR({ fixedParams: { ...editRest.fixedParams, [apiKeyField]: e.target.value } })} />
                                         <span className="menu-desc ml-1">
                                             {editRest.id === "builtin_weather" && "去 WeatherAPI 注册获取"}
-                                            {isSearchTool && searchProvider === "deepseek" && "使用 DeepSeek 开放平台 API Key；搜索请求通过站点代理发送，避免浏览器跨域限制。"}
-                                            {isSearchTool && searchProvider === "tavily" && "使用 Tavily API Key。"}
+                                            {isSearchTool && searchMeta.hint}
                                         </span>
                                     </div>
                                 )}
                                 {isSearchTool ? (
                                     <div className="flex flex-col gap-2">
                                         <span className="menu-desc">搜索通过站点代理请求，API Key 不会发送给模型。</span>
-                                        <button type="button" className="ui-secondary-btn self-start" disabled={searchTestState?.loading || !String(editRest.fixedParams?.api_key || "").trim()} onClick={testSearchConnection}>
+                                        <button type="button" className="ui-secondary-btn self-start" disabled={searchTestState?.loading || !canTestSearch} onClick={testSearchConnection}>
                                             {searchTestState?.loading ? "测试中…" : "测试连接"}
                                         </button>
                                         {searchTestState?.message && (

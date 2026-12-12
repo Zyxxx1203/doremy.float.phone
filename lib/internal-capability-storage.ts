@@ -30,6 +30,7 @@ export const CHECK_IN_REQUEST_CAPABILITY_ID = "check_in_request";
 export const CHARACTER_ECONOMY_CAPABILITY_ID = "character_economy";
 export const ANONYMOUS_QA_CAPABILITY_ID = "anonymous_qa";
 export const CHARACTER_APP_LOCK_CAPABILITY_ID = "character_app_lock";
+export const CHARACTER_MUSIC_CAPABILITY_ID = "character_music";
 export const LIFE_INVITATION_CAPABILITY_ID = "life_invitation";
 export const LIFE_FOLLOW_CAPABILITY_ID = "life_follow";
 export const LIFE_SCHEDULE_CAPABILITY_ID = "life_schedule";
@@ -73,6 +74,8 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "解锁应用",
     "查看应用锁",
     "告诉应用锁密码",
+    "弹给用户听",
+    "唱给用户听",
     "角色收支",
     "搜索本地音乐",
     "播放本地音乐",
@@ -740,8 +743,8 @@ const CHARACTER_APP_LOCK_VIEW_SCHEMA = JSON.stringify({ type: "object", properti
 const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
-        app: { type: "string", description: "单个应用显示名或包名，例如「抖音」" },
-        apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个；与 app 二选一" },
+        app: { type: "string", description: "只锁一个应用时填显示名或包名，例如「抖音」；锁多个应用请改用 apps 数组，不要只填一个" },
+        apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个，例如 [\"抖音\",\"微博\",\"哔哩哔哩\"]；与 app 二选一" },
         startAt: { type: "string", description: "可选定时开始时间，ISO-8601 格式，必须按用户当前本地时区解释" },
         endAt: { type: "string", description: "定时结束时间，ISO-8601 格式，必须晚于 startAt" },
         style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言请结合角色个性和当下情境自然表达，不要使用统一台词，不要写成训话，也不要承诺「表现好就奖励」之类的奖惩话术。" },
@@ -758,11 +761,38 @@ const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
 
 const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "查看可锁应用", description: "当你想知道用户手机里有哪些应用可以锁时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
-    { name: "锁应用", description: "用户要求锁一个或多个应用时调用。支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
+    { name: "锁应用", description: "用户要求锁一个或多个应用时调用。锁多个应用必须用 apps 数组（例如 [\"抖音\",\"微博\"]），不要只填 app；支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
     { name: "给临时通行证", description: "当你愿意暂时放用户去使用被锁应用时调用；只给 1-5 分钟，到期会自动恢复拦截。只能给自己发起的当前应用锁发放。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
     { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
     { name: "告诉应用锁密码", description: "当用户来求你给应用锁密码时调用；只有好感度达到用户设定阈值才会返回密码，不到阈值不要编造。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
+];
+
+const CHARACTER_MUSIC_PERFORM_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        instrument: { type: "string", enum: ["piano", "guitar", "violin", "synth"], description: "乐器：piano 钢琴、guitar 吉他、violin 小提琴、synth 合成器" },
+        prompt: { type: "string", description: "你想弹给用户听的感觉、画面或想说的话；不填就弹此刻最想弹的" },
+        bars: { type: "number", description: "大致小节数，8–24，默认 16" },
+    },
+    required: ["instrument"],
+});
+const CHARACTER_MUSIC_SING_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        mode: { type: "string", enum: ["original", "cover"], description: "original 原创、cover 翻唱" },
+        prompt: { type: "string", description: "想唱的主题、情绪或想对用户说的话" },
+        referenceLink: { type: "string", description: "翻唱时必填：网易云等歌曲分享链接；原创不要填" },
+        lyrics: { type: "string", description: "翻唱时填原曲歌词；没有歌词海绵会改词改旋律，所以翻唱必须由用户提供歌词" },
+        title: { type: "string", description: "可选歌名；不填就用角色自己写的歌名" },
+        style: { type: "string", description: "可选英文曲风描述；不填就用角色写歌时给出的风格" },
+    },
+    required: ["mode"],
+});
+
+const CHARACTER_MUSIC_SUBTOOLS: InternalToolDefinition[] = [
+    { name: "弹给用户听", description: "你想为用户现场弹一段独奏、用琴声表达此刻的情绪时调用。自己决定乐器、想弹的感觉和小节数；系统会生成、播放并留档，用户能听到。不要只口头说“我弹给你听”。", parameterSchema: CHARACTER_MUSIC_PERFORM_SCHEMA },
+    { name: "唱给用户听", description: "你想为用户唱一首歌时调用。原创只要给灵感，系统会让角色写词曲并唱出来；翻唱需要用户提供网易云等歌曲链接。生成、播放、留档后会把结果告诉你。不要只口头答应。", parameterSchema: CHARACTER_MUSIC_SING_SCHEMA },
 ];
 
 /* ---------- 桌宠互动：角色驱动桌面上的双人小人 ---------- */
@@ -1846,6 +1876,15 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
         updatedAt: 0,
     },
     {
+        id: CHARACTER_MUSIC_CAPABILITY_ID,
+        name: "角色音乐",
+        description: "你可以为用户现场弹奏乐器或唱一首歌。想用琴声表达情绪、想给用户一个惊喜、聊到某段旋律或某首歌时，自己决定乐器/曲风/想唱的内容，系统会生成、播放并留档。不要只口头说“我弹给你听”。",
+        enabled: true,
+        mode: "auto",
+        createdAt: 0,
+        updatedAt: 0,
+    },
+    {
         id: PHOTO_WALL_CAPABILITY_ID,
         name: "照片墙",
         description: "当你想看你们共同留下的照片、有想留存的画面、想回应某张照片或留下共同创作时，主动查看共享照片、添加照片，并在公共画布或共享照片上涂鸦。",
@@ -2250,6 +2289,21 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
                 "- 告诉应用锁密码：只有当前好感度达到用户设定的阈值，系统才会返回密码；不到阈值就继续逗，不要编造。",
                 "- 锁页留言由你结合自己的角色性格和当前情境自然写，不要套固定台词；避免训话、幼态化表达，以及「表现好就奖励你」这类生硬的奖惩话术。",
                 "- 不要锁系统桌面、设置、电话、短信、输入法；不要用锁应用替代专注锁或惩罚。",
+            ].join("\n"),
+        };
+    }
+    if (capability.id === CHARACTER_MUSIC_CAPABILITY_ID) {
+        return {
+            name: capability.name,
+            description: capability.description,
+            parameterSchema: "{}",
+            usageGuide: [
+                "以下是角色音乐工具组。你可以为用户现场弹奏或唱一首歌，生成、播放、留档一次完成。",
+                "- 弹给用户听：自己选 instrument（piano/guitar/violin/synth）、写 prompt（想表达的感觉/想说的话）和 bars（8–24）。",
+                "- 唱给用户听：mode=original 时给 prompt 即可；mode=cover 时必须同时拿到用户提供的歌曲链接和原曲歌词（referenceLink + lyrics），没有歌词就先向用户要，不要自己编一首当翻唱。",
+                "- 生成需要时间，唱一首可能几分钟；调用后等结果，不要重复调用同一首。",
+                "- 结果会作为工具消息回传给你，里面会说明是否已经开始播放、存在哪里。用户没听到时不要假装已经播放，可以提醒去曲库。",
+                "- 用户没有配置海绵音色或 ElevenLabs 时，演唱会失败；这时可以改为弹奏，或如实告诉用户需要先配置声源。",
             ].join("\n"),
         };
     }
@@ -2722,6 +2776,9 @@ export function getInternalCapabilitySubToolDefinition(
     if (capability.id === CHARACTER_APP_LOCK_CAPABILITY_ID) {
         return CHARACTER_APP_LOCK_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
+    if (capability.id === CHARACTER_MUSIC_CAPABILITY_ID) {
+        return CHARACTER_MUSIC_SUBTOOLS.find(tool => tool.name === name) ?? null;
+    }
     if (capability.id === DUAL_PET_CAPABILITY_ID) {
         return DUAL_PET_SUBTOOLS.find(tool => tool.name === name) ?? null;
     }
@@ -2772,6 +2829,9 @@ export function getInternalCapabilitySubToolDefinitions(
     }
     if (capability.id === CHARACTER_APP_LOCK_CAPABILITY_ID) {
         return CHARACTER_APP_LOCK_SUBTOOLS;
+    }
+    if (capability.id === CHARACTER_MUSIC_CAPABILITY_ID) {
+        return CHARACTER_MUSIC_SUBTOOLS;
     }
     if (capability.id === DUAL_PET_CAPABILITY_ID) {
         return DUAL_PET_SUBTOOLS;

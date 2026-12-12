@@ -22,7 +22,9 @@ import {
     getEnabledTools,
     toolNameMatches,
 } from "./tool-storage";
+import { buildSearchRequest, formatSearchResults, normalizeSearchProvider, parseSearchResponse, searchProviderMeta, type SearchProviderId } from "./search-providers";
 import { executeCustomAppToolCall } from "./custom-app-tool-runtime";
+import { executeCharacterMusicTool, isCharacterMusicToolName } from "./character-music-tools";
 import { executeLifeToolCall, isLifeToolName } from "./life/life-tools";
 import { appendLifeTimelineEntry, loadVirtualLifeState, saveVirtualLifeState } from "./life/life-storage";
 import { characterWorkspace, agentComputerRequest, isAgentComputerConfigured } from "./agent-computer";
@@ -284,33 +286,23 @@ async function proxyFetch(
 }
 
 export async function testBuiltinSearchConnection(
-    provider: "deepseek" | "tavily",
+    provider: SearchProviderId,
     apiKey: string,
+    baseUrl = "",
 ): Promise<{ resultCount: number; message: string }> {
-    const key = apiKey.trim();
-    if (!key) throw new Error("请先填写 API Key。");
-    const url = provider === "deepseek" ? "https://api.deepseek.com/v1/tools/search" : "https://api.tavily.com/search";
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    const body = provider === "deepseek"
-        ? { query: "OpenAI", count: 1, need_content: false }
-        : { api_key: key, query: "OpenAI", search_depth: "basic", max_results: 1, include_answer: false };
-    if (provider === "deepseek") headers.Authorization = "Bearer " + key;
-    const response = await proxyFetch(url, { method: "POST", headers, body, timeoutMs: 20000 });
-    let payload: Record<string, unknown> = {};
-    try { payload = JSON.parse(response.text) as Record<string, unknown>; }
-    catch {
-        if (response.status < 200 || response.status >= 300) throw new Error("接口返回 HTTP " + response.status + "：" + response.text.slice(0, 240));
-        throw new Error("接口返回了无法识别的数据，请检查代理或服务商接口。");
-    }
+    const meta = searchProviderMeta(provider);
+    if (!meta.keyOptional && !apiKey.trim()) throw new Error("请先填写 " + meta.keyLabel + "。");
+    const request = buildSearchRequest({ provider, apiKey, query: "OpenAI", count: 1, baseUrl });
+    const response = await proxyFetch(request.url, { method: request.method, headers: request.headers, body: request.body, timeoutMs: 20000 });
     if (response.status < 200 || response.status >= 300) {
-        const error = payload.error;
-        const detail = typeof error === "string" ? error : error && typeof error === "object" && "message" in error
-            ? String((error as { message?: unknown }).message || JSON.stringify(error))
-            : String(payload.message || payload.detail || response.text);
-        throw new Error("HTTP " + response.status + "：" + detail.slice(0, 240));
+        throw new Error("HTTP " + response.status + "：" + response.text.slice(0, 240));
     }
-    const results = Array.isArray(payload.results) ? payload.results : [];
-    return { resultCount: results.length, message: results.length ? "连接成功，已返回 " + results.length + " 条搜索结果。" : "接口连接成功，但测试关键词没有返回结果。" };
+    const parsed = parseSearchResponse(provider, response.text);
+    if (parsed.error) throw new Error(parsed.error);
+    return {
+        resultCount: parsed.results.length,
+        message: parsed.results.length ? "连接成功，已返回 " + parsed.results.length + " 条搜索结果。" : "接口连接成功，但测试关键词没有返回结果。",
+    };
 }
 
 // 直连模式：浏览器直接请求 MCP（本机/局域网地址服务端代理天然不可达且被 SSRF 防线拦截）。
@@ -1007,6 +999,7 @@ async function executeInternalTool(call: ToolCall, context?: ToolExecutionContex
     if (isCharacterEconomyToolName(call.name)) return executeCharacterEconomyTool(call, context);
     if (isAnonymousQaToolName(call.name)) return executeAnonymousQaTool(call, context);
     if (isAppLockToolName(call.name)) return executeAppLockTool(call, context);
+    if (isCharacterMusicToolName(call.name)) return executeCharacterMusicTool(call, context);
     if (isDualPetToolName(call.name)) return executeDualPetTool(call, context);
     if (isNoteWallToolName(call.name)) return executeNoteWallTool(call, context);
     if (isPhotoWallToolName(call.name)) return executePhotoWallTool(call, context);
@@ -2935,8 +2928,12 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
                 persistToHistory: false,
             };
         }
-        const requested = Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app];
-        const wantedNames = requested.map(value => String(value || "").trim()).filter(Boolean).slice(0, 10);
+        const requested = (Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app])
+            // 现实桥旧规则会把多个应用写成 "小红书,星布谷地"；统一拆成多个目标。
+            .flatMap(value => String(value || "").split(/[,，、]/))
+            .map(value => value.trim())
+            .filter(Boolean);
+        const wantedNames = requested.slice(0, 10);
         if (!wantedNames.length) throw new Error("需要 app 或 apps（应用名或包名）");
         const apps = listInstalledApps();
         if (!apps.ok) throw new Error(apps.reason || "读不到应用列表");
@@ -5083,42 +5080,44 @@ async function executeRestTool(tool: RestToolConfig, args: Record<string, unknow
             else { typedFixed[k] = v; }
         }
         const isBuiltinSearch = tool.id === "builtin_search";
-        const searchProvider = isBuiltinSearch
-            ? (tool.fixedParams?.provider === "tavily" ? "tavily" : "deepseek")
-            : "";
+        const searchProvider: SearchProviderId = isBuiltinSearch
+            ? normalizeSearchProvider(tool.fixedParams?.provider)
+            : "deepseek";
+        const searchMeta = searchProviderMeta(searchProvider);
         const searchApiKey = isBuiltinSearch ? String(tool.fixedParams?.api_key || "").trim() : "";
-        if (isBuiltinSearch && !searchApiKey) {
-            return { name: tool.name, success: false, error: searchProvider === "deepseek"
-                ? "请先在工具箱 → 搜索中填写 DeepSeek API Key。"
-                : "请先在工具箱 → 搜索中填写 Tavily API Key。" };
+        const searchBaseUrl = isBuiltinSearch ? String(tool.fixedParams?.base_url || "").trim() : "";
+        if (isBuiltinSearch && !searchMeta.keyOptional && !searchApiKey) {
+            return { name: tool.name, success: false, error: "请先在工具箱 → 搜索中填写 " + searchMeta.keyLabel + "。" };
+        }
+        if (isBuiltinSearch && searchMeta.needsBaseUrl && !searchBaseUrl) {
+            return { name: tool.name, success: false, error: "请先在工具箱 → 搜索中填写 SearXNG 的 Base URL。" };
         }
         const searchQuery = typeof args.query === "string" ? args.query.trim() : "";
         if (isBuiltinSearch && !searchQuery) {
             return { name: tool.name, success: false, error: "搜索关键词不能为空。" };
         }
-        const requestMethod: "GET" | "POST" = isBuiltinSearch ? "POST" : tool.method;
+        let requestMethod: "GET" | "POST" = isBuiltinSearch ? "POST" : tool.method;
         const mergedArgs = { ...args, ...typedFixed };
         const consumedKeys = new Set<string>();
         const headers: Record<string, string> = renderRestHeaders({ ...tool.headers }, mergedArgs, consumedKeys);
 
         let url = isBuiltinSearch
-            ? (searchProvider === "tavily" ? "https://api.tavily.com/search" : "https://api.deepseek.com/v1/tools/search")
+            ? ""
             : renderTemplateString(tool.endpoint, mergedArgs, consumedKeys, { encodeForUrl: true });
         let body: unknown = undefined;
 
         if (isBuiltinSearch) {
-            if (searchProvider === "deepseek") {
-                headers.Authorization = `Bearer ${searchApiKey}`;
-                body = { query: searchQuery.slice(0, 128), count: 5, need_content: true };
-            } else {
-                body = {
-                    api_key: searchApiKey,
-                    query: searchQuery,
-                    search_depth: "basic",
-                    max_results: 5,
-                    include_answer: false,
-                };
-            }
+            const request = buildSearchRequest({
+                provider: searchProvider,
+                apiKey: searchApiKey,
+                query: searchQuery,
+                count: 5,
+                baseUrl: searchBaseUrl,
+            });
+            url = request.url;
+            requestMethod = request.method;
+            body = request.body;
+            Object.assign(headers, request.headers);
         } else if (requestMethod === "GET") {
             const params = new URLSearchParams();
             for (const [k, v] of Object.entries(mergedArgs)) {
@@ -5257,27 +5256,12 @@ async function executeRestTool(tool: RestToolConfig, args: Record<string, unknow
             };
         }
 
-        if (isBuiltinSearch && searchProvider === "deepseek") {
-            try {
-                const payload = JSON.parse(resText) as { results?: Array<{
-                    title?: string; url?: string; snippet?: string; summary?: string; content?: string; date?: string; site_name?: string;
-                }> };
-                const results = Array.isArray(payload.results) ? payload.results.slice(0, 5) : [];
-                resText = results.length
-                    ? results.map((item, index) => {
-                        const summary = String(item.summary || item.snippet || item.content || "").trim().slice(0, 420);
-                        return [
-                            `[${index + 1}] ${item.title || "搜索结果"}`,
-                            item.site_name ? `来源：${item.site_name}` : "",
-                            item.date ? `发布时间：${item.date}` : "",
-                            item.url ? `链接：${item.url}` : "",
-                            summary ? `摘要：${summary}` : "",
-                        ].filter(Boolean).join("\\n");
-                    }).join("\\n\\n")
-                    : "DeepSeek 搜索没有返回匹配结果。";
-            } catch {
-                // Keep the upstream response intact so the normal error/result path can explain it.
+        if (isBuiltinSearch) {
+            const parsed = parseSearchResponse(searchProvider, resText);
+            if (parsed.error) {
+                return { name: tool.name, success: false, error: parsed.error };
             }
+            resText = formatSearchResults(searchProvider, parsed.results);
         }
 
         const { text: processed, attachments } = await replaceBase64WithRefs(resText, signal);

@@ -12,6 +12,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import { hydrateKvDb } from "@/lib/kv-db";
 import { addChatContact, createOrGetSession, hydrateChatStorage, loadChatContacts, loadChatMessages, loadChatSessions, resolveSessionCharacterId, type ChatMessage, type ChatSession } from "@/lib/chat-storage";
 import { generateOfflineChatCompletion } from "@/lib/chat-engine";
+import { LIFE_SCENE_OUTPUT_CONTRACT_PROMPT } from "@/lib/builtin-app-prompts";
 import { extractDsmlToolCalls } from "@/lib/dsml-tool-calls";
 import { executeToolCalls, formatToolResults } from "@/lib/tool-executor";
 import { mergeImportedLifeLocations, parseImportedLifeLocations } from "@/lib/life/life-location-import";
@@ -38,6 +39,7 @@ import { describeLifeOutputIssues, parseLifeOutput, validateLifeOutput, type Lif
 import { buildLifeSceneResponderQueue, evaluateEncounterAwareness, findLifeSceneForLocation, mergeLifeSceneParticipants } from "@/lib/life/life-engine";
 import { evaluateLifeAutonomyWindow, chooseLifeAutonomyCharacter, notifyLifeSceneMessage, LIFE_AUTONOMY_TICK_MS } from "@/lib/life/life-autonomy";
 import { armLifeSceneProactiveBailout, cancelLifeSceneProactiveBailouts } from "@/lib/push-bailout-client";
+import { LIFE_CLOUD_PROACTIVE_ENABLED } from "@/lib/life/life-proactive-flags";
 import { setLifeSceneForegroundLease } from "@/lib/life/life-scheduler-coordinator";
 import { clearActiveLifeSceneTurn, recoverPendingLifeSceneTurns, savePendingLifeSceneTurns, setActiveLifeSceneTurn, type PendingLifeSceneTurn } from "@/lib/life/life-scene-turn-queue";
 
@@ -460,7 +462,8 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
   const [imageObjectUrls, setImageObjectUrls] = useState<Record<string,string>>({});
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
   const [imageViewerOpen, setImageViewerOpen] = useState(false);
-  const [imageParticipantIds, setImageParticipantIds] = useState<string[]>([]);
+  const [imageRegenerateTarget, setImageRegenerateTarget] = useState<LifeSceneImage | null>(null);
+  const [imageRegeneratePrompt, setImageRegeneratePrompt] = useState("");
   const autoImageSceneRef = useRef<string | null>(null);
   const resolveLifeCharacterId = (rawId: string) => {
     if (characters.some(character => character.id === rawId)) return rawId;
@@ -753,7 +756,14 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     let repaired = false;
     try {
       const onlineHistory = loadChatMessages(input.session.id).filter(message => message.status !== "failed" && !message.isRetracted);
-      const requestHistory = [...onlineHistory, input.promptMessage];
+      // 现场描述是生活系统的核心输出，不能取决于预设里有没有启用对应条目：
+      // 这里每轮都把输出协议直接附在本回合的提示里（预设里重复也无害，模型看的是同一份规则）。
+      const contractPromptMessage: ChatMessage = {
+        ...input.promptMessage,
+        id: id("life-contract"),
+        content: [input.promptMessage.content, LIFE_SCENE_OUTPUT_CONTRACT_PROMPT].join("\n\n"),
+      };
+      const requestHistory = [...onlineHistory, contractPromptMessage];
       let result = await generateOfflineChatCompletion(input.session, requestHistory, requestOptions);
       // DeepSeek 有时把工具调用写成 DSML 标记塞进正文。这里把调用取出来真正执行，
       // 再把结果交给模型续写本轮 JSON；否则标记会被生活解析器拆成一串对白气泡。
@@ -771,10 +781,10 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           toolSummary = "工具执行失败：" + (error instanceof Error ? error.message : String(error));
         }
         const toolFollowUp: ChatMessage = {
-          ...input.promptMessage,
+          ...contractPromptMessage,
           id: id("life-tool-followup"),
           content: [
-            input.promptMessage.content,
+            contractPromptMessage.content,
             "【工具执行结果】",
             toolSummary || "（没有返回可见结果）",
             "工具已经由系统执行完毕。请基于结果输出本轮生活现场 JSON；不要再输出任何工具调用标记（DSML、action_xxx、function_calls）。",
@@ -792,10 +802,10 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       if (issues.length > 0 && settings.enableLifeFormatRepair !== false && !input.signal?.aborted) {
         repaired = true;
         const repairPrompt: ChatMessage = {
-          ...input.promptMessage,
+          ...contractPromptMessage,
           id: id("life-format-repair"),
           content: [
-            input.promptMessage.content,
+            contractPromptMessage.content,
             "【格式修复】你上一轮输出不符合生活现场 JSON 协议。",
             "问题：" + describeLifeOutputIssues(issues),
             "上一轮原始输出：",
@@ -1236,42 +1246,6 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     commit(next);
     setNotice(moved.length ? "已按当前日程同步 " + moved.length + " 位角色的位置与场景。" : "所有角色的实际位置已与当前日程一致。");
   }, [commit]);
-
-  const armProactiveNow = useCallback(async () => {
-    if (!settings.enabled || !settings.enableCharacterAutonomy || settings.enableProactiveSceneMessages === false) {
-      setNotice("请先启用生活系统、角色自主行动和主动消息，再挂起后台主动任务。");
-      return;
-    }
-    const player = stateRef.current.actorStates.find(actor => actor.ownerType === "player" && actor.ownerId === PLAYER_ID);
-    const scene = player?.actualLocationId
-      ? findLifeSceneForLocation(stateRef.current.scenes, player.actualLocationId, player.actualLocationName ?? undefined)
-      : undefined;
-    if (!scene || (scene.status !== "active" && scene.status !== "paused")) { setNotice("请先进入地点。"); return; }
-    const candidateId = scene.participants.find(participant => participant.ownerType === "character")?.ownerId;
-    const character = characters.find(item => item.id === candidateId) ?? characters[0];
-    if (!character) { setNotice("暂无可用角色。"); return; }
-    const session = createLifeChatSession(character.id, character.name);
-    const result = await armLifeSceneProactiveBailout({
-      sessionId: session.id,
-      sceneId: scene.id,
-      characterId: character.id,
-      characterName: character.name,
-      prompt: [
-        "当前地点：" + scene.locationName,
-        "角色：" + character.name,
-        
-      ].filter(Boolean).join("\n\n"),
-      appId: "life",
-      appTags: lifeAppTags("autonomy"),
-      executeAtMs: Date.now() + 60_000,
-      repeat: { intervalMs: 20 * 60_000, remaining: 3 },
-      source: "manual",
-    });
-    recordLifeDiagnostic({ source: "主动调度", event: result.ok ? "手动主动任务已挂载" : "手动主动任务挂载失败", status: result.ok ? "ok" : "error", detail: result.ok ? "手动主动消息预约已提交。" : result.reason, meta: { sceneId: scene.id, characterId: character.id, sessionId: session.id } });
-    setNotice(result.ok
-      ? "已挂起一条主动消息；1 分钟后由服务端生成。可在「主动消息排期」查看。"
-      : "挂起失败：" + result.reason);
-  }, [characters, lifeAppTags, settings.enabled, settings.enableCharacterAutonomy, settings.enableProactiveSceneMessages]);
 
   const patchSettings = (patch: Partial<LifeEngineSettings>) => commit({ ...stateRef.current, settings: { ...stateRef.current.settings, ...patch } });
   const actorNow = (actor: ActorChoice) => resolveActorLifeNow(getActorClock(state, actor.ownerType, actor.ownerId));
@@ -1930,7 +1904,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       const latest = stateRef.current;
       const latestScene = latest.scenes.find(item => item.id === sceneId);
       if (!latestScene) throw new Error("生成期间当前场景已不存在，未覆盖其他场景。");
-      commit({ ...latest, scenes: latest.scenes.map(item => item.id === sceneId ? { ...item, currentDescription: description, updatedAt: new Date().toISOString() } : item) });
+      commit({ ...latest, scenes: latest.scenes.map(item => item.id === sceneId ? { ...item, currentDescription: description, imageBrief: undefined, updatedAt: new Date().toISOString() } : item) });
       setNotice("已更新现场描述。");
     } catch (error) {
       setNotice("整理现场描述失败：" + (error instanceof Error ? error.message : "未知错误"));
@@ -1946,6 +1920,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
 
   const sceneImageRecords = activeScene?.images ?? [];
   const sceneViewerImages = [...sceneImageRecords].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const viewedSceneImage = imageViewerOpen ? sceneViewerImages[imageViewerIndex] : undefined;
   useEffect(() => {
     let alive = true;
     const urls: Record<string,string> = {};
@@ -1978,47 +1953,92 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     setImageViewerIndex(0);
   }, [activeScene?.id]);
 
+  // 只根据当前现场描述识别谁真的参与了这一轮画面；在场但没写进描述的人不画。
+  const detectImageParticipantIds = (description: string): string[] => {
+    const text = description.trim();
+    if (!text) return [];
+    const ids = characters
+      .filter(character => character.name?.trim() && text.includes(character.name.trim()))
+      .map(character => character.id);
+    // 描述里出现“我/玩家/用户/主人”才把用户本人画进去。
+    if (text.includes("我") || text.includes("玩家") || text.includes("用户") || text.includes("主人")) {
+      ids.unshift("__user__");
+    }
+    return [...new Set(ids)];
+  };
+
+  /** AI 的生图简报优先：participants 是它明确列出的出镜人，不再靠名字猜。 */
+  const resolveImageBriefParticipantIds = (brief?: { prompt: string; participants: string[] }): string[] => {
+    if (!brief?.participants?.length) return [];
+    const ids = brief.participants.map(name => {
+      const trimmed = name.trim();
+      if (trimmed === "用户本人" || trimmed === "你" || trimmed === "用户" || trimmed === "玩家" || trimmed === "主人" || trimmed === playerName) return "__user__";
+      return characters.find(character => character.name?.trim() === trimmed)?.id || "";
+    }).filter(Boolean);
+    return [...new Set(ids)];
+  };
+
+  const autoImageParticipantIds = (): string[] => {
+    const brief = activeScene?.imageBrief;
+    if (brief && (brief.participants.length > 0 || brief.prompt.trim())) {
+      return resolveImageBriefParticipantIds(brief);
+    }
+    return detectImageParticipantIds(activeScene?.currentDescription || "");
+  };
+
   const buildSceneImagePrompt = (participantIds: string[], customPrompt: string) => {
     const imageSettings = loadImageGenerationSettings();
+    const userSelected = participantIds.includes("__user__") || participantIds.includes(PLAYER_ID);
+    const selectedCharacterIds = participantIds.filter(id => id !== "__user__" && id !== PLAYER_ID);
+    const selectedNames = [
+      ...(userSelected ? [playerName || "用户本人"] : []),
+      ...selectedCharacterIds.map(id => characters.find(character => character.id === id)?.name || id),
+    ];
+    const sceneStatus = activeScene?.participants.filter(participant =>
+      participantIds.includes(participant.ownerType === "player" ? "__user__" : participant.ownerId),
+    ).map(participant => {
+      const actor = actors.find(item => item.ownerId === participant.ownerId && item.ownerType === participant.ownerType);
+      return (actor?.name || (participant.ownerType === "player" ? "用户本人" : participant.ownerId)) + "正在" + participant.activity;
+    }).join("；") || (selectedNames.length ? selectedNames.join("、") + "在画面中" : "只描写环境，不出现角色");
+    const sceneText = customPrompt.trim() || activeScene?.currentDescription?.trim() || "";
     const parts = [
       "为虚拟生活场景生成一张单帧画面，不是拼贴、漫画分格或文字海报。",
       "当前场景："+(activeScene?.locationName || selectedLocation?.name || "日常场景"),
-      "场景状态："+(activeScene?.participants.map(p=>{const actor=actors.find(a=>a.ownerId===p.ownerId&&a.ownerType===p.ownerType);return (actor?.name||p.ownerId)+"正在"+p.activity;}).join("；") || playerActivity),
-      activeScene?.currentDescription?.trim() ? "当前现场描述（独立于地点固定描写，依据本场景真实记录保持连续性）："+activeScene.currentDescription.trim() : "",
-      participantIds.includes(PLAYER_ID) && imageSettings.characterReferences?.["__user__"]?.featurePrompt?.trim() ? "玩家固定外观："+imageSettings.characterReferences["__user__"].featurePrompt.trim() : "",
-      participantIds.includes(PLAYER_ID) && imageSettings.characterReferences?.["__user__"]?.assetId ? "用户本人使用人物身份参考图保持身份；不要把用户与角色混为一人，也不要复制参考图的服装或站位。" : "",
-      ...participantIds.map(pid=>{
-        const char=characters.find(item=>item.id===pid);
+      "场景状态："+sceneStatus,
+      sceneText ? "当前画面（以这段描述为准）："+sceneText : "",
+      userSelected && imageSettings.characterReferences?.["__user__"]?.featurePrompt?.trim() ? "玩家固定外观："+imageSettings.characterReferences["__user__"].featurePrompt.trim() : "",
+      userSelected && imageSettings.characterReferences?.["__user__"]?.assetId ? "用户本人使用人物身份参考图保持身份；不要把用户与角色混为一人，也不要复制参考图的服装或站位。" : "",
+      ...selectedCharacterIds.map(characterId => {
+        const char=characters.find(item=>item.id===characterId);
         if(!char)return "";
         const ref=imageSettings.characterReferences?.[char.id];
         return char.name+"的角色身份与稳定外观（服装、姿态和站位随当前场景变化）："+[char.persona,ref?.featurePrompt].filter(Boolean).join("；");
       }),
+      "画面中只出现："+(selectedNames.length ? selectedNames.join("、") : "不要出现任何角色，只画场景")+"；不要画出未列出的角色。",
       settings.sceneImageStyle,
-      customPrompt.trim(),
+      sceneImagePrompt.trim(),
     ];
     return parts.filter(Boolean).join("\n");
   };
 
-  const generateSceneImages = async (options?: { prompt?: string; participantIds?: string[]; count?: number; autoFingerprint?: string }) => {
+  const generateSceneImages = async (options?: { prompt?: string; participantIds?: string[]; count?: number; autoFingerprint?: string; replaceImageId?: string }) => {
     if (!activeScene || sceneImageBusy) return;
     const imageSettings = loadImageGenerationSettings();
     if (!imageSettings.enabled) { setNotice("请先到「设置 → 生图设置」启用并配置生图 API。"); return; }
-    const participantIds = options?.participantIds ?? (imageParticipantIds.length
-      ? imageParticipantIds
-      : [
-          ...(activeScene.participants.some(participant => participant.ownerType === "player" && participant.ownerId === PLAYER_ID)
-            ? [PLAYER_ID] : []),
-          ...activeScene.participants.filter(participant => participant.ownerType === "character").map(participant => participant.ownerId),
-        ]);
-    const prompt = buildSceneImagePrompt(participantIds, options?.prompt ?? sceneImagePrompt);
+    const requestedIds = options?.participantIds ?? autoImageParticipantIds();
+    // 画面里只画当前现场描述/生图简报真正写到的人；在场但没参与这一帧的角色不传入。
+    const participantIds = Array.from(new Set(requestedIds.map(id => id === PLAYER_ID ? "__user__" : id)))
+      .filter(id => id === "__user__" || characters.some(character => character.id === id));
+    const imageText = (options?.prompt ?? activeScene?.imageBrief?.prompt ?? activeScene?.currentDescription ?? "").trim();
+    const prompt = buildSceneImagePrompt(participantIds, imageText);
     const count = Math.max(1,Math.min(4,options?.count ?? settings.sceneImageCount));
     setSceneImageBusy(true);
     setNotice("正在生成场景图…");
     const generated: LifeSceneImage[] = [];
     try {
-      const referenceCharacterId = participantIds.find(pid => pid !== PLAYER_ID && characters.some(character => character.id === pid));
-      const characterIds = participantIds.filter(pid => pid !== PLAYER_ID && characters.some(character => character.id === pid));
-      const explicitParticipants = participantIds.map(pid => pid === PLAYER_ID ? "__user__" : pid);
+      const referenceCharacterId = participantIds.find(pid => pid !== "__user__" && characters.some(character => character.id === pid));
+      const characterIds = participantIds.filter(pid => pid !== "__user__" && characters.some(character => character.id === pid));
+      const explicitParticipants = participantIds;
       for(let index=0;index<count;index++){
         const result = await generateImageFromConfiguredApi({
           description: prompt+(count>1?"\n画面方案："+(index+1)+"，请在同一场景和角色外观基础上尝试不同自然构图。":""),
@@ -2028,14 +2048,11 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           appId: "life",
         });
         if(!result) throw new Error("生图服务未返回图片，请检查 API 配置和启用状态。");
-        generated.push({id:id("scene-image"),sceneId:activeScene.id,mediaRef:result.mediaRef,prompt:result.prompt,participantIds:[...participantIds],createdAt:new Date().toISOString(),status:"active",alt:activeScene.locationName+"场景图"});
+        generated.push({id:id("scene-image"),sceneId:activeScene.id,mediaRef:result.mediaRef,prompt:result.prompt,customPrompt:imageText,participantIds:[...participantIds],createdAt:new Date().toISOString(),status:"active",alt:activeScene.locationName+"场景图"});
       }
       const latest=stateRef.current;
       const scene=latest.scenes.find(item=>item.id===activeScene.id);
       if(scene){
-        // 自动生图不再归档旧图：相册要能看到这个场景的全部生图历史。
-        // 之前每次自动生成把旧图标记 archived，缩略图永远只剩最新一张。
-        const updated={...scene,images:[...(scene.images??[]),...generated],lastAutoImageFingerprint:options?.autoFingerprint ?? scene.lastAutoImageFingerprint,updatedAt:new Date().toISOString()};
         const imageMessages: LifeSceneMessage[] = generated.map(image => withLifeSceneVisibility({
           id: "scene-image-message-" + image.id,
           sceneId: image.sceneId,
@@ -2048,14 +2065,37 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           imageId: image.id,
           createdAt: image.createdAt,
         }, scene));
+        const replaceImageId = options?.replaceImageId;
+        const oldImages = scene.images ?? [];
+        const replaced = replaceImageId ? oldImages.find(image => image.id === replaceImageId) : undefined;
+        // 重新生成时替换原图；普通生成仍然追加，保留相册历史。
+        const nextImages = replaceImageId
+          ? oldImages.flatMap(image => image.id === replaceImageId ? [generated[0]] : [image]).concat(generated.slice(1))
+          : [...oldImages, ...generated];
+        const updated={...scene,images:nextImages,lastAutoImageFingerprint:options?.autoFingerprint ?? scene.lastAutoImageFingerprint,updatedAt:new Date().toISOString()};
+        const nextMessages = [
+          ...latest.sceneMessages.filter(message => !(replaceImageId && message.imageId === replaceImageId)),
+          ...imageMessages,
+        ];
         commit({
           ...latest,
           scenes: latest.scenes.map(item=>item.id===scene.id?updated:item),
-          sceneMessages: [...latest.sceneMessages, ...imageMessages],
+          sceneMessages: nextMessages,
         });
-        const orderedImages = [...(scene.images ?? []), ...generated].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        if (replaced) {
+          const oldUrl = imageObjectUrls[replaced.id];
+          if (oldUrl) URL.revokeObjectURL(oldUrl);
+          setImageObjectUrls(previous => {
+            const copy = { ...previous };
+            delete copy[replaced.id];
+            return copy;
+          });
+          await deleteMediaRef(replaced.mediaRef);
+        }
+        const orderedImages = [...nextImages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         setImageViewerIndex(Math.max(0, orderedImages.findIndex(image => image.id === generated[0]?.id)));
-        setNotice("场景图已生成。");
+        if (replaceImageId) setImageViewerOpen(true);
+        setNotice(replaceImageId ? "场景图已重新生成。" : "场景图已生成。");
       }
     } catch(error) {
       await Promise.all(generated.map(image=>deleteMediaRef(image.mediaRef)));
@@ -2063,6 +2103,13 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       recordLifeDiagnostic({ source: "生活生图", event: "场景生图失败", status: "error", detail: detail.slice(0, 300), meta: { sceneId: activeScene?.id, prompt: prompt.slice(0, 500) } });
       setNotice("场景图生成失败："+(error instanceof Error?error.message:"未知错误")+"；本轮未完成的图片已清理，旧图库未受影响。（原因已写入诊断）");
     } finally { setSceneImageBusy(false); }
+  };
+
+  const openImageRegenerate = (image: LifeSceneImage) => {
+    setImageRegenerateTarget(image);
+    // 回填这张图上一轮真正用的画面描述（生图简报优先），用户只改画面，不重写角色名单。
+    setImageRegeneratePrompt(image.customPrompt?.trim() || activeScene?.imageBrief?.prompt?.trim() || activeScene?.currentDescription?.trim() || image.alt || "");
+    setImageViewerOpen(false);
   };
 
   const setSceneImageAsBackground = async (imageId: string) => {
@@ -2303,7 +2350,12 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         next = appendLifeTimelineEntry(next, { category: "action", title: character.name + "的行动", details: actionText, actorId: character.id, actorName: character.name, locationName: scene.locationName, sceneId: scene.id, sourceId: actionMessage?.id || targetMessage.id });
       }
       next = rebuildSceneDialogueTimeline(next, scene.id, latest.settings.sceneRecordBatchSize ?? 10);
-      if (parsed.sceneDescription.trim()) next = { ...next, scenes: next.scenes.map(item => item.id === scene.id ? { ...item, currentDescription: parsed.sceneDescription.trim(), updatedAt: new Date().toISOString() } : item) };
+      if (parsed.sceneDescription.trim() || parsed.imageBrief) next = { ...next, scenes: next.scenes.map(item => item.id === scene.id ? {
+        ...item,
+        ...(parsed.sceneDescription.trim() ? { currentDescription: parsed.sceneDescription.trim() } : {}),
+        ...(parsed.imageBrief ? { imageBrief: { ...parsed.imageBrief, updatedAt: new Date().toISOString() } } : {}),
+        updatedAt: new Date().toISOString(),
+      } : item) };
       commit(next);
       setNotice("已重新生成。");
     } catch (error) {
@@ -2425,9 +2477,8 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         proactiveAttemptAtRef.current[activeScene.id] = now;
         const firstDelay = getRandomIntervalMs();
         proactiveNextAtRef.current[activeScene.id] = now + firstDelay;
-        // Arm one server-side turn while the WebView is alive. If the app is killed,
-        // push-generate can still generate and notify at the scheduled time.
-        const candidate = pickCandidate();
+        // 云端后台主动消息已暂停时不再挂服务端预约；前台自主回合仍按本地时钟运行。
+        const candidate = LIFE_CLOUD_PROACTIVE_ENABLED ? pickCandidate() : null;
         if (candidate) {
           const { character, session } = candidate;
           void armLifeSceneProactiveBailout({
@@ -2470,7 +2521,8 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       if (!lifeTurn) return;
       // Replace only the old foreground one-shot fallbacks before starting a local turn.
       // The independent 20-minute schedule chain stays armed and defers against the foreground lease.
-      await cancelLifeSceneProactiveBailouts(activeScene.id, candidateIds);
+      // 云端后台预约已暂停时没有任何 life-scene 行可撤，跳过这次 DELETE。
+      if (LIFE_CLOUD_PROACTIVE_ENABLED) await cancelLifeSceneProactiveBailouts(activeScene.id, candidateIds);
       proactiveAttemptAtRef.current[activeScene.id] = now;
       proactiveNextAtRef.current[activeScene.id] = now + getRandomIntervalMs();
       proactiveLastSpeakerRef.current[activeScene.id] = character.id;
@@ -2518,7 +2570,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         // when the app returns, it rebuilds a new snapshot from current scene state.
         const latestState = stateRef.current;
         const stillActiveScene = latestState.scenes.find(item => item.id === activeScene.id && item.status === "active");
-        if (!disposed && stillActiveScene && latestState.settings.enabled
+        if (LIFE_CLOUD_PROACTIVE_ENABLED && !disposed && stillActiveScene && latestState.settings.enabled
           && latestState.settings.enableCharacterAutonomy
           && latestState.settings.enableProactiveSceneMessages !== false) {
           const nextCandidate = pickCandidate();
@@ -2861,6 +2913,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       structuredNext = { ...structuredNext, scenes: structuredNext.scenes.map(item => item.id === turnScene.id ? {
         ...item,
         ...(parsed.sceneDescription.trim() ? { currentDescription: parsed.sceneDescription.trim() } : {}),
+        ...(parsed.imageBrief ? { imageBrief: { ...parsed.imageBrief, updatedAt: replyAt } } : {}),
         sceneDescriptionTurnCount: descriptionTurnCount,
         updatedAt: replyAt,
       } : item) };
@@ -4433,7 +4486,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         <div className="mb-1 flex shrink-0 items-center justify-between gap-2 border-b border-stone-200/60 px-1.5 py-1.5 sm:px-2 sm:py-2"><div className="min-w-0 flex-1"><p className="truncate text-base font-semibold text-stone-800">{activeScene ? activeScene.locationName : "还没有正在进行的场景"}</p><p className="truncate text-[11px] text-stone-500">{activeScene ? `${activeScene.participants.length} 位在场 · ${state.locations.find(location => location.id === activeScene.locationId)?.atmosphere || "生活现场"}` : "先从地点列表选择一个地点。"}</p></div><div className="flex shrink-0 items-center gap-2"><button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); transitionSceneAction(() => { setSceneView(false); setTab("home"); setLocationDossierOpen(false); }); }} className="relative z-[100] isolate pointer-events-auto inline-flex min-h-11 min-w-[112px] touch-manipulation select-none cursor-pointer items-center justify-center gap-1 rounded-xl border border-stone-300 bg-white px-2 py-2 text-xs font-semibold text-stone-700 shadow-sm active:scale-[0.98]"><ArrowLeft size={16} className="pointer-events-none" aria-hidden/><span>返回地点列表</span></button>{activeScene && <button type="button" onClick={(event)=>{event.preventDefault();event.stopPropagation();transitionSceneAction(() => {const now=new Date().toISOString();const wasPaused=activeScene.status==="paused";const returnNarrationId=wasPaused?id("turn"):undefined;let next={...stateRef.current,scenes:stateRef.current.scenes.map(scene=>scene.id===activeScene.id?{...scene,status:(wasPaused?"active":"paused") as "active"|"paused",updatedAt:now}:{...scene,status:scene.status==="active"?"paused" as const:scene.status})};next=appendLifeTimelineEntry(next,{category:"scene",title:(wasPaused?"你回到了":"你暂时离开了")+activeScene.locationName,details:wasPaused?"继续之前的场景，保留原有互动记录。":"场景已暂停；再次点击继续时才在现场添加返回旁白。",actorName:playerName,locationName:activeScene.locationName,sceneId:activeScene.id,sourceId:returnNarrationId});if(wasPaused){const narration:LifeSceneMessage=withLifeSceneVisibility({id:returnNarrationId??id("turn"),sceneId:activeScene.id,speakerType:"player",speakerId:PLAYER_ID,speakerName:"场景旁白",role:"system",action:"你回到了"+activeScene.locationName+"。先前的场景与互动仍在继续。",dialogue:"",createdAt:now},activeScene);next={...next,sceneMessages:[...next.sceneMessages,narration]};}commit(next);setNotice(wasPaused?"已回到原场景；返回记录以旁白形式加入聊天。":"你暂时离开了场景；再次点继续时才会添加返回旁白。")})}} className="relative z-[100] isolate pointer-events-auto inline-flex min-h-11 min-w-[104px] touch-manipulation select-none items-center justify-center gap-1 rounded-xl border border-stone-300 bg-white px-2 py-2 text-xs font-semibold shadow-sm active:scale-[0.98]">{activeScene.status==="active"?<><Pause size={14} className="pointer-events-none" aria-hidden/><span>暂时离开</span></>:<><Play size={14} className="pointer-events-none" aria-hidden/><span>回到场景</span></>}</button>}</div></div>
         <details open={!activeScene} className="mb-1 shrink-0 rounded-xl border border-stone-200/70 bg-white/65"><summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-stone-600">场景设置 · {activeScene ? activeScene.locationName : "选择地点并开始互动"}</summary><div className="max-h-[45dvh] overflow-y-auto overscroll-contain touch-pan-y px-3 pb-3 sm:px-4" style={{ WebkitOverflowScrolling: "touch" }}>
           <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-            {activeScene && <div className="mt-3"><label className="block text-sm font-medium text-stone-700">当前现场描述（用于后续生图）<textarea value={activeScene.currentDescription ?? ""} onChange={event=>{const description=event.target.value;const latest=stateRef.current;const scene=latest.scenes.find(item=>item.id===activeScene.id);if(!scene)return;const next={...latest,scenes:latest.scenes.map(item=>item.id===scene.id?{...item,currentDescription:description,updatedAt:new Date().toISOString()}:item)};commit(next);}} rows={3} placeholder="AI 根据原始行动与对白整理当前现场；也可以在这里手动修正。" className="mt-1.5 w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-normal"/></label><button type="button" disabled={sceneDescriptionBusy || busy} onClick={()=>void summarizeCurrentScene()} className="mt-2 w-full rounded-xl border border-[var(--life-accent)]/40 bg-white px-3 py-2 text-xs font-medium text-[var(--life-accent)] disabled:opacity-50">{sceneDescriptionBusy ? "正在整理现场描述…" : "根据原始记录更新现场描述"}</button></div>}
+            {activeScene && <div className="mt-3"><label className="block text-sm font-medium text-stone-700">当前现场描述（用于后续生图）<textarea value={activeScene.currentDescription ?? ""} onChange={event=>{const description=event.target.value;const latest=stateRef.current;const scene=latest.scenes.find(item=>item.id===activeScene.id);if(!scene)return;const next={...latest,scenes:latest.scenes.map(item=>item.id===scene.id?{...item,currentDescription:description,imageBrief:undefined,updatedAt:new Date().toISOString()}:item)};commit(next);}} rows={3} placeholder="AI 根据原始行动与对白整理当前现场；也可以在这里手动修正。" className="mt-1.5 w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-normal"/></label><button type="button" disabled={sceneDescriptionBusy || busy} onClick={()=>void summarizeCurrentScene()} className="mt-2 w-full rounded-xl border border-[var(--life-accent)]/40 bg-white px-3 py-2 text-xs font-medium text-[var(--life-accent)] disabled:opacity-50">{sceneDescriptionBusy ? "正在整理现场描述…" : "根据原始记录更新现场描述"}</button></div>}
            <label className="block text-sm font-medium">当前地点
               {/* 地点多了以后原生下拉没法用：改成按钮打开可搜索的「前往地点」弹层。
                   弹层里点选地点会直接带着勾选的同行角色进入现场。 */}
@@ -4490,7 +4543,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
            <details className="mb-1 shrink-0 rounded-xl border border-stone-200/70 bg-white/50 px-2 py-1.5">
              <summary className="cursor-pointer list-none text-xs text-stone-500">场景相册 · {sceneImageRecords.filter(image=>image.status==="active").length} 张 · 生图</summary>
              <div className="mt-2 flex items-center justify-end gap-3">
-               <button type="button" disabled={sceneImageBusy} onClick={()=>void generateSceneImages({count:1,participantIds:imageParticipantIds.length?imageParticipantIds:activeScene.participants.filter(p=>p.ownerType==="character").map(p=>p.ownerId),prompt:sceneImagePrompt})} className="inline-flex items-center gap-2 rounded-xl bg-[var(--life-accent)] px-3 py-2 text-xs font-medium text-white disabled:opacity-50"><Sparkles size={14}/>{sceneImageBusy?"正在生成…":"生成场景"}</button>
+               <button type="button" disabled={sceneImageBusy} onClick={()=>void generateSceneImages({count:1})} className="inline-flex items-center gap-2 rounded-xl bg-[var(--life-accent)] px-3 py-2 text-xs font-medium text-white disabled:opacity-50"><Sparkles size={14}/>{sceneImageBusy?"正在生成…":"生成场景"}</button>
              </div>
              {sceneImageRecords.filter(image=>image.status==="active").length>0&&<div className="mt-2 flex gap-2 overflow-x-auto pb-1">{sceneImageRecords.filter(image=>image.status==="active").map((image,index)=><button type="button" key={image.id} onClick={()=>{setImageViewerIndex(sceneViewerImages.findIndex(item=>item.id===image.id));setImageViewerOpen(true);}} aria-label={`查看第 ${index+1} 张场景图`} className={`shrink-0 overflow-hidden rounded-xl border ${sceneViewerImages[imageViewerIndex]?.id===image.id?"border-[var(--life-accent)]":"border-stone-200"}`}>{imageObjectUrls[image.id]?<img src={imageObjectUrls[image.id]} alt={image.alt||"场景图"} className="h-16 w-16 object-cover"/>:<span className="grid h-16 w-16 place-items-center text-[10px] text-stone-400">加载中</span>}</button>)}</div>}{sceneImageRecords.filter(image=>image.status==="active").length>0&&<div className="mt-2 flex gap-2 overflow-x-auto pb-1">{sceneImageRecords.filter(image=>image.status==="active").map((image,index)=><button key={"bg-"+image.id} type="button" disabled={backgroundUploadBusy!==null} onClick={()=>void setSceneImageAsBackground(image.id)} className="shrink-0 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[10px] text-stone-600 disabled:opacity-50">{backgroundUploadBusy==="location"?"处理中…":`第 ${index+1} 张设为地点背景`}</button>)}</div>}
            </details>
@@ -4505,6 +4558,10 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           </form>
           {imageViewerOpen && sceneViewerImages[imageViewerIndex] && <div role="dialog" aria-modal="true" aria-label="场景图片查看器" className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-black/90 p-3 sm:p-6" onClick={() => setImageViewerOpen(false)}>
             <div className="absolute right-3 top-3 flex items-center gap-2">
+              {viewedSceneImage && <>
+                <button type="button" disabled={sceneImageBusy} onClick={event=>{event.stopPropagation();openImageRegenerate(viewedSceneImage);}} aria-label="重新生成这张场景图" className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white disabled:opacity-40"><RefreshCw size={18}/></button>
+                <button type="button" onClick={event=>{event.stopPropagation();if(window.confirm("永久删除这张图并清理媒体缓存？"))void removeSceneImage(viewedSceneImage.id);}} aria-label="删除这张场景图" className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white"><Trash2 size={18}/></button>
+              </>}
               <button type="button" onClick={event=>{event.stopPropagation();setImageViewerOpen(false);}} aria-label="关闭图片" className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white"><X size={20}/></button>
             </div>
             <div className="flex min-h-0 w-full max-w-5xl flex-1 items-center justify-center gap-2 sm:gap-5" onClick={event=>event.stopPropagation()}>
@@ -4516,6 +4573,28 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
               <span>{imageViewerIndex+1} / {sceneViewerImages.length}</span>
               <span>{sceneViewerImages[imageViewerIndex].alt || "场景图片"}</span>
               <button type="button" onClick={()=>void downloadSceneImage(sceneViewerImages[imageViewerIndex])} className="rounded-full bg-white/15 px-3 py-2 text-white">下载原图</button>
+            </div>
+          </div>}
+          {imageRegenerateTarget && <div role="dialog" aria-modal="true" aria-label="重新生成场景图" className="fixed inset-0 z-[130] flex items-center justify-center bg-black/45 p-4" onClick={() => setImageRegenerateTarget(null)}>
+            <div className="w-full max-w-lg rounded-2xl bg-white p-4 shadow-xl" onClick={event => event.stopPropagation()}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-stone-800">重新生成场景图</h3>
+                <button type="button" aria-label="关闭" onClick={() => setImageRegenerateTarget(null)} className="grid h-8 w-8 place-items-center rounded-full bg-stone-100 text-stone-500"><X size={16}/></button>
+              </div>
+              <textarea value={imageRegeneratePrompt} onChange={event => setImageRegeneratePrompt(event.target.value)} rows={5} placeholder="按上一张图的提示词调整画面…" className="w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm leading-relaxed" />
+              <div className="mt-3 text-xs text-stone-500">
+                出镜：{(() => {
+                  const saved = (imageRegenerateTarget.participantIds || []).map(id => id === PLAYER_ID ? "__user__" : id);
+                  const ids = saved.length ? saved : autoImageParticipantIds();
+                  const names = ids.map(id => id === "__user__" ? (playerName || "用户本人") : (characters.find(character => character.id === id)?.name || id));
+                  return names.length ? names.join("、") : "仅场景，不画角色";
+                })()}
+                <span className="mt-1 block text-[10px] text-stone-400">出镜人物来自这张图的生图简报，不需要手动勾选。</span>
+              </div>
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" onClick={() => setImageRegenerateTarget(null)} className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-600">取消</button>
+                <button type="button" disabled={sceneImageBusy || !imageRegeneratePrompt.trim()} onClick={() => { const target = imageRegenerateTarget; setImageRegenerateTarget(null); const saved = (target.participantIds || []).map(id => id === PLAYER_ID ? "__user__" : id); void generateSceneImages({ count: 1, prompt: imageRegeneratePrompt, participantIds: saved.length ? saved : autoImageParticipantIds(), replaceImageId: target.id }); }} className="rounded-xl bg-[var(--life-accent)] px-3 py-2 text-xs font-medium text-white disabled:opacity-40">{sceneImageBusy ? "生成中…" : "重新生成"}</button>
+              </div>
             </div>
           </div>}
         </>}
@@ -4936,7 +5015,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
             <Toggle checked={settings.generateSpecialEvents} onChange={v=>patchSettings({generateSpecialEvents:v})} label="允许偶发特殊事件"/>
             <Toggle checked={settings.enableCoincidences} onChange={v=>patchSettings({enableCoincidences:v})} label="启用偶遇与注意力判断" hint="关闭后场景仍可互动，但不做随机偶遇判断。"/>
             <Toggle checked={settings.enableCharacterAutonomy} onChange={v=>patchSettings({enableCharacterAutonomy:v})} label="允许角色自主行动"/>
-            <Toggle checked={settings.enableProactiveSceneMessages !== false} onChange={v=>patchSettings({enableProactiveSceneMessages:v})} label="后台主动消息" hint="App 在后台或被清后，仍按日程让角色主动发消息；需要部署离线推送。"/>
+            <Toggle checked={settings.enableProactiveSceneMessages !== false} onChange={v=>patchSettings({enableProactiveSceneMessages:v})} label="后台主动消息" hint="当前版本已暂停云端后台预约，不会再创建服务端 life-scene 任务；此开关只决定生活现场内的角色是否自主开口。"/>
             <div className="flex items-center justify-between gap-3 rounded-lg border border-stone-200/70 bg-white/60 px-3 py-2 text-xs text-stone-700">
               <span>主动消息间隔</span>
               <div className="flex items-center gap-1">
@@ -5076,7 +5155,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
               <label className="block text-sm">每次生成张数<select value={settings.sceneImageCount} onChange={e=>patchSettings({sceneImageCount:Number(e.target.value) as 1|2|3|4})} className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5"><option value={1}>1 张</option><option value={2}>2 张</option><option value={3}>3 张</option><option value={4}>4 张</option></select></label>
               <label className="block text-sm">场景画风<textarea value={settings.sceneImageStyle} onChange={e=>patchSettings({sceneImageStyle:e.target.value})} rows={2} className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm"/></label>
               <label className="block text-sm">场景画面补充描述<textarea value={sceneImagePrompt} onChange={e=>patchSettings({sceneImagePrompt:e.target.value})} rows={2} placeholder="例如：雨天咖啡店窗边，两个人捧着热饮。" className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm"/></label>
-              {activeScene&&<div><p className="mb-1 text-sm">本次画面角色</p><div className="flex flex-wrap gap-2">{activeScene.participants.map(p=>{const actor=actors.find(a=>a.ownerType===p.ownerType&&a.ownerId===p.ownerId);const checked=imageParticipantIds.length===0?p.ownerType==="character":imageParticipantIds.includes(p.ownerId);return <label key={p.ownerType+":"+p.ownerId} className="flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs"><input type="checkbox" checked={checked} onChange={e=>setImageParticipantIds(prev=>{const current=prev.length?prev:activeScene.participants.filter(item=>item.ownerType==="character").map(item=>item.ownerId);return e.target.checked?[...new Set([...current,p.ownerId])]:current.filter(id=>id!==p.ownerId)})}/>{actor?.name??p.ownerId}</label>;})}</div></div>}              {activeScene?.images?.some(image=>image.status==="archived")&&<div className="mt-3 border-t border-stone-200 pt-3"><p className="mb-2 text-sm font-medium">旧图归档 · 可恢复或删除</p><div className="space-y-2">{activeScene.images.filter(image=>image.status==="archived").map(image=><div key={image.id} className="flex items-center gap-2 rounded-xl bg-white/80 p-2">{imageObjectUrls[image.id]?<img src={imageObjectUrls[image.id]} alt={image.alt||""} className="h-12 w-12 rounded-lg object-cover"/>:<div className="h-12 w-12 rounded-lg bg-stone-100"/>}<span className="min-w-0 flex-1 truncate text-[11px] text-stone-500">{new Date(image.createdAt).toLocaleString("zh-CN")}</span><button type="button" onClick={()=>setSceneImageStatus(image.id,"active")} className="rounded-lg bg-stone-100 px-2 py-1.5 text-[11px]">恢复</button><button type="button" onClick={()=>{if(window.confirm("永久删除这张旧图并清理媒体缓存？"))void removeSceneImage(image.id)}} className="rounded-lg px-2 py-1.5 text-[11px] text-red-600">删除</button></div>)}</div></div>}
+              {activeScene&&<div><p className="mb-1 text-sm">本次画面角色</p><p className="text-xs text-stone-700">{(() => { const ids = autoImageParticipantIds(); const names = ids.map(id => id === "__user__" ? (playerName || "用户本人") : (characters.find(character => character.id === id)?.name || id)); return names.length ? names.join("、") : "仅场景，不画角色"; })()}</p><p className="mt-1 text-[10px] text-stone-400">由现场描述里的生图简报自动决定，不需要手动勾选。</p></div>}              {activeScene?.images?.some(image=>image.status==="archived")&&<div className="mt-3 border-t border-stone-200 pt-3"><p className="mb-2 text-sm font-medium">旧图归档 · 可恢复或删除</p><div className="space-y-2">{activeScene.images.filter(image=>image.status==="archived").map(image=><div key={image.id} className="flex items-center gap-2 rounded-xl bg-white/80 p-2">{imageObjectUrls[image.id]?<img src={imageObjectUrls[image.id]} alt={image.alt||""} className="h-12 w-12 rounded-lg object-cover"/>:<div className="h-12 w-12 rounded-lg bg-stone-100"/>}<span className="min-w-0 flex-1 truncate text-[11px] text-stone-500">{new Date(image.createdAt).toLocaleString("zh-CN")}</span><button type="button" onClick={()=>setSceneImageStatus(image.id,"active")} className="rounded-lg bg-stone-100 px-2 py-1.5 text-[11px]">恢复</button><button type="button" onClick={()=>{if(window.confirm("永久删除这张旧图并清理媒体缓存？"))void removeSceneImage(image.id)}} className="rounded-lg px-2 py-1.5 text-[11px] text-red-600">删除</button></div>)}</div></div>}
             </div>
           </div>
           <button onClick={()=>patchSettings({ ...DEFAULT_LIFE_ENGINE_SETTINGS })} className="mt-4 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm text-stone-600">恢复默认设置</button>

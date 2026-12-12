@@ -5,15 +5,16 @@
 // 海绵没有公开 API，这里的路径与字段来自 2026-11 的两份教程以及当日网页前端脚本，
 // 属于非官方适配；接口变了就按报错重新核对。
 
-export function normalizeHaimianCookie(raw: string): string {
-    return raw.trim().replace(/^cookie:\s*/i, "").replace(/[\r\n]+/g, "");
-}
+import { normalizeHaimianCookie } from "@/lib/haimian-cookie";
+
+// 保留原来的导出位置，调用方不需要改 import 路径。
+export { normalizeHaimianCookie };
 
 /**
  * 账号能用的音色：自己克隆的 + 平台官方的。status：2 训练完成，3 训练失败。
  * source：2 自己上传克隆，3 平台官方（2026-12 实测；官方音色也在这个列表里）。
  */
-export type HaimianVoice = { id: string; title: string; status: number; source: number };
+export type HaimianVoice = { id: string; title: string; status: number; source: number; previewVid?: string };
 
 /** 已导入海绵的参考歌曲；itemId 就是提交翻唱时用的 item_id。 */
 export type HaimianSong = { itemId: string; title: string; vid: string; durationSec: number; artist?: string };
@@ -96,6 +97,7 @@ export async function listHaimianVoices(cookie: string): Promise<HaimianVoice[]>
             title: readString(voice.title) || readString(voice.name) || "未命名音色",
             status: Number.isFinite(status) ? status : 0,
             source: Number.isFinite(source) ? source : 0,
+            previewVid: readString(voice.preview_vid) || undefined,
         }];
     }).sort((a, b) => Number(a.source !== 2) - Number(b.source !== 2));
 }
