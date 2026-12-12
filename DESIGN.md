@@ -62,4 +62,4 @@ Float is a personalised Android phone shell with many different mini-apps. A sin
 
 ## Current implementation alignment (2026-10-24)
 
-The design contract follows the current app architecture, not abandoned intermediate experiments. The photo wall is a panoramic scrapbook canvas with isolated browse/edit/placement/doodle modes. The life system preserves its established scene theme and separates narration/actions from dialogue. Watch Together remains portrait chat-first rather than a cinema/fullscreen/danmaku interface. See [the audited development diff timeline](./docs/从诊断开始的开发差异台账.md) for the evolution and the current cross-repository baseline.
+The design contract follows the current app architecture, not abandoned intermediate experiments. The photo wall is a panoramic scrapbook canvas with isolated browse/edit/placement/doodle modes. The life system preserves its established scene theme and separates narration/actions from dialogue. Watch Together remains portrait chat-first rather than a cinema/fullscreen/danmaku interface.

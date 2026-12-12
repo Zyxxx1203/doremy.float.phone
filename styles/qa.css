@@ -1,5 +1,4 @@
 /* ── 答疑 App：高级感黑灰色系 ─────────────────────────
-   Token 体系见 docs/qa-app-design-research.md 第一部分。
    全部变量 scope 在 .qa-app-shell 内，不污染全局。 */
 
 .qa-app-shell {

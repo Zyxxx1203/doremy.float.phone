@@ -7,7 +7,7 @@
  *
  * 行为：
  * 1. 以实验仓库工作区为准，把全部受版本控制的文件镜像到公开仓库（新增/覆盖/删除）；
- * 2. 白名单保留公开仓库独有的文档（DEVICE_SETUP_GUIDE.md、docs/本次功能同步说明.md），
+ * 2. 白名单保留公开仓库独有的文档（DEVICE_SETUP_GUIDE.md），
  *    这些文件不在实验仓库里，同步时原样保留；
  * 3. 永远不碰 .git、node_modules、.next、.env.local、.watch-cache、server.log；
  * 4. --dry-run 只打印将发生的变更，不写盘。
@@ -32,7 +32,6 @@ const sourceRoot = process.cwd();
 const targetRoot = path.resolve(target);
 const PRESERVE = new Set([
   "DEVICE_SETUP_GUIDE.md",
-  "docs/本次功能同步说明.md",
 ]);
 const SKIP_DIRS = new Set([".git", "node_modules", ".next", ".watch-cache", ".vercel", ".netlify"]);
 

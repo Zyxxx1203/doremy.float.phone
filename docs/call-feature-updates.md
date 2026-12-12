@@ -1,8 +1,7 @@
 # 通话功能增量更新（以 2026-10-08 三份文档为基准）
 
-> **基准点**：以下三份文档首次提交时（2026-10-08）的代码状态——
+> **基准点**：以下两份文档首次提交时（2026-10-08）的代码状态——
 > `e1645c1877` `docs/call-feature-porting-guide.md`、
-> `74f0fa8696` `docs/fork-changes-overview.md`、
 > `0aae544699` `docs/always-on-call-guide.md`。
 >
 > **范围**：此后所有与通话相关的提交（`37e5c58ae4` → `6d3b2a8ec8`，共 21 个）。
@@ -233,7 +232,6 @@ const CACHE_VERSION = "ai-phone-pwa-v13";   // v12 → v13
 |---|---|
 | `call-feature-porting-guide.md` | 通话**怎么移植**（常驻层、原生浮窗、20+ 坑）。本批内容已回填为坑 21–24 |
 | `always-on-call-guide.md` | 「煲电话粥」**体验优先**的精简版。本批内容已回填为第八节 |
-| `fork-changes-overview.md` | 改动**总台账**。本批内容已回填为 C12–C16、B6–B8 |
 | **本文档** | 以 2026-10-08 为基准的**增量汇总**（按功能域归拢 + 开发要点 + 排查索引） |
 | `custom-app-call-audio.md` | 给自定义 APP 开发者的**接入要点**（怎么复听原音） |
 

@@ -4,7 +4,7 @@ Thanks for taking an interest in Float Phone. This repository is a derivative fo
 
 ## Before opening a change
 
-1. Read the [README](./README.md), [privacy and permissions notes](./docs/隐私与权限说明.md), and [public release gates](./docs/公开分享发布门禁.md).
+1. Read the [README](./README.md) and [privacy and permissions notes](./docs/隐私与权限说明.md).
 2. Use Node.js 22 or newer and npm.
 3. Create a focused branch from the latest `main`; avoid mixing unrelated application changes.
 4. Explain the user-visible problem, affected platform, expected behavior, and any known limitations.
