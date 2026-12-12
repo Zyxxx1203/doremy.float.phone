@@ -6,6 +6,7 @@ import { bgSetTimeout } from "@/lib/bg-timer";
 import { hydrateKvDb } from "@/lib/kv-db";
 import { migrateNativeDelayedTasks, processBridgeItem, runDueDelayedTasks, runDueScheduledRules, syncNativeOfflineBridgeMessages, syncNativeRealityEvents } from "@/lib/reality-bridge/engine";
 import { bridgeConnection, loadBridgeSettings, pullBridgeInbox } from "@/lib/reality-bridge/storage";
+import { SHELL_OVERLAY_EVENT, type ShellOverlayEvent } from "@/lib/shell-call-overlay";
 
 export const REALITY_BRIDGE_FEED_UPDATED_EVENT = "reality-bridge-feed-updated";
 
@@ -90,8 +91,15 @@ export function RealityBridgeScheduler() {
     // 一回到小手机就立刻收取积压事件
     const onResume = () => { void pollOnce(); };
     const onVisible = () => { if (document.visibilityState === "visible") void pollOnce(); };
+    // 原生即时事件落盘后广播这个事件，让 WebView 立刻导入，
+    // 而不是等下一次轮询。
+    const onShellEvent = (event: Event) => {
+      const detail = (event as CustomEvent<ShellOverlayEvent>).detail;
+      if (detail?.action === "realityBridge") void pollOnce();
+    };
     window.addEventListener("focus", onResume);
     window.addEventListener("pageshow", onResume);
+    window.addEventListener(SHELL_OVERLAY_EVENT, onShellEvent);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
@@ -100,6 +108,7 @@ export function RealityBridgeScheduler() {
       if (cancelTimer) cancelTimer();
       window.removeEventListener("focus", onResume);
       window.removeEventListener("pageshow", onResume);
+      window.removeEventListener(SHELL_OVERLAY_EVENT, onShellEvent);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);

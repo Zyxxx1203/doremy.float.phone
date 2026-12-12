@@ -466,14 +466,14 @@ const [realityNative, realityCallControl, realityRoute, realityPushWorker, reali
   read("../app/api/push/bridge-native-event/route.ts"),
   read("../supabase/functions/push-bridge/index.ts"),
   Promise.all([
-    read("../components/reality-bridge-app.tsx"),
+    await read("../components/reality-bridge-app.tsx"),
     read("../lib/reality-bridge/native-sync.ts"),
   ]).then(parts => parts.join("\n")),
   read("../android-shell/app/src/main/java/app/floatphone/shell/PushService.kt"),
   read("../android-shell/app/src/main/java/app/floatphone/shell/MainActivity.kt"),
   read("../components/settings/runtime-diagnostics.tsx"),
   read("../lib/reality-bridge/engine.ts"),
-  read("../components/reality-bridge-scheduler.tsx"),
+  await read("../components/reality-bridge-scheduler.tsx"),
 ]);
 assert.match(realityNative, /fun postOfflineNotificationFallback\([\s\S]*?enqueueChatMessage\([\s\S]*?postNotification\(/, "offline fallback must persist a chat message and show its native alert");
 assert.match(realityNative, /fun pendingChatMessages/, "native bridge must expose its durable chat queue");
@@ -556,5 +556,22 @@ assert.doesNotMatch(scenePrompt, /角色有理由知道的实际状态/, "life c
 assert.match(scenePrompt, /住宅ID：/, "life context must keep canonical home IDs for schedule/invitation tools");
 assert.match(scenePrompt, /\.slice\(0, 5\)/, "life context should only keep the nearest schedule slots");
 assert.match(chatEngine, /appId !== "life" && session\.offlineSummaryRetry !== false/, "life turns must not fire the unused summary retry request");
+
+// 原生优先：设备状态信号必须在本机立即执行，不等云端回执。
+const nativeReality = await read("../android-shell/app/src/main/java/app/floatphone/shell/NativeRealityBridge.kt");
+const callControl = await read("../android-shell/app/src/main/java/app/floatphone/shell/CallControlService.kt");
+const notificationBridge = await read("../android-shell/app/src/main/java/app/floatphone/shell/RealityNotificationBridge.kt");
+assert.match(nativeReality, /INSTANT_LOCAL_TYPES/, "device state signals must have an instant-local lane");
+assert.match(nativeReality, /isInstantLocalSignal/, "native callers must be able to identify instant-local signals");
+assert.match(nativeReality, /"收到通知"/, "notification signals must be part of the native signal set");
+assert.match(callControl, /instantLocal = instantLocal/, "native event enqueue must pass the instant-local flag into capture");
+assert.match(callControl, /last_instant_/, "duplicate power/screen broadcasts must be collapsed before rule cooldowns");
+assert.match(callControl, /MainActivity\.isForeground\) \{\s*if \(ShellBus\.isWebAlive\(\)\) ShellBus\.dispatchOverlayEvent\("realityBridge"\)/, "foreground AI events must wake the WebView instead of waiting for cloud");
+assert.match(await read("../components/reality-bridge-scheduler.tsx"), /realityBridge/, "the WebView scheduler must listen for the native reality-bridge wake event");
+assert.match(notificationBridge, /NotificationListenerService|StatusBarNotification/, "notification content must be captured through the notification listener");
+assert.match(notificationBridge, /wantsNotificationSignals/, "notification content must stay off until a rule asks for it");
+assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/MediaControlListenerService.kt"), /RealityNotificationBridge\.onNotificationPosted/, "the listener service must forward notifications to the local bridge");
+assert.match(await read("../lib/reality-bridge/defaults.ts"), /"收到通知"/, "notification signal must be exposed to rule editors");
+assert.match(await read("../components/reality-bridge-app.tsx"), /scene_notification/, "rule editor must offer a notification preset");
 
 console.log("Life-system and background-enhancement wiring checks passed.");

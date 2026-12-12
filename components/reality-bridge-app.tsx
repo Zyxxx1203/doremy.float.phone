@@ -423,6 +423,20 @@ const RULE_SCENE_TEMPLATES: RuleSceneTemplate[] = [
       cooldownMinutes: 60,
     }),
   },
+  {
+    id: "scene_notification",
+    title: "收到通知时告诉我",
+    desc: "读取通知的标题和正文，在本机匹配；需要通知使用权。可在关键词里限定应用或联系人，默认不把通知原文上传云端。",
+    tag: "本机信号",
+    needsAndroid: true,
+    build: ({ characterId }) => ({
+      ...newRule(),
+      name: "收到通知时互动",
+      matchType: "收到通知",
+      actions: { chat: { characterId, role: "system", requestReply: true } },
+      cooldownMinutes: 0,
+    }),
+  },
 
 
 

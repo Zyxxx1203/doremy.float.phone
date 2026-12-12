@@ -4,8 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -55,9 +57,25 @@ class CallControlService : AccessibilityService() {
          * back to the local-only capture (non-AI rules still run).
          */
         fun enqueueExternalEvent(context: Context, type: String, payload: String, eventId: String) {
+            val app = context.applicationContext
+            val instantLocal = NativeRealityBridge.isInstantLocalSignal(type)
+            // Two native paths can observe the same power/screen transition (manifest
+            // receiver + realtime monitor / dynamic receiver). Collapse them before
+            // rule cooldowns so the user does not get a double reaction. Notifications
+            // have their own key+content dedupe and must not collapse separate messages.
+            if (instantLocal && type != "收到通知") {
+                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val key = "last_instant_" + type
+                val now = System.currentTimeMillis()
+                if (now - prefs.getLong(key, 0L) < 1_200L) return
+                prefs.edit().putLong(key, now).apply()
+            }
             val service = instance
             if (service == null) {
-                runCatching { NativeRealityBridge.capture(context.applicationContext, type, payload, eventId) }
+                runCatching { NativeRealityBridge.capture(app, type, payload, eventId, instantLocal = instantLocal) }
+                if (MainActivity.isForeground && ShellBus.isWebAlive()) {
+                    ShellBus.dispatchOverlayEvent("realityBridge")
+                }
                 return
             }
             val event = JSONObject()
@@ -66,7 +84,7 @@ class CallControlService : AccessibilityService() {
                 .put("payload", payload)
                 .put("createdAt", System.currentTimeMillis())
             runCatching { service.enqueueEvent(event) }
-                .onFailure { NativeRealityBridge.capture(context.applicationContext, type, payload, eventId) }
+                .onFailure { NativeRealityBridge.capture(app, type, payload, eventId, instantLocal = instantLocal) }
         }
     }
 
@@ -106,6 +124,7 @@ class CallControlService : AccessibilityService() {
         currentPackage = prefs.getString(CURRENT_PACKAGE_KEY, "").orEmpty()
         dwellStartAt = prefs.getLong(DWELL_START_KEY, 0L)
         reportedPackage = prefs.getString(REPORTED_PACKAGE_KEY, "").orEmpty()
+        registerScreenReceiver()
         handler.removeCallbacks(dwellTicker)
         handler.post(dwellTicker)
     }
@@ -113,6 +132,39 @@ class CallControlService : AccessibilityService() {
     @Volatile private var currentPackage: String = ""
     @Volatile private var dwellStartAt: Long = 0L
     @Volatile private var reportedPackage: String = ""
+    private var screenReceiverRegistered = false
+
+    /** Screen/interactive changes are event-driven; no polling is involved. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val type = when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> "屏幕点亮"
+                Intent.ACTION_SCREEN_OFF -> "屏幕熄灭"
+                Intent.ACTION_USER_PRESENT -> "解锁手机"
+                else -> return
+            }
+            val now = System.currentTimeMillis()
+            val eventId = "native_screen_${type.hashCode()}_$now"
+            enqueueExternalEvent(applicationContext, type, "", eventId)
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val ev = event ?: return
@@ -296,13 +348,27 @@ class CallControlService : AccessibilityService() {
         val id = event.optString("id")
         val type = event.optString("type")
         val payload = event.optString("payload")
+        val instantLocal = NativeRealityBridge.isInstantLocalSignal(type)
         // 先在本机判定是否真的需要 AI。纯设备动作/预设离线回复不再上传 Supabase；
         // 只有用户配置了 AI 生成或要求角色生成回复的规则，才进入云端队列。
         val requiresCloudAI = runCatching {
             NativeRealityBridge.requiresCloudAI(applicationContext, type, payload)
         }.getOrDefault(false)
         runCatching {
-            NativeRealityBridge.capture(applicationContext, type, payload, id)
+            NativeRealityBridge.capture(applicationContext, type, payload, id, instantLocal = instantLocal)
+        }
+        // State-change signals always finish locally. Foreground AI turns are handled
+        // by the WebView's direct model call; sending them to the cloud as well caused
+        // both a duplicate and a visible delay when the cloud was unstable.
+        if (instantLocal) {
+            if (MainActivity.isForeground && ShellBus.isWebAlive()) {
+                ShellBus.dispatchOverlayEvent("realityBridge")
+            }
+            return
+        }
+        if (requiresCloudAI && MainActivity.isForeground) {
+            if (ShellBus.isWebAlive()) ShellBus.dispatchOverlayEvent("realityBridge")
+            return
         }
         if (!requiresCloudAI) return
         synchronized(pendingLock) {
@@ -359,6 +425,13 @@ class CallControlService : AccessibilityService() {
     private fun deliverCloudThenFallback(event: JSONObject): Boolean {
         val id = event.optString("id").trim()
         if (id.isBlank()) return false
+        // While the page is alive, the WebView replay owns AI rules and calls the
+        // configured model directly. Do not post to the cloud or write a fallback
+        // receipt that would suppress that local reply.
+        if (MainActivity.isForeground) {
+            if (ShellBus.isWebAlive()) ShellBus.dispatchOverlayEvent("realityBridge")
+            return true
+        }
         val cloudAccepted = postBridgeEvent(event)
         if (cloudAccepted) {
             // Realtime push normally arrives quickly. Do not hold the native queue for minutes.
@@ -462,6 +535,10 @@ class CallControlService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         connected = false
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         handler.removeCallbacks(dwellTicker)
         ScreenshotBridge.attach(null)
         super.onDestroy()

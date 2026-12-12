@@ -30,6 +30,32 @@ object NativeRealityBridge {
     private const val CHANNEL = "shell_messages"
     private const val MAX_ITEMS = 100
 
+    /**
+     * Device events that should always produce a local reaction immediately.
+     * They are state changes, not content that needs a model to understand; waiting
+     * for a cloud round-trip is what made charging feel like it was never noticed.
+     */
+    private val INSTANT_LOCAL_TYPES = setOf(
+        "充电开始", "充电结束", "电量偏低", "电量变化",
+        "连接到 WiFi", "网络断开", "屏幕点亮", "屏幕熄灭", "解锁手机", "收到通知", "环境光线",
+    )
+
+    fun isInstantLocalSignal(type: String): Boolean =
+        type in INSTANT_LOCAL_TYPES || type.startsWith("网络切换到")
+
+    /** True when at least one enabled, non-scheduled rule wants notification content. */
+    fun wantsNotificationSignals(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        return (0 until rules.length()).any { index ->
+            val rule = rules.optJSONObject(index) ?: return@any false
+            if (!rule.optBoolean("enabled", false) || rule.optJSONObject("schedule") != null) return@any false
+            val matchType = rule.optString("matchType", "").trim()
+            matchType == "*" || matchType == "收到通知"
+        }
+    }
+
     fun configure(context: Context, json: String): Boolean = try {
         val config = JSONObject(json)
         val app = context.applicationContext
@@ -158,6 +184,7 @@ object NativeRealityBridge {
         payload: String,
         eventId: String? = null,
         onlyRuleId: String? = null,
+        instantLocal: Boolean = isInstantLocalSignal(type),
     ): Boolean {
         val now = System.currentTimeMillis()
         val stableId = eventId?.takeIf { it.isNotBlank() } ?: "local_$now"
@@ -207,10 +234,15 @@ object NativeRealityBridge {
                 continue
             }
             matched = true
-            if (rule.optBoolean("requiresCloudAI", false)) needsWebAi = true
+            val aiRule = rule.optBoolean("requiresCloudAI", false)
+            // For state-change signals (charging, battery, network, screen, notifications)
+            // run the offline library immediately even when the rule normally requests AI.
+            // Otherwise the event sits in the cloud queue and the user sees nothing.
+            val localExecution = !aiRule || instantLocal
+            if (aiRule && !instantLocal) needsWebAi = true
             val delayMinutes = rule.optLong("delayMinutes", 0L).coerceIn(0L, 10080L)
             if (onlyRuleId == null && delayMinutes > 0L) {
-                if (rule.optBoolean("requiresCloudAI", false)) {
+                if (aiRule && !instantLocal) {
                     // AI 规则的延迟加工由 Web/云端链路处理；本机不重复排队。
                     record(context, event, rule.optString("name", ruleId), "AI 延迟规则交由云端链路处理")
                     continue
@@ -219,7 +251,7 @@ object NativeRealityBridge {
                     context, ruleId, type, payload, stableId, delayMinutes,
                 )
                 if (taskId != null) {
-                    if (!rule.optBoolean("requiresCloudAI", false)) {
+                    if (localExecution) {
                         prefs.edit().putLong("last_run_$ruleId", now).apply()
                     }
                     record(context, event, rule.optString("name", ruleId), "已排入原生延迟队列：${delayMinutes} 分钟后执行")
@@ -242,7 +274,7 @@ object NativeRealityBridge {
             val scheduledRule = scheduleRule != null
             val effectiveType = if (scheduledRule) rule.optString("name", ruleId) else type
             val effectivePayload = if (scheduledRule) rule.optString("name", "定时触发") else payload
-            val selected = if (rule.optBoolean("requiresCloudAI", false)) ""
+            val selected = if (!localExecution) ""
                 else if (candidates.isNotEmpty()) candidates[(System.currentTimeMillis() % candidates.size).toInt()]
                 else template
             val normalizedSignal = normalizeSignal(effectiveType, effectivePayload)
@@ -250,7 +282,7 @@ object NativeRealityBridge {
             // is empty for them and fillSignalTemplate("") would fall back to the
             // normalized signal, which then looked like the character said
             // "手机已经停止充电。" instead of the WebView writing a system aside.
-            val replyMessage = if (rule.optBoolean("requiresCloudAI", false)) ""
+            val replyMessage = if (!localExecution) ""
                 else fillSignalTemplate(selected, effectiveType, effectivePayload, normalizedSignal).take(360)
             val actionResult = configuredAction?.let { executeBackgroundDeviceAction(context, prefs, it, effectivePayload) }.orEmpty()
             val visibleParts = listOf(actionResult, replyMessage).filter { it.isNotBlank() }
@@ -264,10 +296,10 @@ object NativeRealityBridge {
                     .put("characterId", characterId).put("characterName", title)
                     .put("body", replyMessage).put("createdAt", now))
             // 前台由现有聊天室横幅提醒；后台才发 Android heads-up，避免同一消息双重通知。
-            val notified = shouldNotify && ((MainActivity.isForeground && queuedChat) || postNotification(context, title, message, now, rule.optString("sessionId")))
+            val notified = shouldNotify && ((MainActivity.isForeground && ShellBus.isWebAlive() && queuedChat) || postNotification(context, title, message, now, rule.optString("sessionId")))
             if (notified) notifiedAny = true
             // AI 规则的冷却由云端成功投递/本机离线兜底后推进；不能在「只登记本机触发」时提前锁住回退。
-            if (!rule.optBoolean("requiresCloudAI", false)) {
+            if (localExecution) {
                 prefs.edit().putLong("last_run_$ruleId", now).apply()
             }
             val result = when {
@@ -649,6 +681,10 @@ object NativeRealityBridge {
             }
             return if (lux != null) "环境亮度约 $lux lux。" else "环境光线发生了变化。"
         }
+        if (typeText == "收到通知") return if (raw.isBlank()) "手机收到一条通知。" else ensure(raw)
+        if (typeText == "屏幕点亮") return "手机屏幕亮了。"
+        if (typeText == "屏幕熄灭") return "手机屏幕熄灭了。"
+        if (typeText == "解锁手机") return "你解锁了手机。"
         if (typeText.contains("长时间使用") || typeText.contains("应用用太久")) {
             return if (raw.isBlank()) "注意到你使用手机有一段时间了，记得适当休息。" else ensure(raw)
         }
@@ -708,6 +744,12 @@ class NativeRealityBridgeReceiver : android.content.BroadcastReceiver() {
                 CallControlService.enqueueExternalEvent(context, "充电开始", "手机开始充电", "native_charge_start_${System.currentTimeMillis()}")
             Intent.ACTION_POWER_DISCONNECTED ->
                 CallControlService.enqueueExternalEvent(context, "充电结束", "手机停止充电", "native_charge_end_${System.currentTimeMillis()}")
+            Intent.ACTION_SCREEN_ON ->
+                CallControlService.enqueueExternalEvent(context, "屏幕点亮", "", "native_screen_on_${System.currentTimeMillis()}")
+            Intent.ACTION_SCREEN_OFF ->
+                CallControlService.enqueueExternalEvent(context, "屏幕熄灭", "", "native_screen_off_${System.currentTimeMillis()}")
+            Intent.ACTION_USER_PRESENT ->
+                CallControlService.enqueueExternalEvent(context, "解锁手机", "", "native_screen_unlock_${System.currentTimeMillis()}")
             Intent.ACTION_BATTERY_LOW -> {
                 // The realtime monitor owns thresholding when the user enabled it;
                 // otherwise this legacy broadcast keeps old battery rules working.

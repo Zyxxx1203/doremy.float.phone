@@ -271,6 +271,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
                 <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+                <!-- Screen/keyguard broadcasts are registered dynamically too; these
+                     manifest entries are a fallback when accessibility is unavailable. -->
+                <action android:name="android.intent.action.SCREEN_ON" />
+                <action android:name="android.intent.action.SCREEN_OFF" />
+                <action android:name="android.intent.action.USER_PRESENT" />
                 <!-- Keep the legacy low-battery signal for users who do not run the
                      native realtime monitor; it is suppressed below when they do. -->
                 <action android:name="android.intent.action.BATTERY_LOW" />
@@ -339,9 +344,8 @@
             android:exported="false"
             android:foregroundServiceType="specialUse" />
 
-        <!-- 媒体控制：持有「通知使用权」后才有资格读活跃媒体会话、直接控制播放。
-             它**不读任何通知内容**（onNotificationPosted 刻意不重写），存在的唯一
-             目的是让 MediaSessionManager 认这个调用方。 -->
+        <!-- 通知使用权：媒体控制 + 现实桥「收到通知」本地信号。
+             只有现实桥开启且配置了通知规则时才读取标题/正文；没有规则时不读内容。 -->
         <service
             android:name=".MediaControlListenerService"
             android:exported="false"
