@@ -14,7 +14,9 @@ object NativeRealityStateMonitor {
         val app = context.applicationContext
         val source = app.getSharedPreferences("native_background_perception", Context.MODE_PRIVATE)
         val enabled = source.getBoolean("enabled", false) &&
-            (source.getBoolean("batteryEnabled", false) || source.getBoolean("networkEnabled", false))
+            (source.getBoolean("batteryEnabled", false)
+                || source.getBoolean("networkEnabled", false)
+                || NativeRealityBridge.wantsScreenSignals(app))
         val intent = Intent(app, NativeRealityRealtimeMonitorService::class.java)
         if (enabled) {
             runCatching {

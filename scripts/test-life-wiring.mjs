@@ -564,6 +564,9 @@ const notificationBridge = await read("../android-shell/app/src/main/java/app/fl
 assert.match(nativeReality, /INSTANT_LOCAL_TYPES/, "device state signals must have an instant-local lane");
 assert.match(nativeReality, /isInstantLocalSignal/, "native callers must be able to identify instant-local signals");
 assert.match(nativeReality, /"收到通知"/, "notification signals must be part of the native signal set");
+assert.match(nativeReality, /wantsScreenSignals/, "screen rules must be able to start the native monitor");
+assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/NativeRealityRealtimeMonitorService.kt"), /registerScreenMonitor/, "the always-on native monitor must capture screen/keyguard events");
+assert.match(await read("../android-shell/app/src/main/java/app/floatphone/shell/NativeRealityStateMonitor.kt"), /wantsScreenSignals/, "screen rules must start monitoring even when battery/network are off");
 assert.match(callControl, /instantLocal = instantLocal/, "native event enqueue must pass the instant-local flag into capture");
 assert.match(callControl, /last_instant_/, "duplicate power/screen broadcasts must be collapsed before rule cooldowns");
 assert.match(callControl, /MainActivity\.isForeground\) \{\s*if \(ShellBus\.isWebAlive\(\)\) ShellBus\.dispatchOverlayEvent\("realityBridge"\)/, "foreground AI events must wake the WebView instead of waiting for cloud");

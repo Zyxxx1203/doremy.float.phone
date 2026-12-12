@@ -43,6 +43,21 @@ object NativeRealityBridge {
     fun isInstantLocalSignal(type: String): Boolean =
         type in INSTANT_LOCAL_TYPES || type.startsWith("网络切换到")
 
+    /** True when at least one enabled, non-scheduled rule wants screen/keyguard signals. */
+    fun wantsScreenSignals(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        val rules = readArray(prefs.getString(KEY_RULES, "[]"))
+        return (0 until rules.length()).any { index ->
+            val rule = rules.optJSONObject(index) ?: return@any false
+            if (!rule.optBoolean("enabled", false) || rule.optJSONObject("schedule") != null) return@any false
+            when (rule.optString("matchType", "").trim()) {
+                "*", "屏幕点亮", "屏幕熄灭", "解锁手机" -> true
+                else -> false
+            }
+        }
+    }
+
     /** True when at least one enabled, non-scheduled rule wants notification content. */
     fun wantsNotificationSignals(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -29,6 +29,7 @@ class NativeRealityRealtimeMonitorService : Service() {
     }
 
     private var batteryRegistered = false
+    private var screenRegistered = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var connectivityManager: ConnectivityManager? = null
     private var lastBattery = -1
@@ -41,6 +42,7 @@ class NativeRealityRealtimeMonitorService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification())
         registerBatteryMonitor()
         registerNetworkMonitor()
+        registerScreenMonitor()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -52,7 +54,9 @@ class NativeRealityRealtimeMonitorService : Service() {
         }
         val settings = getSharedPreferences("native_background_perception", Context.MODE_PRIVATE)
         val enabled = settings.getBoolean("enabled", false) &&
-            (settings.getBoolean("batteryEnabled", false) || settings.getBoolean("networkEnabled", false))
+            (settings.getBoolean("batteryEnabled", false)
+                || settings.getBoolean("networkEnabled", false)
+                || NativeRealityBridge.wantsScreenSignals(this))
         if (!enabled) {
             stopMonitoring()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -213,10 +217,48 @@ class NativeRealityRealtimeMonitorService : Service() {
         else -> "other"
     }
 
+    private fun registerScreenMonitor() {
+        if (screenRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, filter)
+            }
+            screenRegistered = true
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val type = when (intent?.action) {
+                Intent.ACTION_SCREEN_ON -> "屏幕点亮"
+                Intent.ACTION_SCREEN_OFF -> "屏幕熄灭"
+                Intent.ACTION_USER_PRESENT -> "解锁手机"
+                else -> return
+            }
+            CallControlService.enqueueExternalEvent(
+                this@NativeRealityRealtimeMonitorService,
+                type,
+                "",
+                "native_screen_${type.hashCode()}_${System.currentTimeMillis()}",
+            )
+        }
+    }
+
     private fun stopMonitoring() {
         if (batteryRegistered) {
             runCatching { unregisterReceiver(batteryReceiver) }
             batteryRegistered = false
+        }
+        if (screenRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            screenRegistered = false
         }
         networkCallback?.let { callback -> runCatching { connectivityManager?.unregisterNetworkCallback(callback) } }
         networkCallback = null
