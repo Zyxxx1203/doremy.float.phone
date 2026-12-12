@@ -306,10 +306,12 @@ function parseJsonObject(raw: string): ParsedLifeOutput | null {
     if (rawAction != null && typeof rawAction !== "string") issues.push("schema");
     if (rawDialogues != null && !Array.isArray(rawDialogues)) issues.push("schema");
     if (Array.isArray(rawDialogues) && rawDialogues.some(item => typeof item !== "string")) issues.push("schema");
-    const sceneDescription = asString(record.scene_description ?? record.sceneDescription).slice(0, 5000);
     const rawImageBrief = record.image_brief ?? record.imageBrief;
     const imageBrief = normalizeImageBrief(rawImageBrief);
     if (rawImageBrief != null && !imageBrief) issues.push("schema");
+    // 旧模型/旧协议可能只写了 image_brief.prompt 而漏掉 scene_description；
+    // 至少用画面简报更新现场描述，不能一直停在上一轮。
+    const sceneDescription = (asString(record.scene_description ?? record.sceneDescription) || imageBrief?.prompt || "").slice(0, 5000);
     return buildParsed(action, dialogues, "json", issues, { planChange, invitation, followRequest, toolCount, sceneDescription, imageBrief });
 }
 

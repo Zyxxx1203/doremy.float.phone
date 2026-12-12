@@ -295,6 +295,22 @@ export function loadPresets(): PresetConfig[] {
         }
         if (normalizedAny) savePresets(presets);
 
+        // 自定义预设也可能复制了旧的生活现场输出协议。协议新增 image_brief 后，
+        // 旧条目里的「不要输出这些字段之外的字段」会让模型拒绝新字段，必须一起刷新。
+        const freshContract = createBuiltinAppPrompts().find(prompt => prompt.identifier === "life_scene_output_contract");
+        let contractRefreshed = false;
+        if (freshContract) {
+            for (const preset of presets) {
+                for (const prompt of preset.prompts ?? []) {
+                    if (prompt.identifier !== "life_scene_output_contract") continue;
+                    if (String(prompt.content || "").includes("image_brief")) continue;
+                    prompt.content = freshContract.content;
+                    contractRefreshed = true;
+                }
+            }
+        }
+        if (contractRefreshed) savePresets(presets);
+
         // 内置 APP 的提示词条目按需补齐（只追加缺失项，保留用户已改内容）。
         const builtinPreset = presets.find(p => p.builtIn);
         if (builtinPreset) {
