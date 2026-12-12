@@ -44,7 +44,7 @@ import { setLifeSceneForegroundLease } from "@/lib/life/life-scheduler-coordinat
 import { clearActiveLifeSceneTurn, recoverPendingLifeSceneTurns, savePendingLifeSceneTurns, setActiveLifeSceneTurn, type PendingLifeSceneTurn } from "@/lib/life/life-scene-turn-queue";
 
 import { beginTurn } from "@/lib/turn-coordinator";
-import { loadBindingConfig, loadImageGenerationSettings, loadPresets, loadWorldBooks, resolveBinding, resolveUserIdentity, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
+import { loadBindingConfig, loadImageGenerationSettings, loadPresets, loadWorldBooks, resolveBinding, resolveUserIdentity, savePresets, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
 import type { BindingConfig, WorldBookConfig } from "@/lib/settings-types";
 import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import "./life-rose-garden.css";
@@ -762,6 +762,31 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       const lifePresetId = resolveBinding(loadBindingConfig(), lifeCharacterId, "life").presetId;
       const presets = loadPresets();
       const lifePreset = presets.find(item => item.id === lifePresetId) || presets.find(item => item.builtIn);
+      if (lifePreset) {
+        // 提示词组装前再兜底一次：预设缓存可能是旧 bundle 写下的 v3/v4，
+        // 或复制出两条生活协议。旧协议缺少 image_brief 会与生图字段冲突，
+        // 两条则会重复占用 token。只在确有旧内容/重复项时回写。
+        const contracts = (lifePreset.prompts ?? []).filter(item => item.identifier === "life_scene_output_contract");
+        let contractChanged = false;
+        if (contracts.length > 1) {
+          const keep = contracts[0];
+          lifePreset.prompts = (lifePreset.prompts ?? []).filter(item => item === keep || item.identifier !== "life_scene_output_contract");
+          let keptOrder = false;
+          lifePreset.prompt_order = (lifePreset.prompt_order ?? []).filter(entry => {
+            if (entry.identifier !== "life_scene_output_contract") return true;
+            if (keptOrder) return false;
+            keptOrder = true;
+            return true;
+          });
+          contractChanged = true;
+        }
+        for (const contract of contracts) {
+          if (String(contract.content || "").includes("image_brief")) continue;
+          contract.content = LIFE_SCENE_OUTPUT_CONTRACT_PROMPT;
+          contractChanged = true;
+        }
+        if (contractChanged) savePresets(presets);
+      }
       const presetContract = lifePreset?.prompts?.find(item => item.identifier === "life_scene_output_contract");
       const presetContractEnabled = Boolean(
         presetContract

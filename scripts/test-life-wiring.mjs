@@ -546,4 +546,15 @@ assert.match(realityPushWorker, /bridgeEventId/, "push worker must attach event 
 assert.match(realityUi, /请以这个角色本人的口吻，生成 15 条可直接作为 Android 系统通知正文的离线回复/, "offline reply generation must prepare character-voiced native notification text");
 assert.match(realityUi, /offlineReplies: \(rule\.offlineReplies === undefined \? defaultOfflineReplies\(rule\.matchType\) : rule\.offlineReplies\)/, "legacy rules receive defaults but intentionally emptied reply libraries stay empty");
 
+// 四层记忆：生活现场只注入当前情景大前提，历史对话/共同记忆/生活记录统一进短期记忆。
+assert.match(shortTermAssembler, /"life_scene_message:" \+ message\.id/, "life scene dialogue must stay in short-term memory");
+assert.match(shortTermAssembler, /"life_shared_event:" \+ fact\.id/, "shared life events must stay in short-term memory");
+assert.doesNotMatch(scenePrompt, /【本场景最近发生的对话】/, "life context must not repeat recent dialogue already in short-term memory");
+assert.doesNotMatch(scenePrompt, /【该角色参与过的共同记忆事实】/, "life context must not repeat shared memories already in short-term memory");
+assert.doesNotMatch(scenePrompt, /近期生活记录/, "life context must not repeat the life timeline already in short-term memory");
+assert.doesNotMatch(scenePrompt, /角色有理由知道的实际状态/, "life context must not repeat participant activity as a second state block");
+assert.match(scenePrompt, /住宅ID：/, "life context must keep canonical home IDs for schedule/invitation tools");
+assert.match(scenePrompt, /\.slice\(0, 5\)/, "life context should only keep the nearest schedule slots");
+assert.match(chatEngine, /appId !== "life" && session\.offlineSummaryRetry !== false/, "life turns must not fire the unused summary retry request");
+
 console.log("Life-system and background-enhancement wiring checks passed.");

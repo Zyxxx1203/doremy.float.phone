@@ -2310,8 +2310,12 @@ export async function generateOfflineChatCompletion(
     // 摘要缺失时自动补提：只带最后一轮上下文（系统提示 + 最后一条用户消息 + 本次输出），
     // 要求模型补一段摘要，避免「静默结束」导致该轮线下记录没有摘要、进不了短期记忆事件流。
     // 不重发完整 llmMessages：长对话下 token/延迟成本高，且摘要本来就只针对本轮关键事件。
-    // 会话里关了「摘要自动补提」就不再多发这一次请求：漏了就漏了，只调一次 API
-    const MAX_SUMMARY_RETRY = session.offlineSummaryRetry === false ? 0 : 2;
+    // 会话里关了「摘要自动补提」就不再多发这一次请求：漏了就漏了，只调一次 API。
+    // 生活现场走 JSON 输出协议（禁止协议外字段），本来就不会有 <summary>，而且
+    // 生活回合不写线下记录、summary 无消费方——再补提只会重复发送整份 system 和
+    // 现场上下文，纯属额外开销。其它 app 保持原行为。
+    const summaryRetryEnabled = appId !== "life" && session.offlineSummaryRetry !== false;
+    const MAX_SUMMARY_RETRY = summaryRetryEnabled ? 2 : 0;
     const lastUserMessage = [...llmMessages].reverse().find(m => m.role === "user");
     for (let attempt = 0; attempt < MAX_SUMMARY_RETRY; attempt += 1) {
         if (parsed.summary.trim()) break;
