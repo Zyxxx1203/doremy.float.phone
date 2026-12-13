@@ -30,7 +30,6 @@ import { ImageParticipantPicker } from "./image-participant-picker";
 import { ScanPayCard } from "@/components/chat/scan-pay-card";
 import { payWithWalletBalance } from "@/lib/wallet-storage";
 import { formatShoppingPaymentRequestHistory } from "@/lib/shopping-payment-request";
-import { respondToFamilyCardInvitation } from "@/lib/economy/family-card";
 import { toCustomAppIconId } from "@/lib/custom-app-types";
 import { ChatPluginSlot } from "@/components/chat/chat-plugin-slot";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
@@ -821,30 +820,11 @@ function TransferBubble({ msg, charName, userName, onShowDetail }: {
 
 function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charName?: string; userName?: string }) {
     const d = msg.mediaData;
-    const [claimStatus, setClaimStatus] = useState<"pending" | "accepted" | "declined">(d?.familyCardClaimStatus || "pending");
-    useEffect(() => setClaimStatus(d?.familyCardClaimStatus || "pending"), [d?.familyCardClaimStatus, msg.id]);
-    const canRespond = d?.familyCardBeneficiaryType === "user" && claimStatus === "pending";
     const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : "你";
     const beneficiary = d?.familyCardBeneficiaryType === "character" ? (charName || "TA") : (userName || "你");
-    const statusLabel = claimStatus === "accepted" ? "已收下" : claimStatus === "declined" ? "已婉拒" : "待确认";
+    const active = d?.status === "active" || d?.familyCardClaimStatus === "accepted";
+    const statusLabel = active ? "ACTIVE · 已开通" : d?.status === "declined" ? "已停用" : "已开卡";
     const amount = Number(d?.familyCardMonthlyLimit || 0).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-    const respond = (accepted: boolean) => {
-        const cardId = String(d?.familyCardId || "");
-        if (!cardId) return;
-        const result = respondToFamilyCardInvitation(cardId, "user", "user", accepted);
-        if (!result.ok) {
-            window.dispatchEvent(new CustomEvent("app-global-notice", { detail: { kind: "error", message: result.error || "处理亲属卡失败" } }));
-            return;
-        }
-        const next = accepted ? "accepted" : "declined";
-        setClaimStatus(next);
-        updateMessageMediaData(msg.id, { ...d, familyCardClaimStatus: next, status: accepted ? "received" : "declined" });
-        pushChatMessage({
-            sessionId: msg.sessionId,
-            role: "system",
-            content: accepted ? "你收下了" + issuer + "送来的亲属卡「" + (d?.familyCardLabel || "亲属卡") + "」。" : "你婉拒了" + issuer + "送来的亲属卡「" + (d?.familyCardLabel || "亲属卡") + "」。",
-        });
-    };
     return (
         <div className="w-full min-w-0 max-w-[292px]">
             <div className="relative aspect-[1.62/1] w-full overflow-hidden rounded-[15px] border border-[#b9944d] bg-[linear-gradient(125deg,#090a0d_0%,#1b1a17_48%,#090a0d_100%)] p-3.5 text-[#e8d2a0] shadow-[0_5px_16px_rgba(0,0,0,.24)]">
@@ -871,18 +851,10 @@ function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charN
                     </div>
                     <div className="flex min-w-0 items-center justify-between gap-2 border-t border-[#b9944d]/30 pt-1.5">
                         <span className="min-w-0 truncate text-[10px] text-[#e4d1a7]">{d?.familyCardLabel || "亲属卡"}</span>
-                        <span className="shrink-0 text-[9px] text-[#bda56f]/75">{issuer} · 持卡人</span>
+                        <span className="shrink-0 text-[9px] text-[#bda56f]/75">{issuer} · 发卡人</span>
                     </div>
                 </div>
             </div>
-            {canRespond ? (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => respond(false)} className="rounded-lg border border-[var(--c-border)] bg-[var(--c-card)] px-2 py-2 text-xs text-[var(--c-text-secondary)] active:scale-[.98]">婉拒</button>
-                    <button type="button" onClick={() => respond(true)} className="rounded-lg bg-[#9b793b] px-2 py-2 text-xs font-medium text-white active:scale-[.98]">收下亲属卡</button>
-                </div>
-            ) : (
-                <div className="mt-1.5 px-1 text-[10px] text-[var(--c-text-secondary)]">{d?.familyCardBeneficiaryType === "character" && claimStatus === "pending" ? "等待 TA 确认" : statusLabel}</div>
-            )}
         </div>
     );
 }
