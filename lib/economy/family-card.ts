@@ -29,6 +29,8 @@ export type FamilyCard = {
     periodStart: string;
     resetDay: number;
     status: "active" | "paused";
+    /** Missing means a legacy card that was already accepted. */
+    claimStatus?: "pending" | "accepted" | "declined";
     color: string;
     createdAt: number;
     updatedAt: number;
@@ -87,7 +89,7 @@ function createFamilyCardRecord(input: {
         monthlyLimit: Math.max(1, money(input.monthlyLimit)),
         usedThisPeriod: 0, periodStart: periodKey(),
         resetDay: Math.max(1, Math.min(28, Math.round(input.resetDay || 1))),
-        status: "active", color: input.color || "#d8b4a0",
+        status: "paused", claimStatus: "pending", color: input.color || "#d8b4a0",
         createdAt: Date.now(), updatedAt: Date.now(),
     };
     state.cards.push(card);
@@ -130,6 +132,28 @@ export function createFamilyCardForCharacter(characterId: string, input: {
         beneficiaryId: "user",
     });
 }
+export function respondToFamilyCardInvitation(
+    cardId: string,
+    beneficiaryType: FamilyCardMemberType,
+    beneficiaryId: string,
+    accepted: boolean,
+): { ok: boolean; card?: FamilyCard; error?: string } {
+    const state = load();
+    const card = state.cards.find(item => item.id === cardId);
+    if (!card) return { ok: false, error: "找不到这张亲属卡" };
+    if (card.beneficiaryType !== beneficiaryType || card.beneficiaryId !== beneficiaryId) {
+        return { ok: false, error: "只有亲属卡的指定接收人才能处理邀请" };
+    }
+    if (card.claimStatus !== "pending") {
+        return { ok: false, error: card.claimStatus === "accepted" ? "这张亲属卡已经收下了" : "这张亲属卡邀请已处理" };
+    }
+    card.claimStatus = accepted ? "accepted" : "declined";
+    card.status = accepted ? "active" : "paused";
+    card.updatedAt = Date.now();
+    save(state);
+    return { ok: true, card };
+}
+
 export function updateFamilyCard(cardId: string, patch: Partial<Pick<FamilyCard, "label" | "monthlyLimit" | "status" | "color">>): FamilyCard | null {
     const state = load();
     const card = state.cards.find(c => c.id === cardId);
@@ -147,6 +171,8 @@ export function spendWithFamilyCard(cardId: string, amount: number, title: strin
     refreshPeriods(state);
     const card = state.cards.find(c => c.id === cardId);
     if (!card) return { ok: false, error: "找不到这张亲属卡" };
+    if (card.claimStatus === "pending") return { ok: false, error: "亲属卡邀请尚未确认" };
+    if (card.claimStatus === "declined") return { ok: false, error: "亲属卡邀请已被拒绝" };
     if (card.status !== "active") return { ok: false, error: "亲属卡已暂停" };
     const spend = money(amount);
     if (spend <= 0) return { ok: false, error: "金额无效" };
