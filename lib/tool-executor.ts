@@ -3187,6 +3187,7 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             pushChatMessage({
                 sessionId: session.id,
                 role: "assistant",
+                senderCharacterId: characterId,
                 senderName: character?.name,
                 content: "我给你开好了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，现在就可以用了。",
                 mediaType: "family_card",
