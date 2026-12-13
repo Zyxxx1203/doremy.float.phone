@@ -6,6 +6,55 @@
 >
 > 本文区分「代码入口存在」「自动化测试覆盖」「个人云已部署」「真机已验收」四种状态；没有证据的部分不会写成已可用。
 
+> **本次对照审计：2026-12-13。** 对照仓库：公开基线 `doremy1203/doremy.float.phone` 的 `main`，快照提交 `27ad342c18d93c67692549e588bc417fafbb139a`（2026-11-27）；开发仓库：本仓库 `main`，审计时文档头提交 `a50ef217460264ed7e02bf9e994bbb9bc1d96e68`。两者是独立仓库（GitHub 元数据均非 fork），不能把它们描述成自动同步的 fork 分支。
+>
+> 本次对两个 `main` 的递归 Git tree 及每个文件的 blob SHA 做全量比较：公开基线 **1542** 个路径，开发仓库 **1905** 个路径；开发仓库相对公开基线 **新增 368、删除 5、同路径内容变化 155**。统计包含源码、素材、SQL、工作流和文档；路径数不是功能数。公开基线在审计后若继续更新，以上数字不会自动变化。
+>
+> 旧版台账曾以 2026-11-01 的公开仓库快照统计（1088/1268 文件）；以下历史章节保留此前开发记录，不能与本次 2026-12-13 快照数字混用。本次增量见下一节。
+
+## 0. 2026-12-13：相对公开仓库的最新增量
+
+### 本次快照可确认的主要新增内容
+
+| 领域 | 相对公开仓库新增/变化 | 当前代码入口 | 真实边界 |
+|---|---|---|---|
+| 双人桌宠 | 新增双角色桌宠界面、角色外观/颜色配置、心情、互动记录、动作素材合成，以及 306 个 `public/dual-pet/` 素材路径；Android 增加桌宠悬浮层服务 | `components/dual-pet/*`、`lib/dual-pet-*.ts`、`android-shell/.../DualPetOverlayService.kt` | 网页桌宠与 Android 原生悬浮层是不同执行环境；系统级显示受悬浮窗权限、进程状态和 ROM 限制。素材文件存在不代表所有动作/外观组合均已逐一验收 |
+| 亲属卡与钱包 | 新增亲属卡数据模型、发卡人/收卡人身份、额度/周期/消费记录、领取状态，以及钱包、联合资金、角色账本等收支模块；聊天工具入口有相应接入 | `lib/economy/family-card.ts`、`components/chat/wallet-panel.tsx`、`components/wallet-app.tsx`、`lib/wallet-*.ts` | 这是应用内模拟账务/关系功能，不是银行发卡、真实支付或金融账户；持久化/跨设备同步取决于应用存储与部署设置。发卡、领取等具体交互以当前 UI 和工具调用为准 |
+| 角色音乐工作室 | 新增演奏、编曲、听 TA 的界面与音频引擎；钢琴/吉他/小提琴及三种鼓件使用外部采样，合成器使用 Web Audio；增加 MIDI/WAV 导出、作品留档、角色独奏和海绵音乐接口适配 | `components/music/*`、`lib/music-studio-*.ts`、`app/api/music/haimian/route.ts` | 采样覆盖有限且部分音高移调；海绵接入为非官方接口，依赖用户 Cookie/平台状态。生成歌曲、角色器乐演奏与同旋律演唱并非完全打通，见 [音乐工作室说明](./music-studio.md) 和 [采样许可清单](./MUSIC_STUDIO_SAMPLE_LICENSES.md) |
+| 现实桥原生化 | 新增 Android 原生定时调度、延迟规则、设备状态监测、实时电池/网络事件与通知桥；网页规则引擎补充原生同步与试跑匹配链路 | `NativeRealityScheduleManager.kt`、`NativeRealityRealtimeMonitorService.kt`、`NativeRealityDelayManager.kt`、`NativeRealityBridge.kt`、`lib/reality-bridge/*` | 不需要 AI 的部分规则可由原生 AlarmManager/监听服务承接；需要 AI 的加工仍走网页/云端。强行停止、权限撤销、厂商省电策略仍会阻断，不等于所有规则都可在应用关闭后可靠执行 |
+| 生活系统与聊天 | 对自主开口、现场写入、主动预约清理、地点/场景回合、隐藏工具消息折叠和系统条目展示进行修复/调整 | `components/life/*`、`lib/life/*`、`components/chat/*`、`lib/chat-*.ts` | 这是持续修复与行为调整；是否通过以对应 CI/脚本结果为准，不能仅由提交标题推断全链路成功 |
+| 语音配置 | Fish Audio 默认模型兼容性修复，模型选择改为可选列表并允许手动输入 | `components/settings/voice-settings.tsx`、`lib/tts-service.ts` | 模型可选不代表供应商服务可用，仍需有效账号、模型权限和 API 配置 |
+| 其他工程与应用 | 新增原生问卷执行脚本/桥接、海绵音乐 API 路由、音乐工作室 CI、双人桌宠预览页、相关素材与许可说明；同时更新 Android Manifest、Reality Bridge、生活/聊天/媒体与自定义应用代码 | `.github/workflows/*`、`app/*`、`scripts/*`、`android-shell/*` | 自动化工作流只覆盖其配置的检查项；网页部署不会更新 APK，云端 SQL/Functions 也不会因代码提交自动部署 |
+
+### 路径级统计
+
+- 新增 368 项：包括 306 个双人桌宠素材路径，以及桌宠/音乐工作室/海绵接口/现实桥原生监测与调度等代码、工作流和文档。
+- 删除 5 项：`docs/focus-companion-builtin-migration-plan.md`、`docs/focus-companion-porting-log.md`、`docs/focus-companion-ui-polish-plan.md`、`docs/工坊-验收报告.md`、`docs/开发进度与验证清单.md`。这些是相对公开基线的路径删除，不代表相应功能代码被删除；其中部分内容可能已被整理或移出当前文档集。
+- 同路径变化 155 项：主要涉及 Android Shell、生活系统、聊天/记忆、现实桥、语音设置、钱包/亲属卡、故事/自定义应用、Supabase 推送代码与工程脚本。
+
+### 最近可追溯的开发提交（节选）
+
+- `0e223a4`：亲属卡聊天赠送与双向确认。
+- `750f98d`：现实桥联动信号列表补齐通知与屏幕。
+- `fdb5a73`：现实桥原生即时响应设备状态与通知。
+- `5a0e2e0`、`724277d`、`c1fcd08`：生活自主回合输入锁、自主开口等待与现场写入相关修复。
+- `4d5199b`、`627d2b7`、`eefe8d5`：Fish Audio 模型选择和默认模型兼容性调整。
+- `bde4ebf`、`a3d8e56`、`0258227`、`c7507dd`：连续系统条目折叠、Netlify HUD 处理及聊天消息链修复。
+
+提交标题仅用于定位历史；功能是否完成仍以当前源码、测试结果和设备实测为准。
+
+### 比较方法与复核
+
+本次统计基于 GitHub API 返回的两个 `main` 递归文件树，按路径和 blob SHA 分类：目标路径不存在于公开仓库记为新增；公开仓库存在而开发仓库不存在记为删除；路径相同但 blob SHA 不同记为修改。该方法能反映文件快照差异，不会自动解释每一行代码的行为，也不会将第三方服务部署状态纳入统计。
+
+复核入口：
+- 公开基线：`https://github.com/doremy1203/doremy.float.phone/tree/main`
+- 当前开发仓库：`https://github.com/Zyxxx1203/doremy.float.phone/tree/main`
+- 公开基线提交：`https://github.com/doremy1203/doremy.float.phone/commit/27ad342c18d93c67692549e588bc417fafbb139a`
+- 开发仓库审计提交：`https://github.com/Zyxxx1203/doremy.float.phone/commit/a50ef217460264ed7e02bf9e994bbb9bc1d96e68`
+
+---
+
 ## 1. 新增能力总览
 
 | 领域 | 主要新增 | 关键入口 | 仍需外部条件 |
