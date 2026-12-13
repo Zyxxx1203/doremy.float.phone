@@ -5883,15 +5883,16 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     // 连「N条消息」都看不到——用户实报的就是这个（手动往上翻把起点加载进来就正常了，
     // 正是窗口截断的铁证）。
     // ── 连续系统条目折叠 ──
-    // 桌宠互动、换头像这类系统留痕会一条条堆在聊天流里。连续 SYSTEM_NOTE_FOLD_MIN
-    // 条以上折成一条横条：默认收起，点开后每条仍按原来的小横条显示。
+    // 桌宠互动、备忘录组合工具、换头像这类系统留痕会一条条堆在聊天流里。
+    // 连续 SYSTEM_NOTE_FOLD_MIN 条以上折成一条横条：默认收起，点开后每条仍按原来的小横条显示。
+    // 通话留痕交给上面的通话分组，不在这里重复折叠。
     const systemNoteGroups = useMemo(() => {
         type NoteGroup = { startIdx: number; memberIndices: number[]; startId: string };
         const groups: NoteGroup[] = [];
         const memberSet = new Set<number>();
         // 多选模式下每条都要能单独勾，所以不折。
         const foldable = (message: RenderChatMessage) => !isMultiSelectMode
-            && uiRole(message) === "system" && isSystemInstructionMessage(message) && message.mediaData?.compactSystemInstruction === true;
+            && uiRole(message) === "system" && !isCallSysMsg(message);
         let run: number[] = [];
         const close = () => {
             if (run.length >= SYSTEM_NOTE_FOLD_MIN) {
