@@ -1190,6 +1190,8 @@ export function formatRichMediaForHistory(msg: ChatMessage, userName: string, ch
             });
         case "contact_card":
             return `[名片:${d?.contactCardName || d?.label || "联系人"}]`;
+        case "family_card":
+            return `[亲属卡邀请:${d?.familyCardId || ""}:${d?.familyCardLabel || "亲属卡"}:每月额度¥${d?.familyCardMonthlyLimit || 0}:发卡方=${d?.familyCardIssuerType === "character" ? "角色" : "用户"}:状态=${d?.familyCardClaimStatus || "pending"}]`;
         case "app_card": {
             const historyText = d?.appHistoryText?.trim();
             if (historyText) return historyText;
