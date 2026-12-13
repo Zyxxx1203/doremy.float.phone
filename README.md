@@ -34,7 +34,8 @@ Float Phone 是一个以 Next.js、React、TypeScript 构建的手机式 AI 互�
 | 视频处理工具 | `tools/video-resolver`、`tools/video-transcriber`、`tools/cloudflare-video-transcriber` | 属于可选工具/服务，不等于网页部署后自动具备本地解析或转写能力 |
 | 媒体档案室 | `components/archive-room-app.tsx` | 管理媒体缓存和引用；清理前需确认引用关系。缓存不等于备份 |
 | 角色音乐工作室 | `components/music/music-studio.tsx`、`lib/music-studio-*` | 包含触屏演奏、录制回放、多轨编曲、角色单乐器独奏，以及依赖海绵非官方接口的翻唱/原创歌曲生成；乐器音色并非全套真实采样，接口和账号流程需自行配置并实测，见[专项说明](./docs/music-studio.md) |
-| 钱包与关系收支 | `components/*`、`lib/*` 中的收支/钱包模块 | 以当前应用内工具和本地/云端配置为准；账务数据是否同步取决于部署与账户设置，不应视为真实银行账户或支付服务 |
+| 钱包、亲属卡与关系收支 | `components/wallet-app.tsx`、`components/chat/wallet-panel.tsx`、`lib/economy/*`、`lib/wallet-*` | 包含应用内钱包、角色账本、联合资金与亲属卡额度/消费记录；属于模拟账务，不是银行账户或真实支付服务 |
+| 双人桌宠 | `components/dual-pet/*`、`lib/dual-pet-*.ts`、Android `DualPetOverlayService.kt` | 包含角色外观配置、心情/互动与悬浮层代码；网页和 Android 原生悬浮层依赖不同权限与运行条件，不能据代码存在保证后台常驻 |
 | 现实桥与设备联动 | `components/reality-bridge-app.tsx`、`lib/reality-bridge/*`、Android 原生桥 | 具体动作受平台 API、权限、设备能力和外部服务限制；桥接接口存在不代表每项动作已实机验收 |
 | Android Shell | `android-shell/app/src/main` | WebView 壳及原生通知、回复、通话、小组件、截屏、设备感知/动作等入口；需安装对应 APK 并按设备逐项验收 |
 
@@ -56,9 +57,9 @@ Float Phone 是一个以 Next.js、React、TypeScript 构建的手机式 AI 互�
 仓库使用 Next.js 15、React 19、TypeScript 和 npm。开发与 CI 统一使用 Node.js 22；建议本地也使用 Node.js 22 LTS，并通过 `npm ci` 安装锁文件依赖。
 
 ```bash
-git clone https://github.com/doremy1203/doremy.float.phone.git
+git clone https://github.com/Zyxxx1203/doremy.float.phone.git
 cd doremy.float.phone
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 ```
@@ -111,6 +112,15 @@ npm run dev
 ## 数据与隐私
 
 应用可能在用户主动配置或调用功能时向模型供应商、云端项目、视频解析/转写服务、图床或其他第三方发送相应请求。具体数据类别与 Android 权限边界见[隐私、数据流与权限说明](./docs/隐私与权限说明.md)。该技术说明不是所有部署者均可直接使用的法律隐私政策；公开部署者应补充自己的运营者身份、日志、联系渠道和适用法律要求。
+
+## 与公开仓库的关系
+
+本仓库 `Zyxxx1203/doremy.float.phone` 是独立的开发仓库；`doremy1203/doremy.float.phone` 是公开对照仓库。两者不是 GitHub 自动同步的 fork 分支，开发仓库包含相对公开仓库新增和修改的功能，也可能删除或重构旧文档/实现。**不要把公开仓库的 README 当作本仓库当前功能清单，也不要直接用任一仓库覆盖另一仓库。**
+
+截至 2026-12-13 的文件树快照比较（公开 `main`：`27ad342c`；本仓库 `main`：`a50ef217`）为：公开仓库 1542 个路径，本仓库 1905 个路径；本仓库相对公开基线新增 368、删除 5、同路径内容变化 155。统计包含素材、代码、工作流和文档，不代表 368 项独立功能。重点增量包括双人桌宠、钱包/亲属卡、角色音乐工作室、现实桥 Android 原生调度与实时监测，以及生活系统、聊天和语音配置的持续修复。
+
+- [完整代码与功能差异台账](./docs/fork-changes-overview.md)：包含比较基线、路径级统计、模块入口和功能边界。
+- 公开对照仓库：`https://github.com/doremy1203/doremy.float.phone`
 
 ## 项目来源、对照与许可
 
