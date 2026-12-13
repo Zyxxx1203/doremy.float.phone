@@ -75,8 +75,8 @@ const VOICE_MODEL_OPTIONS: Record<string, { id: string; name: string }[]> = {
         { id: "eleven_monolingual_v1", name: "eleven_monolingual_v1（仅英语）" },
     ],
     FishAudio: [
-        { id: "s3-pro", name: "s3-pro（推荐）" },
-        { id: "s2.1-pro", name: "s2.1-pro" },
+        { id: "s2.1-pro", name: "s2.1-pro（兼容默认）" },
+        { id: "s3-pro", name: "s3-pro（推荐，需账号支持）" },
         { id: "s2.1-pro-free", name: "s2.1-pro-free" },
         { id: "drama-3", name: "drama-3（多角色）" },
         { id: "s1", name: "s1（旧版）" },
@@ -424,7 +424,7 @@ export function VoiceSettings() {
             return;
         }
         if (providerOption === "FishAudio") {
-            updateConfig(id, { provider: "FishAudio", baseUrl: "https://api.fish.audio", model: "s3-pro", defaultVoice: "", outputFormat: "mp3" });
+            updateConfig(id, { provider: "FishAudio", baseUrl: "https://api.fish.audio", model: "s2.1-pro", defaultVoice: "", outputFormat: "mp3" });
             setManualModelIds(prev => ({ ...prev, [id]: false }));
             return;
         }
