@@ -748,13 +748,22 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     const [inputText, setInputText] = useState("");
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const [plusMenuOrder, setPlusMenuOrder] = useState<string[]>([]);
+    const [pinnedToolLabels, setPinnedToolLabels] = useState<string[]>(["线下模式", "表情", "贴图"]);
+    const [showToolbarSettings, setShowToolbarSettings] = useState(false);
     useEffect(() => {
         try {
             const saved = window.localStorage.getItem("chat-plus-menu-order-v1");
             const parsed = saved ? JSON.parse(saved) : [];
             if (Array.isArray(parsed)) setPlusMenuOrder(parsed.filter((value): value is string => typeof value === "string"));
+            const pinned = window.localStorage.getItem("chat-toolbars-pinned-v1");
+            const parsedPinned = pinned ? JSON.parse(pinned) : null;
+            if (Array.isArray(parsedPinned)) setPinnedToolLabels(parsedPinned.filter((value): value is string => typeof value === "string"));
         } catch { /* storage may be unavailable */ }
     }, []);
+    const savePinnedToolLabels = (labels: string[]) => {
+        setPinnedToolLabels(labels);
+        try { window.localStorage.setItem("chat-toolbars-pinned-v1", JSON.stringify(labels)); } catch { /* storage may be unavailable */ }
+    };
     const [draggingPlusItem, setDraggingPlusItem] = useState<string | null>(null);
     const [dropTargetPlusItem, setDropTargetPlusItem] = useState<string | null>(null);
     const plusMenuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -840,14 +849,28 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
             onClick: () => onOpenCustomPlusAction(action),
         })),
     ];
-    const orderedPlusMenuItems = [...plusMenuItems].sort((a, b) => {
-        const ai = plusMenuOrder.indexOf(a.label);
-        const bi = plusMenuOrder.indexOf(b.label);
-        if (ai < 0 && bi < 0) return 0;
-        if (ai < 0) return 1;
-        if (bi < 0) return -1;
-        return ai - bi;
-    });
+    const orderedPlusMenuItems = [...plusMenuItems]
+        .filter(item => !pinnedToolLabels.includes(item.label))
+        .sort((a, b) => {
+            const ai = plusMenuOrder.indexOf(a.label);
+            const bi = plusMenuOrder.indexOf(b.label);
+            if (ai < 0 && bi < 0) return 0;
+            if (ai < 0) return 1;
+            if (bi < 0) return -1;
+            return ai - bi;
+        });
+    const toolbarActions = [
+        { label: "线下模式", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0Z" /><circle cx="12" cy="10" r="3" /></svg>, onClick: onToggleOfflineMode },
+        { label: "表情", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></svg>, onClick: onToggleEmojiPanel },
+        { label: "贴图", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" /><polyline points="14 3 14 8 21 8" /><path d="M8 13h0" /><path d="M16 13h0" /><path d="M10 17c.5.3 1.2.5 2 .5s1.5-.2 2-.5" /></svg>, onClick: onToggleStickerPanel },
+        ...plusMenuItems,
+    ];
+    const pinnedToolbarActions = pinnedToolLabels.map(label => toolbarActions.find(item => item.label === label)).filter((item): item is (typeof toolbarActions)[number] => !!item);
+    const togglePinnedTool = (label: string) => {
+        savePinnedToolLabels(pinnedToolLabels.includes(label)
+            ? pinnedToolLabels.filter(item => item !== label)
+            : [...pinnedToolLabels, label]);
+    };
     const reorderPlusMenuItem = (sourceLabel: string, targetLabel: string) => {
         if (!sourceLabel || !targetLabel || sourceLabel === targetLabel) return;
         const labels = orderedPlusMenuItems.map(item => item.label);
@@ -989,22 +1012,13 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
             />
 
             <div className="chat-input-actions">
-                <button
-                    onClick={onToggleOfflineMode}
-                    className="ui-bare-btn text-[var(--c-text)] chat-offline-toggle"
-                    aria-label="线下模式"
-                    title="线下模式"
-                >
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0Z" />
-                        <circle cx="12" cy="10" r="3" />
-                    </svg>
-                </button>
-                <button onClick={onToggleEmojiPanel} disabled={inputLocked} className="ui-bare-btn text-[var(--c-text)]" style={inputLocked ? { opacity: 0.35 } : undefined}>
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></svg>
-                </button>
-                <button onClick={onToggleStickerPanel} disabled={inputLocked} className="ui-bare-btn text-[var(--c-text)]" style={inputLocked ? { opacity: 0.35 } : undefined}>
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" /><polyline points="14 3 14 8 21 8" /><path d="M8 13h0" /><path d="M16 13h0" /><path d="M10 17c.5.3 1.2.5 2 .5s1.5-.2 2-.5" /></svg>
+                {pinnedToolbarActions.map(item => (
+                    <button key={item.label} onClick={item.onClick} disabled={inputLocked && item.label !== "线下模式"} className={"ui-bare-btn text-[var(--c-text)]" + (item.label === "线下模式" ? " chat-offline-toggle" : "")} style={inputLocked && item.label !== "线下模式" ? { opacity: 0.35 } : undefined} aria-label={item.label} title={item.label}>
+                        {item.icon}
+                    </button>
+                ))}
+                <button onClick={() => setShowToolbarSettings(value => !value)} className="ui-bare-btn text-[var(--c-text)]" aria-label="自定义工具栏" title="自定义工具栏">
+                    <MoreHorizontal size={22} />
                 </button>
                 <button onClick={onTogglePlusMenu} disabled={inputLocked} className="ui-bare-btn text-[var(--c-text)]" style={inputLocked ? { opacity: 0.35 } : undefined}>
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" /></svg>
@@ -1056,6 +1070,23 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 )}
             </div>
 
+            {showToolbarSettings && (
+                <div className="chat-plus-menu" role="dialog" aria-label="自定义聊天工具栏" style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8, maxHeight: "45vh", overflowY: "auto", padding: 12 }}>
+                    <div className="flex items-center justify-between gap-3">
+                        <strong className="ts-13 text-[var(--c-text)]">自定义工具栏</strong>
+                        <button type="button" className="ui-bare-btn" onClick={() => setShowToolbarSettings(false)} aria-label="关闭"><X size={18} /></button>
+                    </div>
+                    <p className="menu-desc !mt-0">勾选的工具显示在输入框下方；未勾选的工具收纳在「＋」里。长按加号工具可拖动排序。</p>
+                    <div className="grid grid-cols-2 gap-2">
+                        {toolbarActions.map(item => (
+                            <label key={item.label} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[var(--c-text)]" style={{ border: "1px solid var(--c-border, rgba(128,128,128,.2))", fontSize: 12 }}>
+                                <input type="checkbox" checked={pinnedToolLabels.includes(item.label)} onChange={() => togglePinnedTool(item.label)} />
+                                <span>{item.label}</span>
+                            </label>
+                        ))}
+                    </div>
+                </div>
+            )}
             {showPlusMenu && (
                 <div className="chat-plus-menu" ref={plusMenuContainerRef} aria-label="聊天工具栏">
                     {orderedPlusMenuItems.map((item, i) => (
