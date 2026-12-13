@@ -3,11 +3,11 @@
 The Music Studio uses a small, selectively preloaded set of instrument recordings from [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments):
 
 - Grand piano: 12 piano samples (A1–A7, interleaved A/E anchors)
-- Clean electric guitar: 13 guitar-electric samples (E2–C6)
+- Acoustic guitar: 17 guitar-acoustic samples (E2–B4)
 - Solo violin: 10 violin samples (G3–C7)
 - Drum kit: one kick, snare and closed hi-hat sample from Tchimera Drum Kit.
 
-The upstream project identifies its sample recordings as **Creative Commons Attribution 3.0 (CC BY 3.0)**. The sample collection credits and original recording sources are catalogued in its `sample-source-info.txt` file. The application caches decoded audio buffers after the first successful download and reuses them for note playback and WAV rendering; it does not download a sample for every note.
+The upstream project identifies its sample recordings as **Creative Commons Attribution 3.0 (CC BY 3.0)**. The sample collection credits and original recording sources are catalogued in its `sample-source-info.txt` file. The application caches decoded audio buffers after the first successful download and reuses them for note playback and WAV rendering; it does not download a sample for every note. The current guitar mapping uses the `guitar-acoustic` directory, not the older electric-guitar sample set.
 
 Attribution: tonejs-instruments contributors and the original sample authors listed by the upstream project. License: https://creativecommons.org/licenses/by/3.0/
 
