@@ -2662,9 +2662,9 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           }
         }
         proactiveBusyRef.current = false;
-        if (!disposed) {
-          setBusy(false);
-        }
+        // The autonomy effect can be disposed by a settings/scene re-render while the
+        // model is still finishing. That must not leave the composer locked forever.
+        if (!busyRef.current) setBusy(false);
       }
     };
     if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
