@@ -96,28 +96,28 @@ function VoiceModelField({ model, options, manual, onManualChange, onChange }: {
     const known = options.some(option => option.id === model);
     return (
         <>
-            {manual || !known ? (
+            {manual ? (
                 <div className="flex gap-2">
                     <Input
                         type="text"
                         value={model || ""}
                         onChange={(e) => onChange(e.target.value)}
-                        placeholder={known ? "手动输入模型 ID" : "输入模型 ID，或从列表选择"}
+                        placeholder="手动输入模型 ID"
                         className="flex-1"
                     />
                     <button
                         type="button"
-                        onClick={() => onManualChange(Boolean(known))}
+                        onClick={() => onManualChange(false)}
                         className="ui-icon-btn"
-                        aria-label={known ? "返回模型下拉选择" : "从常用模型中选择"}
-                        title={known ? "返回模型下拉选择" : "从常用模型中选择"}
+                        aria-label="返回模型下拉选择"
+                        title="返回模型下拉选择"
                     >
                         <List size={20} />
                     </button>
                 </div>
             ) : (
                 <select
-                    value={model}
+                    value={known ? model : "__manual__"}
                     onChange={(e) => {
                         if (e.target.value === "__manual__") {
                             onManualChange(true);
