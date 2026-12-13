@@ -4999,7 +4999,9 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#121110;color:rgb
                 "--desktop-shadow-strength": draftTheme.cssOverrides["--desktop-global-shadow"] ?? (draftTheme.enableGlobalShadows ? "0.5" : "0")
               } as React.CSSProperties}
             >
-              <div className="phone-wallpaper" style={wallpaperStyle} />
+              <div className="phone-wallpaper-clip" aria-hidden>
+                <div className="phone-wallpaper" style={wallpaperStyle} />
+              </div>
 
               <header className="phone-status-bar">
                 <StatusClock />

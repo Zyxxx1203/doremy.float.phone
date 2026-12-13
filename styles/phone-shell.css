@@ -139,6 +139,18 @@
   z-index: 1;
 }
 
+/* 壁纸模糊时需要向四周外扩（见 wallpaperStyle 的 inset），但外扩会撑大
+   .phone-shell 的 scrollWidth。overflow:hidden 仍可被浏览器为聚焦输入框而程序化
+   横向滚动，导致整个手机画面左移。这里用固定 inset 的裁剪层把外扩部分吃掉，
+   保证 shell 的滚动宽度始终等于屏幕宽度。 */
+.phone-wallpaper-clip {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .phone-wallpaper {
   position: absolute;
   inset: 0;
