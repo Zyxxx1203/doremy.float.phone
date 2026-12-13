@@ -126,6 +126,8 @@ assert.match(moduleDiagnostics, /桌面小组件 · 网页与原生链路/);
 assert.match(moduleDiagnostics, /现实桥梁 · 感知桥诊断/);
 assert.match(runtimeDiagnostics, /<ModuleDiagnostics\s*\/>/);
 assert.match(app, /life-scene-notification-reply/);
+assert.match(app, /pushSceneMessages\(responseMessages\)/, "proactive scene turns must commit action/dialogue together");
+assert.doesNotMatch(app, /if \(disposed \|\| issues\.length > 0\) return;/, "a completed proactive turn must not be discarded just because the effect re-ran");
 assert.match(app, /searchParams\.get\("sceneId"\)/, "notification deep links must select the requested scene");
 assert.match(app, /recoverPendingLifeSceneTurns\(\)/, "queued scene turns must recover after the app reloads");
 assert.match(app, /setActiveLifeSceneTurn\(pendingTurn\)/, "in-flight scene turns must be persisted before generation");

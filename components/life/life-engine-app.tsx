@@ -2572,7 +2572,7 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           createdAt: new Date().toISOString(), content: buildPrompt(character),
         };
         const previousActionOnly = isLastCharacterTurnActionOnly(stateRef.current, activeScene.id, character.id);
-        const { parsed, issues } = await generateValidatedLifeTurn({
+        const { parsed, issues, raw } = await generateValidatedLifeTurn({
           session,
           promptMessage: proactivePrompt,
           signal: lifeTurn.signal,
@@ -2580,18 +2580,43 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
           allowEmpty: true,
           appTags: lifeAppTags("autonomy"),
         });
-        if (disposed || issues.length > 0) return;
-        if (!parsed.action?.trim() && !parsed.dialogue.trim()) return;
+        if (issues.length > 0) {
+          recordLifeDiagnostic({
+            source: "生活现场 AI",
+            event: "前台主动回合输出异常",
+            status: "warning",
+            detail: describeLifeOutputIssues(issues),
+            meta: { sceneId: activeScene.id, characterId: character.id, appTags: lifeAppTags("autonomy"), raw: raw.slice(0, 500) },
+          });
+          return;
+        }
+        if (!parsed.action?.trim() && !parsed.dialogue.trim()) {
+          recordLifeDiagnostic({
+            source: "生活现场 AI",
+            event: "前台主动回合为空",
+            status: "info",
+            detail: "模型没有输出动作或对白，本轮不写入场景。",
+            meta: { sceneId: activeScene.id, characterId: character.id },
+          });
+          return;
+        }
         const responseAt = new Date().toISOString();
         const actionText = (parsed.action ?? "").trim();
         const dialogueSegments = preserveLifeDialogueSegments(parsed.dialogues);
         const mergedDialogue = dialogueSegments.join("\n");
+        const body = [actionText, mergedDialogue].filter(Boolean).join(" ");
         const responseMessages: LifeSceneMessage[] = [
           ...(actionText ? [{ id: id("life-proactive-action"), sceneId: activeScene.id, speakerType: "character" as const, speakerId: character.id, speakerName: character.name, role: "character" as const, action: actionText, dialogue: "", createdAt: responseAt, channel: "life_autonomy" as const }] : []),
           ...dialogueSegments.map(dialogue => ({ id: id("life-proactive-dialogue"), sceneId: activeScene.id, speakerType: "character" as const, speakerId: character.id, speakerName: character.name, role: "character" as const, dialogue, createdAt: responseAt, channel: "life_autonomy" as const })),
         ];
-        responseMessages.forEach(pushSceneMessage);
-        const body = responseMessages.map(message => [message.action, message.dialogue].filter(Boolean).join(" ")).filter(Boolean).join(" ");
+        pushSceneMessages(responseMessages);
+        recordLifeDiagnostic({
+          source: "生活现场 AI",
+          event: "前台主动回合已写入",
+          status: "ok",
+          detail: character.name + " 主动开口，已写入生活现场聊天室。",
+          meta: { sceneId: activeScene.id, characterId: character.id, messages: responseMessages.length, action: Boolean(actionText), dialogue: dialogueSegments.length },
+        });
         if (settings.enableLifeMessageNotifications !== false) {
           const toastKind: "action" | "dialogue" = actionText ? "action" : "dialogue";
           setSceneToast({ kind: toastKind, characterId: character.id, characterName: character.name, avatar: character.avatar ?? "", location: activeScene.locationName, body: actionText || mergedDialogue, sceneId: activeScene.id });
