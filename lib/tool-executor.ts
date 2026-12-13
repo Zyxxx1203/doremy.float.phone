@@ -70,7 +70,7 @@ import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCar
 import { answerAnonymousQuestion, askAnonymousQuestion, loadAnonymousQa } from "./anonymous-qa";
 import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJointFundPlanForCharacter } from "./economy/joint-fund";
 import { recordWalletBookkeeping } from "./wallet-storage";
-import { createOrGetSession, loadChatMessages, loadChatSessions, resolveSessionCharacterId } from "./chat-storage";
+import { createOrGetSession, loadChatMessages, loadChatSessions, pushChatMessage, resolveSessionCharacterId, updateChatMessage } from "./chat-storage";
 import { readCustomAppCollection } from "./custom-app-storage";
 import { FOCUS_COMPANION_APP_ID } from "./builtin-apps/focus-companion-meta";
 import { makeNativeToolName } from "./native-tool-name";
@@ -3148,7 +3148,8 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             if (requestedCardId && !scoped.length) throw new Error("找不到这张亲属卡，或它和你无关");
             const lines = scoped.map(card => {
                 const txs = loadFamilyCardTransactions(card.id).slice(0, limit);
-                const head = `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${card.status === "active" ? "生效" : "暂停"}`;
+                const cardState = card.claimStatus === "pending" ? "等待接收人确认" : card.claimStatus === "declined" ? "邀请已拒绝" : card.status === "active" ? "生效" : "暂停";
+                const head = `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${cardState}`;
                 if (!txs.length) return head + "\n  （这张卡还没有消费流水）";
                 const body = txs.map(tx => `  ${new Date(tx.at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${tx.title}${tx.detail ? "：" + tx.detail : ""} · ¥${tx.amount} · 用后已用 ¥${tx.usedAfter}`).join("\n");
                 return head + "\n" + body;
@@ -3168,6 +3169,10 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             return { name: call.name, success: true, data: `已用亲属卡 ${cardId} 消费 ¥${amount}，本月已用 ¥${result.card?.usedThisPeriod}`, userNotice: `用亲属卡付了「${title}」 ¥${amount}` };
         }
         if (call.name === "开亲属卡") {
+            const session = context?.sessionId ? loadChatSessions().find(item => item.id === context.sessionId) : undefined;
+            if (context?.appId !== "chat" || context.sourceEngine !== "chat" || !session || session.isGroup || resolveSessionCharacterId(session) !== characterId) {
+                throw new Error("请在你和用户的私聊中开亲属卡");
+            }
             const label = String(call.args?.label || "").trim();
             const monthlyLimit = Number(call.args?.monthlyLimit);
             if (!label) throw new Error("需要卡名 label");
@@ -3178,11 +3183,29 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
                 monthlyLimit,
                 resetDay: Number.isFinite(resetDay) ? resetDay : 1,
             });
+            const character = loadCharacters().find(item => item.id === characterId);
+            pushChatMessage({
+                sessionId: session.id,
+                role: "assistant",
+                senderCharacterId: characterId,
+                senderName: character?.name,
+                content: "我给你开好了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，现在就可以用了。",
+                mediaType: "family_card",
+                mediaData: {
+                    familyCardId: card.id,
+                    familyCardLabel: card.label,
+                    familyCardMonthlyLimit: card.monthlyLimit,
+                    familyCardIssuerType: "character",
+                    familyCardBeneficiaryType: "user",
+                    familyCardIssuerName: character?.name || "TA",
+                    familyCardClaimStatus: "accepted",
+                },
+            });
             return {
                 name: call.name,
                 success: true,
-                data: `已给用户开亲属卡「${card.label}」，每月额度 ¥${card.monthlyLimit}，卡 id=${card.id}。用户购物时可以选这张卡，消费从你的角色账本扣。`,
-                userNotice: `给你开了一张亲属卡「${card.label}」· 每月 ¥${card.monthlyLimit}`,
+                data: "已开通并把亲属卡「" + card.label + "」发送到当前私聊。每月额度 ¥" + card.monthlyLimit + "，现在用户就可以使用；消费会从你的角色账本扣款。卡 id=" + card.id,
+                userNotice: "给你开了一张亲属卡「" + card.label + "」· 已立即生效",
             };
         }
         if (call.name === "查看共同小金库") {

@@ -151,6 +151,7 @@ export type ChatMessage = {
         | "xiaohongshu_note_share"
         | "gift"
         | "contact_card"
+        | "family_card"
         | "app_card"
         | "tool_notice"
         | "tool_call"
@@ -188,6 +189,13 @@ export type ChatMessage = {
         pokeSender?: string;      // 拍一拍发起人名字
         pokeTarget?: string;      // 拍一拍目标名字
         contactCardName?: string; // 名片被推荐人名字（渲染时按推荐人同世界实时解析，未建档也可成卡）
+        familyCardId?: string;
+        familyCardLabel?: string;
+        familyCardMonthlyLimit?: number;
+        familyCardIssuerType?: "user" | "character";
+        familyCardBeneficiaryType?: "user" | "character";
+        familyCardIssuerName?: string;
+        familyCardClaimStatus?: "pending" | "accepted" | "declined";
         senderName?: string;      // 转账发起人显示名（群聊）
         recipientId?: string;     // 转账收款人角色 ID
         recipientName?: string;   // 转账收款人显示名
