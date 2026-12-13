@@ -820,38 +820,39 @@ function TransferBubble({ msg, charName, userName, onShowDetail }: {
 
 function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charName?: string; userName?: string }) {
     const d = msg.mediaData;
-    const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : "你";
-    const beneficiary = d?.familyCardBeneficiaryType === "character" ? (charName || "TA") : (userName || "你");
+    const userLabel = userName?.trim() || "{{user}}";
+    const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : userLabel;
+    const beneficiary = d?.familyCardBeneficiaryType === "character" ? (charName || "TA") : userLabel;
     const active = d?.status !== "declined" && d?.familyCardClaimStatus !== "declined";
     const statusLabel = active ? "ACTIVE · 已开通" : d?.status === "declined" ? "已停用" : "已开卡";
     const amount = Number(d?.familyCardMonthlyLimit || 0).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     return (
-        <div className="w-full min-w-0 max-w-[292px]">
-            <div className="relative aspect-[1.62/1] w-full overflow-hidden rounded-[15px] border border-[#b9944d] bg-[linear-gradient(125deg,#090a0d_0%,#1b1a17_48%,#090a0d_100%)] p-3.5 text-[#e8d2a0] shadow-[0_5px_16px_rgba(0,0,0,.24)]">
-                <div aria-hidden="true" className="pointer-events-none absolute inset-[5px] rounded-[11px] border border-[#b9944d]/35" />
+        <div className="w-full min-w-0 max-w-[340px]">
+            <div className="relative aspect-[1.62/1] w-full overflow-hidden rounded-[20px] border border-[#c5a45e] bg-[linear-gradient(125deg,#08090c_0%,#242018_48%,#08090c_100%)] p-5 text-[#e8d2a0] shadow-[0_10px_28px_rgba(0,0,0,.32)]">
+                <div aria-hidden="true" className="pointer-events-none absolute inset-[5px] rounded-[15px] border border-[#b9944d]/40" />
                 <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full border border-[#d7b66c]/20" />
                 <div aria-hidden="true" className="pointer-events-none absolute -right-3 -top-5 h-24 w-24 rounded-full border border-[#d7b66c]/15" />
                 <div className="relative flex h-full min-w-0 flex-col justify-between">
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                            <div className="text-[9px] font-semibold tracking-[.2em] text-[#d7b66c]">FAMILY CARD</div>
-                            <div className="mt-0.5 text-[11px] font-medium tracking-[.08em] text-[#f4e8cc]">亲属信用卡</div>
+                            <div className="text-[10px] font-semibold tracking-[.24em] text-[#d7b66c]">FAMILY CARD</div>
+                            <div className="mt-1 text-[13px] font-medium tracking-[.1em] text-[#f4e8cc]">亲属信用卡</div>
                         </div>
-                        <span className="shrink-0 rounded-full border border-[#c5a45e]/55 bg-[#c5a45e]/10 px-2 py-0.5 text-[9px] text-[#e8d2a0]">{statusLabel}</span>
+                        <span className="shrink-0 rounded-full border border-[#c5a45e]/55 bg-[#c5a45e]/10 px-2.5 py-1 text-[10px] text-[#e8d2a0]">{statusLabel}</span>
                     </div>
                     <div className="relative flex items-end justify-between gap-2">
                         <div className="min-w-0">
-                            <div className="mb-0.5 text-[9px] text-[#cbb98e]/75">MONTHLY LIMIT</div>
-                            <div className="truncate text-[clamp(22px,6vw,27px)] font-semibold leading-none tracking-wide text-[#f2dfb4]">¥{amount}</div>
+                            <div className="mb-1 text-[10px] text-[#cbb98e]/75">MONTHLY LIMIT</div>
+                            <div className="truncate text-[clamp(27px,7vw,34px)] font-semibold leading-none tracking-wide text-[#f2dfb4]">¥{amount}</div>
                         </div>
                         <div className="mb-0.5 shrink-0 text-right">
-                            <div className="text-[8px] tracking-[.14em] text-[#bda56f]/65">ISSUED TO</div>
-                            <div className="max-w-[90px] truncate text-[10px] font-medium text-[#f1e4c5]">{beneficiary}</div>
+                            <div className="text-[9px] tracking-[.16em] text-[#bda56f]/65">ISSUED TO</div>
+                            <div className="max-w-[120px] truncate text-[12px] font-medium text-[#f1e4c5]">{beneficiary}</div>
                         </div>
                     </div>
-                    <div className="flex min-w-0 items-center justify-between gap-2 border-t border-[#b9944d]/30 pt-1.5">
-                        <span className="min-w-0 truncate text-[10px] text-[#e4d1a7]">{d?.familyCardLabel || "亲属卡"}</span>
-                        <span className="shrink-0 text-[9px] text-[#bda56f]/75">{issuer} · 发卡人</span>
+                    <div className="flex min-w-0 items-center justify-between gap-2 border-t border-[#b9944d]/35 pt-2">
+                        <span className="min-w-0 truncate text-[12px] text-[#e4d1a7]">{d?.familyCardLabel || "亲属卡"}</span>
+                        <span className="shrink-0 text-[10px] text-[#bda56f]/75">{issuer} · 发卡人</span>
                     </div>
                 </div>
             </div>
