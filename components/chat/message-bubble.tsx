@@ -836,7 +836,7 @@ function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charN
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                             <div className="text-[10px] font-semibold tracking-[.24em] text-[#d7b66c]">FAMILY CARD</div>
-                            <div className="mt-1 text-[13px] font-medium tracking-[.1em] text-[#f4e8cc]">亲属信用卡</div>
+                            <div className="mt-1 truncate text-[13px] font-medium tracking-[.1em] text-[#f4e8cc]">{d?.familyCardLabel || "亲属卡"}</div>
                         </div>
                         <span className="shrink-0 rounded-full border border-[#c5a45e]/55 bg-[#c5a45e]/10 px-2.5 py-1 text-[10px] text-[#e8d2a0]">{statusLabel}</span>
                     </div>
@@ -851,7 +851,7 @@ function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charN
                         </div>
                     </div>
                     <div className="flex min-w-0 items-center justify-between gap-2 border-t border-[#b9944d]/35 pt-2">
-                        <span className="min-w-0 truncate text-[12px] text-[#e4d1a7]">{d?.familyCardLabel || "亲属卡"}</span>
+                        <span className="min-w-0 truncate text-[12px] text-[#e4d1a7]">亲属卡</span>
                         <span className="shrink-0 text-[10px] text-[#bda56f]/75">{issuer} · 发卡人</span>
                     </div>
                 </div>
