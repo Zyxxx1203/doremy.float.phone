@@ -254,7 +254,7 @@ export function readHaimianTaskLyrics(task: HaimianTaskResult): string {
     const toLrc = (seconds: number, text: string) => {
         const minutes = Math.floor(Math.max(0, seconds) / 60);
         const remainder = Math.max(0, seconds) - minutes * 60;
-        return \`[\${String(minutes).padStart(2, "0")}:\${remainder.toFixed(2).padStart(5, "0")}]\${text.trim()}\`;
+        return "[" + String(minutes).padStart(2, "0") + ":" + remainder.toFixed(2).padStart(5, "0") + "]" + text.trim();
     };
     const visit = (value: unknown, depth = 0): string => {
         if (value == null || depth > 12) return "";
