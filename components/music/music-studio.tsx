@@ -310,7 +310,13 @@ export default function MusicStudio() {
     const drumTrack = tracks.find((track) => track.instrument === "drums");
     const drumsAudible = Boolean(drumTrack && !drumTrack.muted && drumTrack.volume > 0 && (!soloActive || drumTrack.solo));
     const patternEvents: StudioNoteEvent[] = drumsAudible ? drumPattern.flatMap((row, rowIndex) => row.flatMap((active, step) => active ? [{ id: `pattern-${rowIndex}-${step}`, instrument: "drums" as const, pitch: DRUM_STEPS[rowIndex], velocity: 0.78 * (drumTrack?.volume ?? 100) / 100, startBeat: step * 0.25, durationBeats: 0.18 }] : [])) : [];
-    if (!audibleTracks.some((track) => track.events.length) && !patternEvents.length) return;
+    const emptyMessage = tracks.some((track) => track.events.length) || drumPattern.some((row) => row.some(Boolean))
+      ? "当前没有可播放的轨道：检查是否全部静音或音量为 0"
+      : "还没有可试听的音符：先录一段，或从 TA 的演奏记录加入编曲";
+    if (!audibleTracks.some((track) => track.events.length) && !patternEvents.length) {
+      setMessage(emptyMessage);
+      return;
+    }
     if (!(await ensureAudio())) return;
     stopTa();
     setRecording(false);
@@ -318,7 +324,10 @@ export default function MusicStudio() {
     metronomeTimer.current = null;
     const mixedEvents = audibleTracks.flatMap((track) => track.events.map((event) => ({ ...event, velocity: event.velocity * track.volume / 100 })));
     const combinedEvents = [...mixedEvents, ...patternEvents];
-    if (!combinedEvents.length) return;
+    if (!combinedEvents.length) {
+      setMessage(emptyMessage);
+      return;
+    }
     setPlaying(true);
     setMessage("正在播放你的作品");
     try {
@@ -776,6 +785,7 @@ export default function MusicStudio() {
         </div>
       </div>
       {view === "arrange" && <>
+        <div className="ms-sub" role="status" aria-live="polite" style={{ margin: "8px 0 10px", minHeight: 18 }}>{message}</div>
         <div className="ms-panel">
           <div className="ms-label">选择乐器</div>
           <div className="ms-instruments">

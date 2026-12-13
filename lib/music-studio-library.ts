@@ -2,7 +2,7 @@
 // 音乐工作室的本机资料：每个角色绑定的海绵音色，以及 TA 唱过的歌（成品存本机，随时能再听）。
 
 import { kvGet, kvSet } from "./kv-db";
-import { deleteMediaRef, loadMediaBlob, retainMediaRef, storeMediaBlob } from "./media-cache-storage";
+import { deleteMediaRef, loadMediaBlob, releaseMediaRef, retainMediaRef, storeMediaBlob } from "./media-cache-storage";
 
 const VOICE_BINDINGS_KEY = "music-studio-voices-v1";
 const WORKS_KEY = "music-studio-works-v1";
@@ -24,6 +24,12 @@ export type StudioWork = {
     mime: string;
     extension: string;
     byteLength: number;
+    /** 角色生成的专辑封面；存在媒体库，和成品音频一样受引用保护。 */
+    coverRef?: string;
+    coverMime?: string;
+    coverPrompt?: string;
+    /** 这首歌的歌词；翻唱优先存带时间戳的 LRC，播放器才能逐行滚动。 */
+    lyrics?: string;
 };
 
 function readJson<T>(key: string): T | null {
@@ -93,6 +99,10 @@ export function listStudioWorks(): StudioWork[] {
             mime: String(item.mime || "audio/mpeg"),
             extension: String(item.extension || ".mp3"),
             byteLength: Number(item.byteLength) || 0,
+            coverRef: typeof item.coverRef === "string" && item.coverRef ? item.coverRef : undefined,
+            coverMime: typeof item.coverMime === "string" && item.coverMime ? item.coverMime : undefined,
+            coverPrompt: typeof item.coverPrompt === "string" && item.coverPrompt ? item.coverPrompt : undefined,
+            lyrics: typeof item.lyrics === "string" && item.lyrics ? item.lyrics : undefined,
         }];
     }).sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -121,6 +131,7 @@ export async function addStudioWork(input: {
     note: string;
     audio: Blob;
     url: string;
+    lyrics?: string;
 }): Promise<StudioWork> {
     const mime = input.audio.type || "audio/mpeg";
     const mediaRef = await storeMediaBlob(input.audio, mime, "audio");
@@ -137,6 +148,7 @@ export async function addStudioWork(input: {
         mime,
         extension: audioExtensionFor(mime, input.url),
         byteLength: input.audio.size,
+        lyrics: input.lyrics?.trim() || undefined,
     };
     writeWorks([work, ...listStudioWorks()]);
     return work;
@@ -146,11 +158,42 @@ export async function removeStudioWork(workId: string): Promise<void> {
     const works = listStudioWorks();
     const target = works.find((work) => work.id === workId);
     writeWorks(works.filter((work) => work.id !== workId));
-    if (target) await deleteMediaRef(target.mediaRef, { force: true });
+    if (target) {
+        await deleteMediaRef(target.mediaRef, { force: true });
+        if (target.coverRef) {
+            await releaseMediaRef(target.coverRef, `${WORK_MEDIA_OWNER}:${workId}`);
+            await deleteMediaRef(target.coverRef);
+        }
+    }
 }
 
 export async function loadStudioWorkAudio(work: StudioWork): Promise<Blob | null> {
     const stored = await loadMediaBlob(work.mediaRef);
+    return stored?.blob ?? null;
+}
+
+/** 把角色生成的专辑封面挂到作品上；旧封面在换图后同步清理。 */
+export async function saveStudioWorkCover(workId: string, input: { blob: Blob; mimeType: string; prompt: string }): Promise<StudioWork | null> {
+    const works = listStudioWorks();
+    const target = works.find((work) => work.id === workId);
+    if (!target) return null;
+    const mimeType = input.mimeType || "image/png";
+    const coverRef = await storeMediaBlob(input.blob, mimeType, "image");
+    const owner = `${WORK_MEDIA_OWNER}:${workId}`;
+    await retainMediaRef(coverRef, owner);
+    const next: StudioWork = { ...target, coverRef, coverMime: mimeType, coverPrompt: input.prompt };
+    writeWorks(works.map((work) => work.id === workId ? next : work));
+    // 图片按内容去重，可能和别处共用同一条媒体记录；只释放本作品的引用，再交给通用清理判断。
+    if (target.coverRef && target.coverRef !== coverRef) {
+        await releaseMediaRef(target.coverRef, owner);
+        await deleteMediaRef(target.coverRef);
+    }
+    return next;
+}
+
+export async function loadStudioWorkCover(work: StudioWork): Promise<Blob | null> {
+    if (!work.coverRef) return null;
+    const stored = await loadMediaBlob(work.coverRef);
     return stored?.blob ?? null;
 }
 

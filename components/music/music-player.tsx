@@ -226,7 +226,7 @@ export default function MusicPlayer() {
 
     // ── Parse LRC lyrics ──
     const parsedLyrics = useRef<{ time: number; text: string }[]>([]);
-    const [, setLyricsVersion] = useState(0);
+    const [lyricsVersion, setLyricsVersion] = useState(0);
     const [activeLyricIdx, setActiveLyricIdx] = useState(-1);
     const lyricsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -252,13 +252,20 @@ export default function MusicPlayer() {
         if (lines.length === 0) {
             for (const raw of lrc.split("\n")) {
                 const text = raw.trim();
-                if (!text || /^\[(?:intro|verse|pre-chorus|chorus|bridge|outro)\]$/i.test(text)) continue;
+                if (!text || /^\[(?:intro|verse\s*\d*|pre-chorus|chorus\s*\d*|interlude|bridge|outro)\]$/i.test(text)) continue;
                 lines.push({ time: -1, text });
+            }
+            // 原创/旧作品只有纯歌词，没有真实时间轴。用歌曲时长按行均分做近似时间轴，
+            // 至少能让歌词跟随播放滚动；翻唱有 LRC 时仍走上面的精确时间。
+            const duration = player.duration || player.currentTrack?.duration || 0;
+            if (lines.length > 0 && duration > 0) {
+                const step = duration / lines.length;
+                lines.forEach((line, index) => { line.time = Math.min(duration, step * (index + 0.5)); });
             }
         }
         parsedLyrics.current = lines;
         setLyricsVersion(value => value + 1);
-    }, [player.currentTrack?.lyrics]);
+    }, [player.currentTrack?.lyrics, player.currentTrack?.duration, player.duration]);
 
     useEffect(() => {
         const lyrics = parsedLyrics.current;
@@ -496,7 +503,7 @@ export default function MusicPlayer() {
                 {view === "lyrics" ? (
                     <div className="mp-lyrics-wrap" onClick={() => setView("cover")}>
                         {hasLyrics ? (
-                            <div className="mp-lyrics" ref={lyricsContainerRef}>
+                            <div className="mp-lyrics" ref={lyricsContainerRef} data-lyrics-version={lyricsVersion}>
                                 {parsedLyrics.current.map((line, i) => {
                                     const dist = Math.abs(i - activeLyricIdx);
                                     return (

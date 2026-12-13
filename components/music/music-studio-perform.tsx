@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Character } from "@/lib/character-types";
 import { downloadFile } from "@/lib/download-utils";
+import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import { HAIMIAN_CLONE_SCRIPT } from "@/lib/haimian-constants";
 import { kvGet, kvRemove, kvSet } from "@/lib/kv-db";
 import { PERFORMANCE_INSTRUMENTS, applyInstrumentPhrasing, parseNumberedScore, sanitizePerformanceNotes, writeCharacterSong, type PerformanceInstrument } from "@/lib/music-studio-ai";
@@ -38,8 +39,10 @@ import {
     addStudioWork,
     listStudioWorks,
     loadStudioWorkAudio,
+    loadStudioWorkCover,
     loadVoiceBindings,
     removeStudioWork,
+    saveStudioWorkCover,
     saveVoiceBinding,
     toMonoWavBlob,
     type StudioWork,
@@ -51,7 +54,7 @@ import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { STUDIO_INSTRUMENTS } from "@/lib/music-studio-engine";
 import { loadStudioPerformances, removeStudioPerformance, saveStudioPerformance, type StudioPerformance } from "@/lib/music-studio-performances";
 import { getNeteaseLyrics, searchNetease, type NeteaseSearchResult } from "@/lib/music-service";
-import { loadApiConfigs } from "@/lib/settings-storage";
+import { loadApiConfigs, loadImageGenerationSettings } from "@/lib/settings-storage";
 import { useMusicPlayerOptional } from "@/lib/music-context";
 import { getAudioDuration, loadAllTracks, saveTrack, type MusicTrack } from "@/lib/music-storage";
 import { resolveVoiceConfig, synthesizeSpeech } from "@/lib/tts-service";
@@ -61,6 +64,7 @@ const SINGING_CONFIG_KEY = "music-studio-singing-config-v1";
 const PENDING_SONG_KEY = "music-studio-pending-song-v1";
 const WRITING_MODEL_KEY = "music-studio-writing-model-v1";
 const COVER_PROMPT_KEY = "music-studio-cover-prompt-v1";
+const SINGING_PREFS_KEY = "music-studio-singing-prefs-v1";
 /** 教程实测：参考歌曲超过 5 分钟，平台会悄悄改成 AI 写歌，旋律全变。 */
 const MAX_REFERENCE_SECONDS = 300;
 const POLL_INTERVAL_MS = 10_000;
@@ -86,6 +90,8 @@ type PendingSong = {
     note: string;
     character: { id: string; name: string };
     expectedSourceVid: string;
+    /** 带时间戳的 LRC（翻唱）或纯歌词（原创），写进曲库给播放器滚动用。 */
+    lyrics?: string;
     submittedAt: number;
 };
 
@@ -126,13 +132,18 @@ const STYLES = `
 .ms-p-song{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid #e9e1ec;background:#fff;border-radius:12px;padding:9px 11px;color:#62566b;font-size:12px;margin:6px 0}
 .ms-p-song small{color:#9b8fa2;margin-left:auto;white-space:nowrap;font-size:10px}
 .ms-p-song[aria-current=true]{background:#f4ecf7;border-color:#d8c4e0}
+.ms-p-song[aria-busy=true]{background:#f4ecf7;border-color:#d8c4e0;color:#72567f;cursor:progress}
+.ms-p-song[aria-busy=true] small{color:#8d6b9b;font-weight:600}
 .ms-p-note{border-radius:10px;padding:9px 11px;background:#fff4e6;color:#8a6738;font-size:11px;line-height:1.6;margin-top:8px}
 .ms-p-status{border-radius:11px;padding:11px;background:#f7f1f8;color:#806b88;font-size:11px;line-height:1.7;white-space:pre-wrap;margin-top:10px}
 .ms-p-voice{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .ms-p-tag{border-radius:99px;padding:5px 10px;background:#f0e8f3;color:#8b6d98;font-size:11px}
 .ms-p-tag[data-ready=true]{background:#e4f2e6;color:#3f7a4c}
-.ms-p-work{display:flex;align-items:center;gap:8px;border-top:1px solid #f0eaf2;padding:9px 0;font-size:12px;color:#62566b}
+.ms-p-work{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-top:1px solid #f0eaf2;padding:9px 0;font-size:12px;color:#62566b}
 .ms-p-work small{display:block;color:#9b8fa2;font-size:10px}
+.ms-p-work-cover{flex:0 0 auto;width:46px;height:46px;border:1px solid #e9e1ec;border-radius:10px;background:#f6eff8;color:#9a7ca6;font-size:9px;line-height:1.3;display:grid;place-items:center;overflow:hidden;padding:0}
+.ms-p-work-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.ms-p-work-cover:disabled{opacity:.65}
 .ms-p-divider{height:1px;background:#f0eaf2;margin:12px 0}
 `;
 
@@ -160,6 +171,17 @@ function describeFailure(payload: Record<string, unknown>): string {
     if (/特殊字符/.test(text)) return "歌词里有海绵不接受的字符，去掉行内多余空格和特殊符号再试。";
     if (/违规|30000502/.test(text)) return "演唱描述被海绵的内容审核拦下了，把「高级」里的唱法换成英文术语再试。";
     return `海绵这次没有生成成功${text ? `：${text}` : "。换一首歌或稍后再试。"}`;
+}
+
+async function coverDataUrlFor(work: StudioWork): Promise<string> {
+    const blob = await loadStudioWorkCover(work);
+    if (!blob) return "";
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(blob);
+    });
 }
 
 function formatTime(ms: number): string {
@@ -256,6 +278,7 @@ export default function MusicStudioPerform({
     const [voicesLoading, setVoicesLoading] = useState(false);
     const [previewingVoiceId, setPreviewingVoiceId] = useState("");
     const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+    const previewUrlRef = useRef("");
     const [voiceNote, setVoiceNote] = useState("");
     const [manualVoiceId, setManualVoiceId] = useState("");
     const [cloning, setCloning] = useState(false);
@@ -275,9 +298,12 @@ export default function MusicStudioPerform({
     const [searching, setSearching] = useState(false);
     const [searchNote, setSearchNote] = useState("");
     const [importing, setImporting] = useState(false);
+    const [importingSongId, setImportingSongId] = useState("");
     const [song, setSong] = useState<HaimianSong | null>(null);
     const [linkInput, setLinkInput] = useState("");
     const [coverLyrics, setCoverLyrics] = useState("");
+    /** 原始 LRC（带时间戳），只用于播放器逐行滚动；提交给海绵仍用去掉时间戳的 coverLyrics。 */
+    const [coverLrc, setCoverLrc] = useState("");
     const [coverAnchors, setCoverAnchors] = useState<string[]>([]);
     const [coverNote, setCoverNote] = useState("");
     const [manualItemId, setManualItemId] = useState("");
@@ -296,6 +322,8 @@ export default function MusicStudioPerform({
     const [originalVoice, setOriginalVoice] = useState<OriginalVoice>("unknown");
 
     const [works, setWorks] = useState<StudioWork[]>([]);
+    const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
+    const [coverBusyId, setCoverBusyId] = useState("");
     const [playingId, setPlayingId] = useState("");
     const [playingUrl, setPlayingUrl] = useState("");
     const [confirmDeleteId, setConfirmDeleteId] = useState("");
@@ -335,6 +363,15 @@ export default function MusicStudioPerform({
             const raw = kvGet(SINGING_CONFIG_KEY);
             if (raw) setSingingConfig((current) => ({ ...current, ...JSON.parse(raw) as Partial<SingingConfig> }));
         } catch { /* 沿用默认值 */ }
+        try {
+            const saved = JSON.parse(kvGet(SINGING_PREFS_KEY) || "null") as { styleId?: string; styleText?: string; pitchShift?: string; originalVoice?: OriginalVoice } | null;
+            if (saved) {
+                if (typeof saved.styleId === "string") setStyleId(saved.styleId);
+                if (typeof saved.styleText === "string") setStyleText(saved.styleText);
+                if (typeof saved.pitchShift === "string") setPitchShift(saved.pitchShift);
+                if (saved.originalVoice === "unknown" || saved.originalVoice === "female" || saved.originalVoice === "male") setOriginalVoice(saved.originalVoice);
+            }
+        } catch { /* 没选过就用默认唱法 */ }
         const pending = readPendingSong();
         if (pending && Date.now() - pending.submittedAt < RESUME_WINDOW_MS) {
             setPendingJob(pending);
@@ -353,17 +390,58 @@ export default function MusicStudioPerform({
         if (loaded) kvSet(COOKIE_KEY, JSON.stringify({ cookie, voiceId: legacyVoiceId }));
     }, [cookie, legacyVoiceId, loaded]);
 
+    // 唱法/降调/原唱声部是长期偏好，下次打开演唱页直接沿用。
+    useEffect(() => {
+        if (!loaded) return;
+        kvSet(SINGING_PREFS_KEY, JSON.stringify({ styleId, styleText, pitchShift, originalVoice }));
+    }, [loaded, styleId, styleText, pitchShift, originalVoice]);
+
     useEffect(() => () => {
         if (playUrlRef.current) URL.revokeObjectURL(playUrlRef.current);
+        if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     }, []);
+
+    // 专辑封面存在媒体库里，列表只持有临时 object URL；作品或封面变化时重载。
+    useEffect(() => {
+        let disposed = false;
+        const created: string[] = [];
+        void (async () => {
+            const entries = await Promise.all(works.map(async (work) => {
+                if (!work.coverRef) return [work.id, ""] as const;
+                const blob = await loadStudioWorkCover(work);
+                if (!blob) return [work.id, ""] as const;
+                const url = URL.createObjectURL(blob);
+                created.push(url);
+                return [work.id, url] as const;
+            }));
+            if (disposed) {
+                created.forEach((url) => URL.revokeObjectURL(url));
+                return;
+            }
+            setCoverUrls(Object.fromEntries(entries));
+        })();
+        return () => {
+            disposed = true;
+            created.forEach((url) => URL.revokeObjectURL(url));
+        };
+    }, [works]);
 
     /** 把工作室成品登记进音乐 App 的本地曲库（专辑记为「角色音乐工作室」），之后能进播放队列。 */
     const libraryTrackFor = useCallback(async (work: StudioWork, blob: Blob): Promise<MusicTrack> => {
         const id = `studio-${work.id}`;
         const existing = (await loadAllTracks()).find((track) => track.id === id);
+        const coverUrl = await coverDataUrlFor(work);
+        const lyricsForTrack = work.lyrics || (work.kind === "cover" ? coverLrc || coverLyrics : lyrics);
         if (existing) {
-            await saveTrack(existing, blob);
-            return existing;
+            const next: MusicTrack = {
+                ...existing,
+                ...(coverUrl ? { coverUrl } : {}),
+                ...(lyricsForTrack ? { lyrics: lyricsForTrack } : {}),
+            };
+            const changed = next.coverUrl !== existing.coverUrl || next.lyrics !== existing.lyrics;
+            if (changed) await saveTrack(next, blob);
+            else await saveTrack(existing, blob);
+            return next;
         }
         const track: MusicTrack = {
             id,
@@ -371,13 +449,14 @@ export default function MusicStudioPerform({
             artist: work.characterName || "TA",
             album: "角色音乐工作室",
             duration: await getAudioDuration(blob),
-            lyrics: work.kind === "cover" ? coverLyrics : lyrics,
+            coverUrl: coverUrl || undefined,
+            lyrics: lyricsForTrack,
             liked: false,
             addedAt: new Date().toISOString(),
         };
         await saveTrack(track, blob);
         return track;
-    }, [coverLyrics, lyrics]);
+    }, [coverLrc, coverLyrics, lyrics]);
 
     const addWorkToLibrary = async (work: StudioWork) => {
         const blob = await loadStudioWorkAudio(work);
@@ -387,6 +466,42 @@ export default function MusicStudioPerform({
         }
         await libraryTrackFor(work, blob);
         setStatus(`《${work.title}》已加入音乐 App 的本地曲库，专辑是「角色音乐工作室」。`);
+    };
+
+    /** 让角色按自己的形象和这首歌的信息设计一张方形专辑封面。 */
+    const generateWorkCover = async (work: StudioWork) => {
+        if (coverBusyId) return;
+        const imageSettings = loadImageGenerationSettings();
+        if (!imageSettings.enabled) {
+            setStatus("请先在「系统设置 → 图像生成 API」启用并配置生图服务，再生成专辑封面。");
+            return;
+        }
+        setCoverBusyId(work.id);
+        setStatus(`正在让 ${work.characterName || "角色"} 设计《${work.title}》的专辑封面…`);
+        try {
+            const description = [
+                `为角色「${work.characterName}」的${work.kind === "cover" ? "翻唱" : "原创"}歌曲《${work.title}》设计一张方形专辑封面插画。`,
+                work.note ? `歌曲信息：${work.note}。` : "",
+                `画面主体是${work.characterName}本人，人物脸型、五官、发型和整体画风严格以角色参考图为准。`,
+                "构图适合作为音乐专辑封面，视觉中心明确，有完整的光影和氛围；不要出现任何文字、标题、logo 或水印。",
+            ].filter(Boolean).join("\n");
+            const result = await generateImageFromConfiguredApi({
+                description,
+                characterId: work.characterId,
+                participantIds: [work.characterId],
+                appId: "music-studio",
+                storeInMediaCache: false,
+            });
+            if (!result) throw new Error("生图服务没有返回图片，请检查 API 配置和启用状态。");
+            const saved = await saveStudioWorkCover(work.id, { blob: result.blob, mimeType: result.mimeType, prompt: result.prompt });
+            if (!saved) throw new Error("这首作品已经不在列表里了。");
+            setWorks(listStudioWorks());
+            setStatus(`《${work.title}》的专辑封面已生成。`);
+        } catch (error) {
+            setStatus("专辑封面生成失败：" + (error instanceof Error ? error.message : "请检查生图 API 配置。"));
+        } finally {
+            setCoverBusyId("");
+        }
     };
 
     const playWork = useCallback(async (work: StudioWork) => {
@@ -420,7 +535,9 @@ export default function MusicStudioPerform({
             const progress = Number(payload.progress ?? 0);
             const taskStatus = Number(task.status);
             if (taskStatus === 3 || (vid && progress >= 100)) {
-                if (!vid) throw new Error("任务结束了，但海绵没有返回成品。可以到海绵音乐的「我的作品」里看看。");
+                // status=3 既可能是完成，也可能是失败；没有 vid 时必须把海绵的真实原因带出来，
+                // 否则版权/内容审核失败会被误报成“没有返回成品”。
+                if (!vid) throw new Error(describeFailure(payload));
                 const actualSourceVid = readHaimianSourceVid(task);
                 if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
                     throw new Error("海绵这次用的参考歌曲和你选的不一致，成品没有保存。请重新选歌再试。");
@@ -441,7 +558,7 @@ export default function MusicStudioPerform({
             const vid = await waitForSong(job.taskId, job.expectedSourceVid);
             setStatus("唱好了，正在把成品保存到本机…");
             const { audio, url } = await downloadHaimianSong(cookie, vid);
-            const work = await addStudioWork({ kind: job.kind, title: job.title, character: job.character, note: job.note, audio, url });
+            const work = await addStudioWork({ kind: job.kind, title: job.title, character: job.character, note: job.note, audio, url, lyrics: job.lyrics });
             setWorks((current) => [work, ...current.filter((item) => item.id !== work.id)]);
             await playWork(work);
             setStatus(`${job.character.name} 唱好啦，已经保存到下面的作品列表。`);
@@ -478,7 +595,7 @@ export default function MusicStudioPerform({
         setStatus(`上次提交的《${pendingJob.title}》还没保存，可以点下面的按钮继续等。`);
     }, [loaded, pendingJob, singing]);
 
-    const runSongJob = async (input: { kind: StudioWork["kind"]; title: string; note: string; expectedSourceVid?: string; submit: () => Promise<string> }) => {
+    const runSongJob = async (input: { kind: StudioWork["kind"]; title: string; note: string; expectedSourceVid?: string; lyrics?: string; submit: () => Promise<string> }) => {
         if (!character) {
             setStatus("还没有角色，请先创建一个角色。");
             return;
@@ -494,6 +611,7 @@ export default function MusicStudioPerform({
                 note: input.note,
                 character: { id: character.id, name: character.name },
                 expectedSourceVid: input.expectedSourceVid ?? "",
+                lyrics: input.lyrics,
                 submittedAt: Date.now(),
             };
             kvSet(PENDING_SONG_KEY, JSON.stringify(job));
@@ -534,12 +652,25 @@ export default function MusicStudioPerform({
         if (next && !voices.length) void refreshVoices();
     };
 
-    /** 试听音色：海绵列表带 preview_vid，取到播放地址就能在本页听。 */
+    const stopVoicePreview = () => {
+        previewAudioRef.current?.pause();
+        previewAudioRef.current = null;
+        if (previewUrlRef.current) {
+            URL.revokeObjectURL(previewUrlRef.current);
+            previewUrlRef.current = "";
+        }
+    };
+
+    /**
+     * 试听音色：海绵列表带 preview_vid，取到播放地址就能在本页听。
+     * 成品 CDN 有防盗链，带本站 Referer 会返回 403（audio 元素会报 SRC_NOT_SUPPORTED）；
+     * 所以先 no-referrer 抓成 Blob，再用 object URL 播放，既绕开防盗链也不依赖 CDN 的 Range 行为。
+     */
     const previewVoice = async (voice: HaimianVoice) => {
         if (previewingVoiceId === voice.id) {
-            previewAudioRef.current?.pause();
-            previewAudioRef.current = null;
+            stopVoicePreview();
             setPreviewingVoiceId("");
+            setVoiceNote("");
             return;
         }
         if (!voice.previewVid) {
@@ -550,15 +681,41 @@ export default function MusicStudioPerform({
             setVoiceNote("正在加载试听…");
             const urls = await getHaimianSongFileUrls(cookie, voice.previewVid);
             if (!urls.length) throw new Error("海绵没有返回试听地址。");
-            previewAudioRef.current?.pause();
-            const audio = new Audio(urls[0]);
+            stopVoicePreview();
+            let blobUrl = "";
+            let lastError: unknown = null;
+            for (const url of urls) {
+                try {
+                    const response = await fetch(url, { referrerPolicy: "no-referrer", signal: AbortSignal.timeout(30_000) });
+                    if (!response.ok) throw new Error(`试听音频请求失败（HTTP ${response.status}）。`);
+                    const blob = await response.blob();
+                    if (!blob.size) throw new Error("试听音频是空文件。");
+                    blobUrl = URL.createObjectURL(blob);
+                    break;
+                } catch (error) {
+                    lastError = error;
+                }
+            }
+            if (!blobUrl) throw lastError instanceof Error ? lastError : new Error("试听音频加载失败。");
+            const audio = new Audio(blobUrl);
+            const release = () => {
+                audio.pause();
+                if (previewAudioRef.current === audio) previewAudioRef.current = null;
+                if (previewUrlRef.current === blobUrl) {
+                    URL.revokeObjectURL(blobUrl);
+                    previewUrlRef.current = "";
+                }
+            };
             previewAudioRef.current = audio;
-            audio.onended = () => { setPreviewingVoiceId(""); previewAudioRef.current = null; };
-            audio.onerror = () => { setPreviewingVoiceId(""); setVoiceNote("试听播放失败。"); };
+            previewUrlRef.current = blobUrl;
+            audio.onended = () => { setPreviewingVoiceId(""); setVoiceNote(""); release(); };
+            audio.onerror = () => { setPreviewingVoiceId(""); setVoiceNote("试听播放失败。"); release(); };
             await audio.play();
             setPreviewingVoiceId(voice.id);
             setVoiceNote("");
         } catch (error) {
+            stopVoicePreview();
+            setPreviewingVoiceId("");
             setVoiceNote(haimianMessage(error));
         }
     };
@@ -610,18 +767,21 @@ export default function MusicStudioPerform({
         const cleaned = cleanHaimianLyrics(lrc, { durationSec: next.durationSec });
         setSong(next);
         setCoverLyrics(cleaned.lyrics);
+        setCoverLrc(/\[\d{1,3}:\d{1,2}/.test(lrc) ? lrc : "");
         setCoverAnchors(cleaned.anchors);
         const notes = [...cleaned.warnings];
         notes.unshift(cleaned.timedLineCount
             ? `歌词已自动填好（${cleaned.timedLineCount} 句，带时间定位），可以改。`
             : "没有拿到这首歌的歌词，请把歌词粘贴进来。");
         if (next.durationSec > MAX_REFERENCE_SECONDS) notes.push("这首歌超过 5 分钟，海绵可能不会按翻唱处理，建议换短一点的版本。");
+        if (next.durationSec > 0 && next.durationSec < 45) notes.push(`这段参考只有 ${Math.round(next.durationSec)} 秒，可能只是试听片段；用它翻唱会不完整，建议换一个完整版。`);
         setCoverNote(notes.join(" "));
     };
 
     const pickSearchSong = async (result: NeteaseSearchResult) => {
         if (importing) return;
         setImporting(true);
+        setImportingSongId(String(result.id));
         setCoverNote(`正在导入《${result.name}》…`);
         try {
             const [imported, lrc] = await Promise.all([
@@ -633,6 +793,7 @@ export default function MusicStudioPerform({
             setCoverNote(`自动导入失败：${haimianMessage(error)}`);
         } finally {
             setImporting(false);
+            setImportingSongId("");
         }
     };
 
@@ -672,6 +833,8 @@ export default function MusicStudioPerform({
     const runSearch = async () => {
         if (searching || !searchQuery.trim()) return;
         setSearching(true);
+        setCoverNote("");
+        setImportingSongId("");
         try {
             const list = await searchNetease(searchQuery.trim(), 12);
             setResults(list);
@@ -701,6 +864,10 @@ export default function MusicStudioPerform({
             setStatus("这首歌超过 5 分钟，海绵可能不会按翻唱处理。请换短一点的版本。");
             return;
         }
+        if (song && song.durationSec > 0 && song.durationSec < 45) {
+            setStatus(`这段参考只有 ${Math.round(song.durationSec)} 秒，可能只是试听片段，翻唱会不完整。请换一个完整版再试。`);
+            return;
+        }
         if (/[㐀-鿿]/.test(styleText)) {
             setStatus("唱法描述里有中文，可能被海绵拒绝。请在「高级」里改用英文音乐术语。");
             return;
@@ -726,10 +893,13 @@ export default function MusicStudioPerform({
             // 手动兜底时没有歌名，备注写清楚来源，免得和标题一模一样。
             note: song ? [coverTitle, song?.artist].filter(Boolean).join(" - ") : "手动指定的参考歌曲",
             expectedSourceVid: song?.vid ?? "",
+            lyrics: coverLrc || coverLyrics,
             submit: () => submitHaimianCover({
                 cookie,
                 voiceId: binding.voiceId,
                 itemId,
+                referenceVid: song?.vid,
+                duration: song?.durationSec,
                 title: coverTitle,
                 lyrics: lyricsText,
                 prompt: coverPromptText.trim() || buildHaimianCoverPrompt({ styleText, moodText: buildCharacterVocalMood(character), pitchShift: Number(pitchShift), originalVoice, anchors }),
@@ -768,6 +938,7 @@ export default function MusicStudioPerform({
             kind: "original",
             title,
             note: "原创",
+            lyrics: normalizedLyrics,
             submit: () => submitHaimianOriginal({
                 cookie,
                 voiceId: binding.voiceId,
@@ -790,7 +961,7 @@ export default function MusicStudioPerform({
                 characterPersona: [character.personality, character.persona].filter(Boolean).join("\n"),
                 stylePrompt: originalStyle || styleText,
             });
-            const work = await addStudioWork({ kind: "original", title: songTitle || `${character.name} 的歌`, character, note: "备用服务", audio, url: "" });
+            const work = await addStudioWork({ kind: "original", title: songTitle || `${character.name} 的歌`, character, note: "备用服务", audio, url: "", lyrics });
             setWorks((current) => [work, ...current]);
             await playWork(work);
         } catch (error) {
@@ -939,26 +1110,35 @@ export default function MusicStudioPerform({
                 )}
                 {voicePanelOpen && (
                     <div style={{ marginTop: 10, padding: 11, borderRadius: 12, background: "#faf7fb" }}>
-                        <div className="ms-sub">列表里是你自己克隆的音色和平台官方音色，点一个就绑给 {character?.name}。</div>
+                        <div className="ms-sub">列表里是你自己克隆的音色和平台官方音色。先点「使用」绑给 {character?.name}，再回来点「让 TA 翻唱」。</div>
                         <button type="button" className="ms-btn" style={{ margin: "9px 0" }} onClick={() => void refreshVoices()} disabled={voicesLoading || !cookie.trim()}>{voicesLoading ? "读取中…" : "刷新列表"}</button>
+                        {voiceNote && <div className="ms-sub" role="status" aria-live="polite" style={{ marginBottom: 6 }}>{voiceNote}</div>}
                         {voices.map((voice) => (
                             <div key={voice.id} className="ms-p-song" aria-current={binding?.voiceId === voice.id}>
-                                <button type="button" style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", textAlign: "left", padding: 0, color: "inherit", font: "inherit" }} onClick={() => { saveBinding(voice.id, voice.title || character?.name || "我的音色"); setVoicePanelOpen(false); }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
                                     <span>{voice.title}{voice.source === 3 ? " · 官方" : voice.source === 2 ? " · 我的" : ""}</span>
                                     <small>{voice.status === 2 ? "可用" : voice.status === 3 ? "训练失败" : "训练中"}</small>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="ms-btn"
+                                    style={{ padding: "4px 8px", flexShrink: 0 }}
+                                    disabled={binding?.voiceId === voice.id || voice.status !== 2}
+                                    onClick={() => { saveBinding(voice.id, voice.title || character?.name || "我的音色"); setVoicePanelOpen(false); }}
+                                >
+                                    {binding?.voiceId === voice.id ? "已使用" : "使用"}
                                 </button>
                                 <button
                                     type="button"
                                     className="ms-btn"
                                     style={{ padding: "4px 8px", flexShrink: 0 }}
-                                    disabled={!voice.previewVid || !cookie.trim()}
+                                    disabled={!cookie.trim()}
                                     onClick={() => void previewVoice(voice)}
                                 >
                                     {previewingVoiceId === voice.id ? "停止" : "试听"}
                                 </button>
                             </div>
                         ))}
-                        {voiceNote && <div className="ms-sub">{voiceNote}</div>}
                         <div className="ms-p-row" style={{ marginBottom: 0 }}>
                             <input className="ms-p-input" style={{ fontSize: 12 }} aria-label="手动填写音色 ID" inputMode="numeric" value={manualVoiceId} onChange={(event) => setManualVoiceId(event.target.value.replace(/[^0-9]/g, ""))} placeholder="或手填 voice_id" />
                             <button type="button" className="ms-btn" disabled={!manualVoiceId} onClick={() => { saveBinding(manualVoiceId, "手动绑定的音色"); setVoicePanelOpen(false); }}>绑定</button>
@@ -1077,10 +1257,11 @@ export default function MusicStudioPerform({
                                 <button type="button" className="ms-btn" onClick={() => void runSearch()} disabled={searching || !searchQuery.trim()}>{searching ? "搜索中…" : "搜索"}</button>
                             </div>
                             {searchNote && <div className="ms-sub">{searchNote}</div>}
+                            {coverNote && <div className="ms-p-note" role="status" aria-live="polite" style={{ marginTop: 8 }}>{coverNote}</div>}
                             {results.map((result) => (
-                                <button type="button" key={result.id} className="ms-p-song" disabled={importing} onClick={() => void pickSearchSong(result)}>
+                                <button type="button" key={result.id} className="ms-p-song" disabled={importing} aria-busy={importingSongId === String(result.id)} onClick={() => void pickSearchSong(result)}>
                                     <span>{result.name}</span>
-                                    <small>{result.artists} · {Math.round(result.duration / 1000)} 秒</small>
+                                    <small>{importingSongId === String(result.id) ? "导入中…" : `${result.artists} · ${Math.round(result.duration / 1000)} 秒`}</small>
                                 </button>
                             ))}
                         </div>
@@ -1102,12 +1283,13 @@ export default function MusicStudioPerform({
                         <div className="ms-p-song" aria-current="true">
                             <span>已选：{song.title || "未命名"}{song.artist ? ` · ${song.artist}` : ""}</span>
                             <small>{Math.round(song.durationSec)} 秒</small>
-                            <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => { setSong(null); setCoverLyrics(""); setCoverAnchors([]); setCoverNote("已取消选歌。"); }}>换一首</button>
+                            <button type="button" className="ms-btn" style={{ padding: "5px 9px" }} onClick={() => { setSong(null); setCoverLyrics(""); setCoverLrc(""); setCoverAnchors([]); setCoverNote("已取消选歌。"); }}>换一首</button>
                         </div>
                     )}
-                    <textarea className="ms-p-area" aria-label="翻唱歌词" value={coverLyrics} onChange={(event) => setCoverLyrics(event.target.value)} rows={8} placeholder="歌词会自动填在这里；没有的话请粘贴" />
-                    {coverNote && <div className="ms-sub" role="status" style={{ marginTop: 7 }}>{coverNote}</div>}
+                    <textarea className="ms-p-area" aria-label="翻唱歌词" value={coverLyrics} onChange={(event) => { setCoverLyrics(event.target.value); setCoverLrc(""); }} rows={8} placeholder="歌词会自动填在这里；没有的话请粘贴" />
+                    {coverNote && songSource !== "search" && <div className="ms-sub" role="status" style={{ marginTop: 7 }}>{coverNote}</div>}
                     <button type="button" className="ms-btn primary" style={{ width: "100%", marginTop: 10 }} disabled={!canSing} onClick={() => void startCover()}>{singing ? "海绵正在唱…" : "让 TA 翻唱"}</button>
+                    {!voiceReady && <div className="ms-sub" style={{ marginTop: 6 }}>这个角色还没有绑定音色：点上面的「选一个音色」，在列表里点「使用」。</div>}
                     {status && <div className="ms-p-status" role="status">{status}</div>}
                 </div>
             )}
@@ -1138,6 +1320,18 @@ export default function MusicStudioPerform({
                 {!works.length && <div className="ms-sub">唱过的歌会保存在这里，随时可以再听。</div>}
                 {works.map((work) => (
                     <div key={work.id} className="ms-p-work">
+                        <button
+                            type="button"
+                            className="ms-p-work-cover"
+                            disabled={coverBusyId === work.id}
+                            aria-label={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
+                            title={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
+                            onClick={() => void generateWorkCover(work)}
+                        >
+                            {coverUrls[work.id]
+                                ? <img src={coverUrls[work.id]} alt={`${work.title} 专辑封面`} />
+                                : <span>{coverBusyId === work.id ? "生成中…" : "+封面"}</span>}
+                        </button>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{work.title}</div>
                             <small>{work.characterName} · {work.kind === "cover" ? "翻唱" : "原创"} · {formatTime(work.createdAt)}</small>
@@ -1157,7 +1351,18 @@ export default function MusicStudioPerform({
                 <select id="ms-p-style" className="ms-p-input" value={styleId} onChange={(event) => {
                     const next = HAIMIAN_SINGING_STYLES.find((item) => item.id === event.target.value);
                     setStyleId(next?.id ?? MANUAL_STYLE_ID);
-                    if (next) setStyleText(next.text);
+                    if (next) {
+                        setStyleText(next.text);
+                        // 手动版提示词里的唱法行也跟着换，避免选了唱法但提交的仍是旧描述。
+                        if (coverPromptCustomized) {
+                            const line = `演唱风格：${next.text}。`;
+                            const updated = /^演唱风格：.*$/m.test(coverPromptDraft)
+                                ? coverPromptDraft.replace(/^演唱风格：.*$/m, line)
+                                : `${coverPromptDraft.trimEnd()}\n${line}`;
+                            setCoverPromptDraft(updated);
+                            kvSet(COVER_PROMPT_KEY, JSON.stringify({ custom: true, text: updated }));
+                        }
+                    }
                 }}>
                     {HAIMIAN_SINGING_STYLES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                     <option value={MANUAL_STYLE_ID}>自定义</option>

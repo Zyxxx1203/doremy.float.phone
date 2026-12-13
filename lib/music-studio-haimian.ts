@@ -176,6 +176,9 @@ export async function submitHaimianCover(input: {
     cookie: string;
     voiceId: string;
     itemId: string;
+    /** 导入参考歌曲时拿到的 vid；和 item_id 一起提交，平台才能锁定同一段原唱。 */
+    referenceVid?: string;
+    duration?: number;
     title: string;
     lyrics: string;
     prompt: string;
@@ -184,6 +187,8 @@ export async function submitHaimianCover(input: {
     const data = await callProxy<{ data?: { task_id?: unknown; tasks?: Array<{ task_id?: unknown }> } }>(input.cookie, "submit-cover", {
         voiceId: requireVoiceId(input.voiceId),
         itemId: input.itemId.trim(),
+        referenceVid: input.referenceVid?.trim() || undefined,
+        duration: Number.isFinite(input.duration) && (input.duration ?? 0) > 0 ? input.duration : undefined,
         title: input.title,
         lyrics: input.lyrics,
         prompt: input.prompt,

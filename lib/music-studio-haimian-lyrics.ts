@@ -219,7 +219,7 @@ export function buildHaimianCoverPrompt(input: {
     anchors: string[];
 }): string {
     const lines = [
-        "改编翻唱，保持原曲旋律、和弦、段落结构和节奏速度，不重新编曲，不改前后奏和间奏。",
+        "改编翻唱，不是重新作曲：保持原曲主旋律走向、调性、和弦、段落结构和节奏速度，不重新编曲，不改前后奏和间奏，不把旋律改成另一首歌。",
         "时间轴优先，保持原曲逐句的咬字速度、字密度、停顿和换气位置，不赶唱、不挤压唱句。",
     ];
     if (input.anchors.length) {

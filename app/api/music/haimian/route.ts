@@ -26,6 +26,8 @@ type RequestBody = {
   vid?: string;
   title?: string;
   itemId?: string;
+  referenceVid?: string;
+  duration?: number;
   lyrics?: string;
   prompt?: string;
 };
@@ -247,8 +249,15 @@ async function handleJson(request: Request) {
     }
     case "submit-cover": {
       // 与海绵网页「选了音色的改编」一致：generate/music + biz_type=7 + 参考歌曲。
+      // item 里同时带 vid/duration：只给 item_id 时平台可能拿不到同一段原唱音频，
+      // 结果就会变成“按歌词重新作曲”，听起来完全不是原曲。
       const lyrics = optionalText(body.lyrics, MAX_LYRICS_CHARS);
       const prompt = optionalText(body.prompt, MAX_PROMPT_CHARS);
+      const item: Record<string, unknown> = { item_id: requireDigits(body.itemId, "参考歌曲 item_id"), item_type: 4 };
+      const referenceVid = typeof body.referenceVid === "string" ? body.referenceVid.trim() : "";
+      if (/^[A-Za-z0-9_-]{1,64}$/.test(referenceVid)) item.vid = referenceVid;
+      const duration = Number(body.duration);
+      if (Number.isFinite(duration) && duration > 0) item.duration = duration;
       const data = await callHaimian(cookie, "POST", "/jd/api/v1/generate/music", {
         body: {
           prompt,
@@ -257,7 +266,7 @@ async function handleJson(request: Request) {
           voice_id: requireVoiceId(body.voiceId),
           is_original_prompt: false,
           task_type: 1,
-          source_item: [{ item: { item_id: requireDigits(body.itemId, "参考歌曲 item_id"), item_type: 4 } }],
+          source_item: [{ item }],
           biz_type: 7,
           batch_size: 1,
         },
