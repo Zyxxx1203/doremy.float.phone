@@ -3148,7 +3148,8 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             if (requestedCardId && !scoped.length) throw new Error("找不到这张亲属卡，或它和你无关");
             const lines = scoped.map(card => {
                 const txs = loadFamilyCardTransactions(card.id).slice(0, limit);
-                const head = `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${card.status === "active" ? "生效" : "暂停"}`;
+                const cardState = card.claimStatus === "pending" ? "等待接收人确认" : card.claimStatus === "declined" ? "邀请已拒绝" : card.status === "active" ? "生效" : "暂停";
+                const head = `${card.id} · ${card.label} · ${card.issuerType === "user" ? "用户给你" : "你给用户"} · 额度 ¥${card.monthlyLimit} · 已用 ¥${card.usedThisPeriod} · ${cardState}`;
                 if (!txs.length) return head + "\n  （这张卡还没有消费流水）";
                 const body = txs.map(tx => `  ${new Date(tx.at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · ${tx.title}${tx.detail ? "：" + tx.detail : ""} · ¥${tx.amount} · 用后已用 ¥${tx.usedAfter}`).join("\n");
                 return head + "\n" + body;
