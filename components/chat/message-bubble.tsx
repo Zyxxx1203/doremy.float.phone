@@ -828,12 +828,12 @@ function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charN
     const statusLabel = active ? "ACTIVE · 已开通" : d?.status === "declined" ? "已停用" : "已开卡";
     const amount = Number(d?.familyCardMonthlyLimit || 0).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     return (
-        <div className="w-full min-w-0 max-w-[340px]">
-            <div className="relative flex min-h-[210px] w-full flex-col overflow-hidden rounded-[20px] border border-[#c5a45e] bg-[linear-gradient(125deg,#08090c_0%,#242018_48%,#08090c_100%)] p-4 text-[#e8d2a0] shadow-[0_10px_28px_rgba(0,0,0,.32)]">
+        <div className="w-[320px] max-w-[min(320px,calc(100vw-112px))] min-w-0">
+            <div className="relative flex aspect-[1.586/1] w-full min-h-0 flex-col overflow-hidden rounded-[18px] border border-[#c5a45e] bg-[linear-gradient(125deg,#08090c_0%,#242018_48%,#08090c_100%)] p-3.5 text-[#e8d2a0] shadow-[0_10px_28px_rgba(0,0,0,.32)]">
                 <div aria-hidden="true" className="pointer-events-none absolute inset-[5px] rounded-[15px] border border-[#b9944d]/40" />
                 <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full border border-[#d7b66c]/20" />
                 <div aria-hidden="true" className="pointer-events-none absolute -right-3 -top-5 h-24 w-24 rounded-full border border-[#d7b66c]/15" />
-                <div className="relative flex min-h-[178px] min-w-0 flex-1 flex-col">
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                     <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                             <div className="text-[10px] font-semibold tracking-[.24em] text-[#d7b66c]">FAMILY CARD</div>
