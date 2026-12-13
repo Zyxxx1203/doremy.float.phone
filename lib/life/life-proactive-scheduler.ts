@@ -149,9 +149,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let rerunRequested = false;
 let stopped = false;
-let lastDisabledCleanupKey = "";
-/** 本轮页面生命周期里是否已经做过关闭后的存量清理。重置只在设置组合变化时发生。 */
-let disabledCleanupDone = false;
+const LEGACY_CLEANUP_KEY = "life-proactive-legacy-cleanup-v1";
+let legacyCleanupInFlight = false;
 
 async function runOnce(): Promise<void> {
   if (stopped || typeof document === "undefined") return;
@@ -165,28 +164,35 @@ async function runOnce(): Promise<void> {
     // 自动续排独立于「主动消息」硬关闭：只要生活引擎开启且 API 可用就会补足未来日程。
     if (await runAutoScheduleRenewal(state)) state = loadVirtualLifeState();
     if (!LIFE_CLOUD_PROACTIVE_ENABLED || !state.settings.enabled || !state.settings.enableCharacterAutonomy || state.settings.enableProactiveSceneMessages === false) {
-      const disabledKey = [state.settings.enabled, state.settings.enableCharacterAutonomy, state.settings.enableProactiveSceneMessages].join(":");
-      if (!disabledCleanupDone || disabledKey !== lastDisabledCleanupKey) {
-        disabledCleanupDone = true;
-        lastDisabledCleanupKey = disabledKey;
-        // 清掉所有本地挂载标记：旧场景、旧客户端留下的都算，不只遍历当前场景。
+      // Cloud proactive is permanently disabled, so no new server-side
+      // life-scene reservations can appear. Clean the legacy rows once per
+      // installation, not once per app start / scheduler mount.
+      let alreadyCleaned = false;
+      try { alreadyCleaned = localStorage.getItem(LEGACY_CLEANUP_KEY) === "1"; } catch { /* best effort */ }
+      if (!alreadyCleaned && !legacyCleanupInFlight) {
+        legacyCleanupInFlight = true;
         try {
-          for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-            const key = localStorage.key(index);
-            if (key?.startsWith(ARM_META_PREFIX)) localStorage.removeItem(key);
-          }
-        } catch { /* best effort */ }
-        try { localStorage.removeItem(STATUS_KEY); } catch { /* best effort */ }
-        // 服务端只有客户端挂过才会有行；前台已经不再创建预约，所以撤一次就够。
-        // 前缀覆盖旧版本留下的 foreground/manual/schedule 以及 "+" 续排变体。
-        await cancelBailoutPrefix("life-scene:");
-        recordLifeDiagnostic({
-          source: "主动调度",
-          event: "后台主动任务已清理",
-          status: "info",
-          detail: "已撤销服务端 life-scene 预约并清除本地挂载标记；这是启动后的一次性清理，不再每 5 分钟重复。生活现场里的前台自主回合不受影响。",
-          meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, scenes: state.scenes.length },
-        });
+          try {
+            for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+              const key = localStorage.key(index);
+              if (key?.startsWith(ARM_META_PREFIX)) localStorage.removeItem(key);
+            }
+          } catch { /* best effort */ }
+          try { localStorage.removeItem(STATUS_KEY); } catch { /* best effort */ }
+          // 服务端只有旧客户端挂过才会有行；撤一次就够。前缀覆盖旧版本留下的
+          // foreground/manual/schedule 以及 "+" 续排变体。
+          await cancelBailoutPrefix("life-scene:");
+          try { localStorage.setItem(LEGACY_CLEANUP_KEY, "1"); } catch { /* best effort */ }
+          recordLifeDiagnostic({
+            source: "主动调度",
+            event: "后台主动任务已清理",
+            status: "info",
+            detail: "已撤销服务端遗留的 life-scene 预约并清除本地挂载标记；这是一次性迁移清理，后续启动不再重复。",
+            meta: { enabled: state.settings.enabled, autonomy: state.settings.enableCharacterAutonomy, proactive: state.settings.enableProactiveSceneMessages, scenes: state.scenes.length },
+          });
+        } finally {
+          legacyCleanupInFlight = false;
+        }
       }
       return;
     }
@@ -241,7 +247,7 @@ export function clearLifeProactiveSchedulerLocalState(): void {
       }
     } catch { /* best effort */ }
   }
-  disabledCleanupDone = false;
-  lastDisabledCleanupKey = "";
+  legacyCleanupInFlight = false;
+  try { localStorage.removeItem(LEGACY_CLEANUP_KEY); } catch { /* best effort */ }
   lastAutoScheduleAttemptAt = 0;
 }
