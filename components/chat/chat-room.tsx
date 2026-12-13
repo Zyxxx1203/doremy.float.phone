@@ -841,6 +841,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         { icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><text x="12" y="16" textAnchor="middle" fontSize="12" fill="var(--c-text)" stroke="none">¥</text></svg>, label: "转账", onClick: () => onOpenRichModal(isGroup ? "transfer_target" : "transfer") },
         { icon: <Gift size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "礼物", onClick: () => onOpenRichModal("gift") },
         { icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>, label: "位置", onClick: () => onOpenRichModal("location") },
+        { icon: <MoreHorizontal size={22} strokeWidth={1.5} color="var(--c-text)" />, label: "管理工具栏", onClick: () => { setShowPlusMenu(false); setShowToolbarSettings(true); } },
         ...customPlusActions.map(action => ({
             icon: action.appIconDataUrl
                 ? <span className="chat-plus-custom-app-icon" style={{ backgroundImage: `url(${action.appIconDataUrl})` }} aria-hidden="true" />
@@ -863,7 +864,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         { label: "线下模式", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0Z" /><circle cx="12" cy="10" r="3" /></svg>, onClick: onToggleOfflineMode },
         { label: "表情", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></svg>, onClick: onToggleEmojiPanel },
         { label: "贴图", icon: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" /><polyline points="14 3 14 8 21 8" /><path d="M8 13h0" /><path d="M16 13h0" /><path d="M10 17c.5.3 1.2.5 2 .5s1.5-.2 2-.5" /></svg>, onClick: onToggleStickerPanel },
-        ...plusMenuItems,
+        ...plusMenuItems.filter(item => item.label !== "管理工具栏"),
     ];
     const pinnedToolbarActions = pinnedToolLabels.map(label => toolbarActions.find(item => item.label === label)).filter((item): item is (typeof toolbarActions)[number] => !!item);
     const togglePinnedTool = (label: string) => {
@@ -1017,9 +1018,6 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                         {item.icon}
                     </button>
                 ))}
-                <button onClick={() => setShowToolbarSettings(value => !value)} className="ui-bare-btn text-[var(--c-text)]" aria-label="自定义工具栏" title="自定义工具栏">
-                    <MoreHorizontal size={22} />
-                </button>
                 <button onClick={onTogglePlusMenu} disabled={inputLocked} className="ui-bare-btn text-[var(--c-text)]" style={inputLocked ? { opacity: 0.35 } : undefined}>
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" /></svg>
                 </button>
@@ -1076,7 +1074,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                         <strong className="ts-13 text-[var(--c-text)]">自定义工具栏</strong>
                         <button type="button" className="ui-bare-btn" onClick={() => setShowToolbarSettings(false)} aria-label="关闭"><X size={18} /></button>
                     </div>
-                    <p className="menu-desc !mt-0">勾选的工具显示在输入框下方；未勾选的工具收纳在「＋」里。长按加号工具可拖动排序。</p>
+                    <p className="menu-desc !mt-0">勾选的工具显示在输入框下方；未勾选的工具收纳在「＋」里。可在「＋」菜单中的“管理工具栏”调整。长按工具可拖动排序。</p>
                     <div className="flex flex-col gap-2">
                         {toolbarActions.map(item => {
                             const pinnedIndex = pinnedToolLabels.indexOf(item.label);
