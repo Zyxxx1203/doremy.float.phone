@@ -61,6 +61,8 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "查看亲属卡",
     "使用亲属卡",
     "开亲属卡",
+    "接受亲属卡",
+    "拒绝亲属卡",
     "查看共同小金库",
     "存入共同小金库",
     "设置小金库定期存款",
@@ -699,6 +701,13 @@ const CHARACTER_FAMILY_CARD_CREATE_SCHEMA = JSON.stringify({
     },
     required: ["label", "monthlyLimit"],
 });
+const CHARACTER_FAMILY_CARD_RESPONSE_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        cardId: { type: "string", description: "亲属卡邀请 ID；先调用「查看亲属卡」确认是哪一张" },
+    },
+    required: ["cardId"],
+});
 const CHARACTER_JOINT_FUND_VIEW_SCHEMA = JSON.stringify({ type: "object", properties: {} });
 const CHARACTER_JOINT_FUND_DEPOSIT_SCHEMA = JSON.stringify({
     type: "object",
@@ -853,6 +862,16 @@ const CHARACTER_ECONOMY_SUBTOOLS: InternalToolDefinition[] = [
         name: "开亲属卡",
         description: "当你想给用户开一张亲属卡、让他用你的钱消费时调用；额度是每月上限，用户刷这张卡会从你的角色账本扣款。",
         parameterSchema: CHARACTER_FAMILY_CARD_CREATE_SCHEMA,
+    },
+    {
+        name: "接受亲属卡",
+        description: "收到用户发来的亲属卡邀请并决定收下时调用；先查看亲属卡，必须使用真实 cardId。只有发给你的邀请才能接受，接受后卡片才会生效。",
+        parameterSchema: CHARACTER_FAMILY_CARD_RESPONSE_SCHEMA,
+    },
+    {
+        name: "拒绝亲属卡",
+        description: "收到用户发来的亲属卡邀请但决定不收下时调用；先查看亲属卡，必须使用真实 cardId。只能拒绝发给你的邀请。",
+        parameterSchema: CHARACTER_FAMILY_CARD_RESPONSE_SCHEMA,
     },
     {
         name: "查看共同小金库",
