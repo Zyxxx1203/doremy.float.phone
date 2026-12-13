@@ -225,7 +225,6 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
           familyCardBeneficiaryType: "character",
           familyCardIssuerName: "我",
           familyCardClaimStatus: "accepted",
-          status: "active",
         },
       });
     } catch (error) {
