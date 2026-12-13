@@ -320,7 +320,7 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
                   if (!result.ok) notify(result.error || "操作失败", "error"); else notify("消费已记录");
                   onChange();
                 }} className="wallet-form-primary flex-1 disabled:opacity-45">确认消费</button>
-                <button type="button" onClick={() => { updateFamilyCard(card.id, { status: card.status === "active" ? "paused" : "active" }); onChange(); }} className="wallet-form-secondary">{card.status === "active" ? "暂停使用" : "恢复使用"}</button>
+                <button type="button" disabled={card.claimStatus === "pending" || card.claimStatus === "declined"} onClick={() => { updateFamilyCard(card.id, { status: card.status === "active" ? "paused" : "active" }); onChange(); }} className="wallet-form-secondary disabled:opacity-45">{card.claimStatus === "pending" ? "等待确认" : card.claimStatus === "declined" ? "邀请已拒绝" : card.status === "active" ? "暂停使用" : "恢复使用"}</button>
               </div>
             </div>
             {txs.slice(0, 3).map(tx => <div key={tx.id} className="mt-2 flex justify-between text-[11px] text-[var(--c-icon)]"><span>{time(tx.at)} · {tx.title}</span><span>{money(tx.amount)}</span></div>)}
