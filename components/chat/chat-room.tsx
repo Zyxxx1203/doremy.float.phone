@@ -5893,6 +5893,12 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         // 多选模式下每条都要能单独勾，所以不折。
         const foldable = (message: RenderChatMessage) => !isMultiSelectMode
             && uiRole(message) === "system" && !isCallSysMsg(message);
+        // tool_result / tool_call 在界面上完全不渲染；它们夹在系统条目之间时
+        // 不能切断折叠段，否则备忘录组合工具每次都会拆成一串单条。
+        const hiddenBetween = (message: RenderChatMessage) =>
+            message.role === "tool"
+            || message.mediaType === "tool_result"
+            || message.mediaType === "tool_call";
         let run: number[] = [];
         const close = () => {
             if (run.length >= SYSTEM_NOTE_FOLD_MIN) {
@@ -5902,6 +5908,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             run = [];
         };
         projectedMessages.forEach((message, index) => {
+            if (hiddenBetween(message)) return;
             if (foldable(message)) run.push(index);
             else close();
         });
