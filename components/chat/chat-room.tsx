@@ -1077,13 +1077,33 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                         <button type="button" className="ui-bare-btn" onClick={() => setShowToolbarSettings(false)} aria-label="关闭"><X size={18} /></button>
                     </div>
                     <p className="menu-desc !mt-0">勾选的工具显示在输入框下方；未勾选的工具收纳在「＋」里。长按加号工具可拖动排序。</p>
-                    <div className="grid grid-cols-2 gap-2">
-                        {toolbarActions.map(item => (
-                            <label key={item.label} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[var(--c-text)]" style={{ border: "1px solid var(--c-border, rgba(128,128,128,.2))", fontSize: 12 }}>
-                                <input type="checkbox" checked={pinnedToolLabels.includes(item.label)} onChange={() => togglePinnedTool(item.label)} />
-                                <span>{item.label}</span>
-                            </label>
-                        ))}
+                    <div className="flex flex-col gap-2">
+                        {toolbarActions.map(item => {
+                            const pinnedIndex = pinnedToolLabels.indexOf(item.label);
+                            return (
+                                <div key={item.label} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[var(--c-text)]" style={{ border: "1px solid var(--c-border, rgba(128,128,128,.2))", fontSize: 12 }}>
+                                    <label className="flex min-w-0 flex-1 items-center gap-2">
+                                        <input type="checkbox" checked={pinnedIndex >= 0} onChange={() => togglePinnedTool(item.label)} />
+                                        <span>{item.label}</span>
+                                        <span className="ml-auto text-[var(--c-icon)]">{pinnedIndex >= 0 ? "常驻" : "＋菜单"}</span>
+                                    </label>
+                                    {pinnedIndex >= 0 && (
+                                        <span className="flex items-center gap-1">
+                                            <button type="button" className="ui-bare-btn" disabled={pinnedIndex === 0} aria-label={item.label + "上移"} onClick={() => {
+                                                const next = [...pinnedToolLabels];
+                                                [next[pinnedIndex - 1], next[pinnedIndex]] = [next[pinnedIndex], next[pinnedIndex - 1]];
+                                                savePinnedToolLabels(next);
+                                            }}>↑</button>
+                                            <button type="button" className="ui-bare-btn" disabled={pinnedIndex === pinnedToolLabels.length - 1} aria-label={item.label + "下移"} onClick={() => {
+                                                const next = [...pinnedToolLabels];
+                                                [next[pinnedIndex + 1], next[pinnedIndex]] = [next[pinnedIndex], next[pinnedIndex + 1]];
+                                                savePinnedToolLabels(next);
+                                            }}>↓</button>
+                                        </span>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
             )}
