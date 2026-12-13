@@ -2479,8 +2479,8 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     refreshForegroundLease();
     const leaseTimer = window.setInterval(refreshForegroundLease, 30_000);
     document.addEventListener("visibilitychange", refreshForegroundLease);
-    const minIntervalMinutes = Math.max(2, Math.min(60, settings.proactiveSceneIntervalMinutes ?? 2));
-    const maxIntervalMinutes = Math.max(minIntervalMinutes, Math.min(60, settings.proactiveSceneIntervalMaxMinutes ?? 4));
+    const minIntervalMinutes = Math.max(1, Math.min(60, settings.proactiveSceneIntervalMinutes ?? 1));
+    const maxIntervalMinutes = Math.max(minIntervalMinutes, Math.min(60, settings.proactiveSceneIntervalMaxMinutes ?? 3));
     const getRandomIntervalMs = () => (minIntervalMinutes + Math.floor(Math.random() * (maxIntervalMinutes - minIntervalMinutes + 1))) * 60_000;
     const candidateIds = [...new Set(activeScene.participants
       .filter(participant => participant.ownerType === "character" && participant.ownerId && participant.activity !== "离开")
@@ -2507,11 +2507,11 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
       const session = loadChatSessions().find(item => item.contactId === contact?.id && !item.isGroup);
       return { character, session: session ?? createLifeChatSession(character.id, character.name) };
     };
-    const tick = async () => {
+    const tick = async (force = false) => {
       if (disposed || document.visibilityState !== "visible" || busyRef.current || proactiveBusyRef.current) return;
       const now = Date.now();
       const previousAttempt = proactiveAttemptAtRef.current[activeScene.id];
-      if (previousAttempt == null) {
+      if (!force && previousAttempt == null) {
         proactiveAttemptAtRef.current[activeScene.id] = now;
         const firstDelay = getRandomIntervalMs();
         proactiveNextAtRef.current[activeScene.id] = now + firstDelay;
@@ -2543,15 +2543,17 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         return;
       }
       const nextAllowedAt = proactiveNextAtRef.current[activeScene.id];
-      if (nextAllowedAt != null && now < nextAllowedAt) return;
-      const decision = evaluateLifeAutonomyWindow({
-        scene: activeScene, playerId: PLAYER_ID, messages: stateRef.current.sceneMessages, now,
-        lastAttemptAt: previousAttempt, intervalMinutes: settings.proactiveSceneIntervalMinutes ?? 5,
-        silenceMinutes: settings.proactiveSceneSilenceMinutes ?? 10,
-        busy: busyRef.current, visible: document.visibilityState === "visible",
-        enabled: settings.enableProactiveSceneMessages !== false && settings.enableCharacterAutonomy,
-      });
-      if (!decision.eligible) return;
+      if (!force && nextAllowedAt != null && now < nextAllowedAt) return;
+      if (!force) {
+        const decision = evaluateLifeAutonomyWindow({
+          scene: activeScene, playerId: PLAYER_ID, messages: stateRef.current.sceneMessages, now,
+          lastAttemptAt: previousAttempt, intervalMinutes: settings.proactiveSceneIntervalMinutes ?? 1,
+          silenceMinutes: settings.proactiveSceneSilenceMinutes ?? 1,
+          busy: busyRef.current, visible: document.visibilityState === "visible",
+          enabled: settings.enableProactiveSceneMessages !== false && settings.enableCharacterAutonomy,
+        });
+        if (!decision.eligible) return;
+      }
       const candidate = pickCandidate();
       if (!candidate) return;
       const { character, session } = candidate;
@@ -2665,6 +2667,11 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
         }
       }
     };
+    if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
+      (window as Window & { __lifeAutonomyDebugTick?: (force?: boolean) => void }).__lifeAutonomyDebugTick = (force = true) => {
+        void tick(force);
+      };
+    }
     const onVisibilityChange = () => {
       // Local AI turns run only while visible; the server-side schedule chain remains the offline fallback.
       if (document.visibilityState === "visible") void tick();
@@ -2679,6 +2686,9 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       disposed = true;
+      if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
+        delete (window as Window & { __lifeAutonomyDebugTick?: (force?: boolean) => void }).__lifeAutonomyDebugTick;
+      }
       window.clearInterval(timer);
       window.clearInterval(leaseTimer);
       setLifeSceneForegroundLease(activeScene.id, false);
@@ -5083,20 +5093,20 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
               <span>主动消息间隔</span>
               <div className="flex items-center gap-1">
                 <input
-                  key={"proactive-min-" + (settings.proactiveSceneIntervalMinutes ?? 5)}
-                  type="number" inputMode="numeric" min={3} max={120}
-                  defaultValue={settings.proactiveSceneIntervalMinutes ?? 5}
+                  key={"proactive-min-" + (settings.proactiveSceneIntervalMinutes ?? 1)}
+                  type="number" inputMode="numeric" min={1} max={60}
+                  defaultValue={settings.proactiveSceneIntervalMinutes ?? 1}
                   aria-label="主动消息最短间隔分钟"
-                  onBlur={event => patchSettings({ proactiveSceneIntervalMinutes: Math.max(3, Math.min(120, Math.round(Number(event.currentTarget.value) || 5))) })}
+                  onBlur={event => patchSettings({ proactiveSceneIntervalMinutes: Math.max(1, Math.min(60, Math.round(Number(event.currentTarget.value) || 1))) })}
                   className="w-16 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs"
                 />
                 <span>至</span>
                 <input
-                  key={"proactive-max-" + (settings.proactiveSceneIntervalMaxMinutes ?? 15)}
-                  type="number" inputMode="numeric" min={3} max={180}
-                  defaultValue={settings.proactiveSceneIntervalMaxMinutes ?? 15}
+                  key={"proactive-max-" + (settings.proactiveSceneIntervalMaxMinutes ?? 3)}
+                  type="number" inputMode="numeric" min={1} max={60}
+                  defaultValue={settings.proactiveSceneIntervalMaxMinutes ?? 3}
                   aria-label="主动消息最长间隔分钟"
-                  onBlur={event => patchSettings({ proactiveSceneIntervalMaxMinutes: Math.max(3, Math.min(180, Math.round(Number(event.currentTarget.value) || 15))) })}
+                  onBlur={event => patchSettings({ proactiveSceneIntervalMaxMinutes: Math.max(1, Math.min(60, Math.round(Number(event.currentTarget.value) || 3))) })}
                   className="w-16 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs"
                 />
                 <span>分钟</span>
@@ -5106,11 +5116,11 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
               <span>现场安静多久后才主动</span>
               <div className="flex items-center gap-1">
                 <input
-                  key={"proactive-silence-" + (settings.proactiveSceneSilenceMinutes ?? 10)}
+                  key={"proactive-silence-" + (settings.proactiveSceneSilenceMinutes ?? 1)}
                   type="number" inputMode="numeric" min={1} max={120}
-                  defaultValue={settings.proactiveSceneSilenceMinutes ?? 10}
+                  defaultValue={settings.proactiveSceneSilenceMinutes ?? 1}
                   aria-label="现场安静多少分钟后主动"
-                  onBlur={event => patchSettings({ proactiveSceneSilenceMinutes: Math.max(1, Math.min(120, Math.round(Number(event.currentTarget.value) || 10))) })}
+                  onBlur={event => patchSettings({ proactiveSceneSilenceMinutes: Math.max(1, Math.min(120, Math.round(Number(event.currentTarget.value) || 1))) })}
                   className="w-16 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs"
                 />
                 <span>分钟</span>

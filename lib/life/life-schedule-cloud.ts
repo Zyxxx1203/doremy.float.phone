@@ -94,8 +94,8 @@ export async function syncLifeScheduleSnapshot(force = false): Promise<boolean> 
       enabled: state.settings.enabled,
       autonomyEnabled: state.settings.enableCharacterAutonomy,
       proactiveEnabled: false, // hard-off while the cloud evaluator is paused; weekly schedules remain intact.
-      proactiveIntervalMin: state.settings.proactiveSceneIntervalMinutes ?? 5,
-      proactiveIntervalMax: state.settings.proactiveSceneIntervalMaxMinutes ?? 15,
+      proactiveIntervalMin: state.settings.proactiveSceneIntervalMinutes ?? 1,
+      proactiveIntervalMax: state.settings.proactiveSceneIntervalMaxMinutes ?? 3,
       scheduleVersion,
     };
     const fingerprint = JSON.stringify({ version: 5, playerLocationId, scenes, characterLocations, scheduleSlots, actorStates, scheduleSettings, ...foregroundLease, ...onlineChatLeaseSnapshot });

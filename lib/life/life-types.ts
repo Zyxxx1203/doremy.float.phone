@@ -146,10 +146,10 @@ export const DEFAULT_LIFE_ENGINE_SETTINGS: LifeEngineSettings = {
   recordChatActivity: true,
   enableAmbientDetails: true,
   enableProactiveSceneMessages: true,
-  proactiveSceneIntervalMinutes: 5,
-  proactiveSceneIntervalMaxMinutes: 15,
+  proactiveSceneIntervalMinutes: 1,
+  proactiveSceneIntervalMaxMinutes: 3,
   enableLifeMessageNotifications: true,
-  proactiveSceneSilenceMinutes: 10,
+  proactiveSceneSilenceMinutes: 1,
   /** 现场描述每轮更新；这个间隔只控制「现场更新」观察记录多久写一条，避免刷屏。 */
   sceneDescriptionInterval: 5,
   autoGenerateSceneImages: false,
