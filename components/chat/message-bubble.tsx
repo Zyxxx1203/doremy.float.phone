@@ -822,7 +822,7 @@ function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charN
     const d = msg.mediaData;
     const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : "你";
     const beneficiary = d?.familyCardBeneficiaryType === "character" ? (charName || "TA") : (userName || "你");
-    const active = d?.status === "active" || d?.familyCardClaimStatus === "accepted";
+    const active = d?.status !== "declined" && d?.familyCardClaimStatus !== "declined";
     const statusLabel = active ? "ACTIVE · 已开通" : d?.status === "declined" ? "已停用" : "已开卡";
     const amount = Number(d?.familyCardMonthlyLimit || 0).toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     return (
