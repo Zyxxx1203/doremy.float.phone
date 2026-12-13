@@ -30,6 +30,7 @@ import { ImageParticipantPicker } from "./image-participant-picker";
 import { ScanPayCard } from "@/components/chat/scan-pay-card";
 import { payWithWalletBalance } from "@/lib/wallet-storage";
 import { formatShoppingPaymentRequestHistory } from "@/lib/shopping-payment-request";
+import { respondToFamilyCardInvitation } from "@/lib/economy/family-card";
 import { toCustomAppIconId } from "@/lib/custom-app-types";
 import { ChatPluginSlot } from "@/components/chat/chat-plugin-slot";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
@@ -102,6 +103,8 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
             return <GiftBubble msg={msg} />;
         case "contact_card":
             return <ContactCardBubble msg={msg} characterId={characterId} />;
+        case "family_card":
+            return <FamilyCardBubble msg={msg} charName={charName} />;
         case "payment_request":
             return <PaymentRequestBubble msg={msg} charName={charName} userName={userName} onShowDetail={onShowDetail} />;
         case "app_card":
@@ -151,6 +154,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
         if (prev.msg.isRetracted !== next.msg.isRetracted) return false;
         if (prev.msg.isTyping !== next.msg.isTyping) return false;
         if (prev.msg.mediaData?.status !== next.msg.mediaData?.status) return false;
+        if (prev.msg.mediaData?.familyCardClaimStatus !== next.msg.mediaData?.familyCardClaimStatus) return false;
         if (prev.msg.mediaData?.label !== next.msg.mediaData?.label) return false;
         if ((prev.msg.mediaData?.imageRefs || []).join("|") !== (next.msg.mediaData?.imageRefs || []).join("|")) return false;
         if (prev.msg.mediaData?.imageRefsExcludePrimary !== next.msg.mediaData?.imageRefsExcludePrimary) return false;
@@ -808,6 +812,57 @@ function TransferBubble({ msg, charName, userName, onShowDetail }: {
                 <span>微信转账</span>
                 {isReceived && <span>已收款</span>}
                 {isDeclined && <span>已退回</span>}
+            </div>
+        </div>
+    );
+}
+
+// ── Family Card Invitation ───────────────────────
+
+function FamilyCardBubble({ msg, charName }: { msg: ChatMessage; charName?: string }) {
+    const d = msg.mediaData;
+    const [claimStatus, setClaimStatus] = useState<"pending" | "accepted" | "declined">(d?.familyCardClaimStatus || "pending");
+    useEffect(() => setClaimStatus(d?.familyCardClaimStatus || "pending"), [d?.familyCardClaimStatus, msg.id]);
+    const canRespond = d?.familyCardBeneficiaryType === "user" && claimStatus === "pending";
+    const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : "你";
+    const statusLabel = claimStatus === "accepted" ? "已收下" : claimStatus === "declined" ? "已婉拒" : "等待确认";
+    const respond = (accepted: boolean) => {
+        const cardId = String(d?.familyCardId || "");
+        if (!cardId) return;
+        const result = respondToFamilyCardInvitation(cardId, "user", "user", accepted);
+        if (!result.ok) {
+            window.dispatchEvent(new CustomEvent("app-global-notice", { detail: { kind: "error", message: result.error || "处理亲属卡失败" } }));
+            return;
+        }
+        const next = accepted ? "accepted" : "declined";
+        setClaimStatus(next);
+        updateMessageMediaData(msg.id, { ...d, familyCardClaimStatus: next, status: accepted ? "received" : "declined" });
+        pushChatMessage({
+            sessionId: msg.sessionId,
+            role: "system",
+            content: accepted ? "你收下了" + issuer + "送来的亲属卡「" + (d?.familyCardLabel || "亲属卡") + "」。" : "你婉拒了" + issuer + "送来的亲属卡「" + (d?.familyCardLabel || "亲属卡") + "」。",
+        });
+    };
+    return (
+        <div className="w-[260px] overflow-hidden rounded-2xl border border-[#eadcc8] bg-[#fffaf1] shadow-sm">
+            <div className="bg-gradient-to-br from-[#d9b88d] to-[#b98b65] p-4 text-white">
+                <div className="text-[10px] tracking-[.18em] opacity-80">FAMILY CARD</div>
+                <div className="mt-2 text-lg font-semibold">{d?.familyCardLabel || "亲属卡"}</div>
+                <div className="mt-1 text-xs opacity-90">每月额度</div>
+                <div className="mt-0.5 text-2xl font-bold">¥{Number(d?.familyCardMonthlyLimit || 0).toFixed(2)}</div>
+            </div>
+            <div className="p-3">
+                <div className="flex items-center justify-between text-xs text-[#746958]"><span>{issuer}送来的心意</span><span>{statusLabel}</span></div>
+                {canRespond ? (
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => respond(false)} className="rounded-xl border border-[#e5d8c7] px-3 py-2 text-xs text-[#766b5c]">暂时不了</button>
+                        <button type="button" onClick={() => respond(true)} className="rounded-xl bg-[#80654b] px-3 py-2 text-xs font-medium text-white">收下亲属卡</button>
+                    </div>
+                ) : (
+                    <div className="mt-3 rounded-xl bg-white/80 px-3 py-2 text-center text-xs text-[#887a68]">
+                        {d?.familyCardBeneficiaryType === "character" && claimStatus === "pending" ? "等待 TA 在聊天中确认" : statusLabel}
+                    </div>
+                )}
             </div>
         </div>
     );
