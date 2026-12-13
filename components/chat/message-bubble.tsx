@@ -819,12 +819,13 @@ function TransferBubble({ msg, charName, userName, onShowDetail }: {
 
 // ── Family Card Invitation ───────────────────────
 
-function FamilyCardBubble({ msg, charName }: { msg: ChatMessage; charName?: string }) {
+function FamilyCardBubble({ msg, charName, userName }: { msg: ChatMessage; charName?: string; userName?: string }) {
     const d = msg.mediaData;
     const [claimStatus, setClaimStatus] = useState<"pending" | "accepted" | "declined">(d?.familyCardClaimStatus || "pending");
     useEffect(() => setClaimStatus(d?.familyCardClaimStatus || "pending"), [d?.familyCardClaimStatus, msg.id]);
     const canRespond = d?.familyCardBeneficiaryType === "user" && claimStatus === "pending";
     const issuer = d?.familyCardIssuerType === "character" ? (d?.familyCardIssuerName || charName || "TA") : "你";
+    const beneficiary = d?.familyCardBeneficiaryType === "character" ? (charName || "TA") : (userName || "你");
     const statusLabel = claimStatus === "accepted" ? "已收下" : claimStatus === "declined" ? "已婉拒" : "等待确认";
     const respond = (accepted: boolean) => {
         const cardId = String(d?.familyCardId || "");
@@ -844,31 +845,43 @@ function FamilyCardBubble({ msg, charName }: { msg: ChatMessage; charName?: stri
         });
     };
     return (
-        <div
-            className="box-border w-full min-w-0 max-w-[300px] overflow-hidden rounded-2xl border border-[#eadcc8] bg-[#fffaf1] shadow-sm"
-            style={{ width: "min(300px, 100%)", maxWidth: "100%" }}
-        >
-            <div className="bg-gradient-to-br from-[#d9b88d] to-[#b98b65] px-4 py-3.5 text-white">
-                <div className="flex items-center justify-between gap-2">
-                    <div className="text-[10px] tracking-[.18em] opacity-80">FAMILY CARD</div>
-                    <div className="shrink-0 rounded-full bg-white/20 px-2 py-1 text-[10px]">{statusLabel}</div>
+        <div className="family-card-message w-full min-w-0 max-w-[280px] overflow-hidden rounded-[20px] border border-[#d9e2d7] bg-[#fbfaf4] shadow-[0_5px_18px_rgba(38,61,48,0.10)]">
+            <div className="relative isolate overflow-hidden bg-gradient-to-br from-[#294f46] via-[#376457] to-[#78917a] px-4 pb-4 pt-3.5 text-white">
+                <div aria-hidden="true" className="pointer-events-none absolute -right-9 -top-12 h-36 w-36 rounded-full border border-white/15" />
+                <div aria-hidden="true" className="pointer-events-none absolute -right-3 -top-6 h-24 w-24 rounded-full border border-white/10" />
+                <div className="relative flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/20 bg-white/10 text-sm">♡</span>
+                        <div className="min-w-0">
+                            <div className="text-[10px] font-semibold tracking-[.16em] text-white/90">FAMILY · TRUST</div>
+                            <div className="mt-0.5 text-[9px] tracking-[.08em] text-white/60">专属亲属卡</div>
+                        </div>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-white/25 bg-black/10 px-2.5 py-1 text-[10px] text-white/90">{statusLabel}</span>
                 </div>
-                <div className="mt-2 break-words text-base font-semibold leading-snug">{d?.familyCardLabel || "亲属卡"}</div>
-                <div className="mt-2 text-[11px] opacity-90">每月可用额度</div>
-                <div className="mt-0.5 break-all text-[clamp(22px,6vw,28px)] font-bold leading-tight">¥{Number(d?.familyCardMonthlyLimit || 0).toFixed(2)}</div>
+                <div className="relative mt-4">
+                    <div className="text-[11px] text-white/75">每月专属额度</div>
+                    <div className="mt-0.5 break-all text-[clamp(25px,7vw,31px)] font-semibold leading-tight tracking-tight">¥{Number(d?.familyCardMonthlyLimit || 0).toFixed(2)}</div>
+                    <div className="mt-2 inline-flex max-w-full rounded-md border border-white/15 bg-white/10 px-2.5 py-1 text-xs text-white/95">{d?.familyCardLabel || "亲属卡"}</div>
+                </div>
+                <div className="relative mt-4 flex items-center gap-2 text-[10px] text-white/75">
+                    <span className="min-w-0 max-w-[42%] truncate">{issuer}</span>
+                    <span className="shrink-0 text-white/55">赠予</span>
+                    <span className="min-w-0 max-w-[42%] truncate font-medium text-white">{beneficiary}</span>
+                </div>
             </div>
-            <div className="p-3">
-                <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-[#746958]">
-                    <span className="min-w-0 break-words">{issuer}送来的心意</span>
-                    <span className="shrink-0 text-[11px] text-[#9a866d]">{claimStatus === "accepted" ? "已生效" : claimStatus === "declined" ? "已婉拒" : "待确认"}</span>
+            <div className="px-3.5 py-3">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-[#64766b]">
+                    <span className="min-w-0">一份日常的安心与支持</span>
+                    <span className="shrink-0 rounded-full bg-[#e8eee5] px-2 py-1 text-[10px] text-[#456454]">{claimStatus === "accepted" ? "使用权已开启" : claimStatus === "declined" ? "邀请已结束" : "等待确认"}</span>
                 </div>
                 {canRespond ? (
                     <div className="mt-3 grid grid-cols-2 gap-2">
-                        <button type="button" onClick={() => respond(false)} className="min-w-0 rounded-xl border border-[#e5d8c7] px-2 py-2.5 text-xs leading-tight text-[#766b5c]">暂时不了</button>
-                        <button type="button" onClick={() => respond(true)} className="min-w-0 rounded-xl bg-[#80654b] px-2 py-2.5 text-xs font-medium leading-tight text-white">收下亲属卡</button>
+                        <button type="button" onClick={() => respond(false)} className="min-w-0 rounded-xl border border-[#d8e0d6] bg-white px-2 py-2.5 text-xs leading-tight text-[#607166] active:scale-[.98]">暂时不了</button>
+                        <button type="button" onClick={() => respond(true)} className="min-w-0 rounded-xl bg-[#365e50] px-2 py-2.5 text-xs font-medium leading-tight text-white shadow-sm active:scale-[.98]">收下亲属卡</button>
                     </div>
                 ) : (
-                    <div className="mt-3 rounded-xl bg-white/80 px-3 py-2.5 text-center text-xs leading-relaxed text-[#887a68]">
+                    <div className="mt-3 rounded-xl bg-[#f0f2eb] px-3 py-2.5 text-center text-xs leading-relaxed text-[#66776b]">
                         {d?.familyCardBeneficiaryType === "character" && claimStatus === "pending" ? "等待 TA 在聊天中确认" : statusLabel}
                     </div>
                 )}
