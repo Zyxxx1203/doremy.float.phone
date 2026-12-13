@@ -18,6 +18,7 @@ import {
     listHaimianVoices,
     readHaimianSourceVid,
     readHaimianTaskPayload,
+    readHaimianTaskLyrics,
     registerHaimianVoice,
     submitHaimianCover,
     submitHaimianOriginal,
@@ -139,11 +140,16 @@ const STYLES = `
 .ms-p-voice{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .ms-p-tag{border-radius:99px;padding:5px 10px;background:#f0e8f3;color:#8b6d98;font-size:11px}
 .ms-p-tag[data-ready=true]{background:#e4f2e6;color:#3f7a4c}
-.ms-p-work{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border-top:1px solid #f0eaf2;padding:9px 0;font-size:12px;color:#62566b}
-.ms-p-work small{display:block;color:#9b8fa2;font-size:10px}
-.ms-p-work-cover{flex:0 0 auto;width:46px;height:46px;border:1px solid #e9e1ec;border-radius:10px;background:#f6eff8;color:#9a7ca6;font-size:9px;line-height:1.3;display:grid;place-items:center;overflow:hidden;padding:0}
+.ms-p-work{display:flex;flex-direction:column;gap:9px;border-top:1px solid #f0eaf2;padding:12px 0;font-size:12px;color:#62566b;min-width:0}
+.ms-p-work-main{display:flex;align-items:center;gap:11px;width:100%;min-width:0}
+.ms-p-work-info{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.ms-p-work-title{font-size:12px;font-weight:650;color:#55465f;line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.ms-p-work-meta{display:flex;flex-wrap:wrap;gap:3px 7px;margin-top:4px;color:#9b8fa2;font-size:10px;line-height:1.45}
+.ms-p-work-cover{flex:0 0 auto;width:76px;height:76px;border:1px solid #e9e1ec;border-radius:12px;background:#f6eff8;color:#9a7ca6;font-size:9px;line-height:1.3;display:grid;place-items:center;overflow:hidden;padding:0}
 .ms-p-work-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .ms-p-work-cover:disabled{opacity:.65}
+.ms-p-work-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%}
+.ms-p-work-actions .ms-btn{min-width:0;padding:7px 3px!important;font-size:10px;white-space:nowrap}
 .ms-p-divider{height:1px;background:#f0eaf2;margin:12px 0}
 `;
 
@@ -526,7 +532,7 @@ export default function MusicStudioPerform({
         setPlayingUrl(playUrlRef.current);
     }, [libraryTrackFor, musicPlayer]);
 
-    const waitForSong = useCallback(async (taskId: string, expectedSourceVid: string): Promise<string> => {
+    const waitForSong = useCallback(async (taskId: string, expectedSourceVid: string): Promise<{ vid: string; lyrics?: string }> => {
         for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
             await delay(POLL_INTERVAL_MS);
             const task = await getHaimianTask(cookie, taskId);
@@ -542,7 +548,7 @@ export default function MusicStudioPerform({
                 if (expectedSourceVid && actualSourceVid && actualSourceVid !== expectedSourceVid) {
                     throw new Error("海绵这次用的参考歌曲和你选的不一致，成品没有保存。请重新选歌再试。");
                 }
-                return vid;
+                return { vid, lyrics: readHaimianTaskLyrics(task) || undefined };
             }
             if (taskStatus === 4 || taskStatus === 5) throw new Error(describeFailure(payload));
             setStatus(`海绵正在生成… ${progress ? `${progress}%` : "处理中"}（通常 3–6 分钟，可以先去别的页签）`);
@@ -555,10 +561,10 @@ export default function MusicStudioPerform({
         let keepPending = false;
         try {
             setStatus("已提交，海绵正在生成，通常要 3–6 分钟。可以先去别的页签，这里会继续等。");
-            const vid = await waitForSong(job.taskId, job.expectedSourceVid);
+            const { vid, lyrics: generatedLyrics } = await waitForSong(job.taskId, job.expectedSourceVid);
             setStatus("唱好了，正在把成品保存到本机…");
             const { audio, url } = await downloadHaimianSong(cookie, vid);
-            const work = await addStudioWork({ kind: job.kind, title: job.title, character: job.character, note: job.note, audio, url, lyrics: job.lyrics });
+            const work = await addStudioWork({ kind: job.kind, title: job.title, character: job.character, note: job.note, audio, url, lyrics: generatedLyrics || job.lyrics });
             setWorks((current) => [work, ...current.filter((item) => item.id !== work.id)]);
             await playWork(work);
             setStatus(`${job.character.name} 唱好啦，已经保存到下面的作品列表。`);
@@ -1320,26 +1326,28 @@ export default function MusicStudioPerform({
                 {!works.length && <div className="ms-sub">唱过的歌会保存在这里，随时可以再听。</div>}
                 {works.map((work) => (
                     <div key={work.id} className="ms-p-work">
-                        <button
-                            type="button"
-                            className="ms-p-work-cover"
-                            disabled={coverBusyId === work.id}
-                            aria-label={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
-                            title={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
-                            onClick={() => void generateWorkCover(work)}
-                        >
-                            {coverUrls[work.id]
-                                ? <img src={coverUrls[work.id]} alt={`${work.title} 专辑封面`} />
-                                : <span>{coverBusyId === work.id ? "生成中…" : "+封面"}</span>}
-                        </button>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{work.title}</div>
-                            <small>{work.characterName} · {work.kind === "cover" ? "翻唱" : "原创"} · {formatTime(work.createdAt)}</small>
+                        <div className="ms-p-work-main">
+                            <button type="button" className="ms-p-work-cover" disabled={coverBusyId === work.id}
+                                aria-label={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
+                                title={coverUrls[work.id] ? "重新生成专辑封面" : "生成专辑封面"}
+                                onClick={() => void generateWorkCover(work)}>
+                                {coverUrls[work.id] ? <img src={coverUrls[work.id]} alt={`${work.title} 专辑封面`} />
+                                    : <span>{coverBusyId === work.id ? "生成中…" : "+封面"}</span>}
+                            </button>
+                            <div className="ms-p-work-info">
+                                <div className="ms-p-work-title">{work.title}</div>
+                                <div className="ms-p-work-meta"><span>{work.characterName || "TA"}</span><span>{work.kind === "cover" ? "翻唱" : "原创"}</span>
+                                    <time dateTime={new Date(work.createdAt).toISOString()}>{new Date(work.createdAt).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</time>
+                                </div>
+                            </div>
                         </div>
-                        <button type="button" className="ms-btn" style={{ padding: "6px 9px" }} onClick={() => void playWork(work)}>{playingId === work.id ? "再听一次" : "播放"}</button>
-                        <button type="button" className="ms-btn" style={{ padding: "6px 9px" }} onClick={() => void addWorkToLibrary(work)}>加入曲库</button>
-                        <button type="button" className="ms-btn" style={{ padding: "6px 9px" }} onClick={() => void exportWork(work)}>导出</button>
-                        <button type="button" className="ms-btn" style={{ padding: "6px 9px", ...(confirmDeleteId === work.id ? { background: "#f7e6e8", color: "#a45f68" } : {}) }} onClick={() => { if (confirmDeleteId === work.id) void deleteWork(work.id); else setConfirmDeleteId(work.id); }}>{confirmDeleteId === work.id ? "确认删除" : "删除"}</button>
+                        <div className="ms-p-work-actions">
+                            <button type="button" className="ms-btn" onClick={() => void playWork(work)}>{playingId === work.id ? "再听" : "播放"}</button>
+                            <button type="button" className="ms-btn" onClick={() => void addWorkToLibrary(work)}>加入曲库</button>
+                            <button type="button" className="ms-btn" onClick={() => void exportWork(work)}>导出</button>
+                            <button type="button" className="ms-btn" style={confirmDeleteId === work.id ? { background: "#f7e6e8", color: "#a45f68" } : undefined}
+                                onClick={() => { if (confirmDeleteId === work.id) void deleteWork(work.id); else setConfirmDeleteId(work.id); }}>{confirmDeleteId === work.id ? "确认删除" : "删除"}</button>
+                        </div>
                     </div>
                 ))}
                 {playingUrl && <audio controls src={playingUrl} onEnded={() => setPlayingId("")} style={{ width: "100%", marginTop: 10 }} />}

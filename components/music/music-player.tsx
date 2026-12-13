@@ -238,12 +238,15 @@ export default function MusicPlayer() {
             return;
         }
         const lines: { time: number; text: string }[] = [];
-        for (const line of lrc.split("\n")) {
-            const match = line.match(/\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
-            if (match) {
-                const mins = parseInt(match[1], 10);
-                const secs = parseFloat(match[2]);
-                lines.push({ time: mins * 60 + secs, text: match[3].trim() });
+        for (const line of lrc.split(/\r?\n/)) {
+            const tags = Array.from(line.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g));
+            if (tags.length) {
+                const lyricText = line.replace(/\[\d+:[^\]]+\]/g, "").trim();
+                if (!lyricText) continue;
+                for (const tag of tags) {
+                    const mins = Number(tag[1]), secs = Number(tag[2].replace(":", "."));
+                    if (Number.isFinite(mins) && Number.isFinite(secs)) lines.push({ time: mins * 60 + secs, text: lyricText });
+                }
             }
         }
         lines.sort((a, b) => a.time - b.time);
