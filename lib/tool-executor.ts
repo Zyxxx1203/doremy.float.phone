@@ -3081,7 +3081,7 @@ async function executeAnonymousQaTool(call: ToolCall, context?: ToolExecutionCon
 
 function isCharacterEconomyToolName(name: string): boolean {
     return name === "记录角色收入" || name === "记录角色支出" || name === "查看角色账本"
-        || name === "查看亲属卡" || name === "使用亲属卡" || name === "开亲属卡" || name === "接受亲属卡" || name === "拒绝亲属卡"
+        || name === "查看亲属卡" || name === "使用亲属卡" || name === "开亲属卡"
         || name === "查看共同小金库" || name === "存入共同小金库" || name === "设置小金库定期存款" || name === "帮我记账";
 }
 
