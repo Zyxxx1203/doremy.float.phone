@@ -254,6 +254,7 @@ const CHAT_MEDIA_BUBBLE_TYPES = new Set([
     "sticker",
     "dice",
     "red_packet",
+    "family_card",
     "transfer",
     "payment_request",
     "gift",
