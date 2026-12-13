@@ -6,6 +6,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import { CLOUD_BACKUP_BUCKET, normalizeBackupUrl } from "@/lib/cloud-backup/config";
 import { pollRealityBridgeNow, REALITY_BRIDGE_FEED_UPDATED_EVENT } from "@/components/reality-bridge-scheduler";
 import { previewBridgeRuleText, testRunRule } from "@/lib/reality-bridge/engine";
+import { REALITY_BRIDGE_SIGNALS } from "@/lib/reality-bridge/defaults";
 import {
   bridgeConnection,
   clearBridgeFeed,
@@ -435,6 +436,34 @@ const RULE_SCENE_TEMPLATES: RuleSceneTemplate[] = [
       matchType: "收到通知",
       actions: { chat: { characterId, role: "system", requestReply: true } },
       cooldownMinutes: 0,
+    }),
+  },
+  {
+    id: "scene_unlock",
+    title: "解锁手机时理我一下",
+    desc: "手机解锁时触发，不需要无障碍服务；适合角色知道你已经拿起手机。",
+    tag: "本机信号",
+    needsAndroid: true,
+    build: ({ characterId }) => ({
+      ...newRule(),
+      name: "解锁手机时互动",
+      matchType: "解锁手机",
+      actions: { chat: { characterId, role: "system", requestReply: true } },
+      cooldownMinutes: 30,
+    }),
+  },
+  {
+    id: "scene_screen_off",
+    title: "熄屏时安静记一笔",
+    desc: "手机熄屏时触发，只写一条系统旁白，不主动要角色回复；适合作为生活记录。",
+    tag: "本机信号",
+    needsAndroid: true,
+    build: ({ characterId }) => ({
+      ...newRule(),
+      name: "熄屏记录",
+      matchType: "屏幕熄灭",
+      actions: { chat: { characterId, role: "system", requestReply: false } },
+      cooldownMinutes: 60,
     }),
   },
 
@@ -1583,15 +1612,18 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
     return { today: today.length, total: feed.length, days, topTypes, failed, last24h, peak, commands, commandsFailed };
   }, [feed, recentCommands]);
 
-  /* 收到过的信号名去重，供向导第②步点选 */
+  /* 收到过的信号名去重 + 本机支持的完整信号列表，供规则编辑器点选 */
   const feedSignals = useMemo(() => {
-    const seen: string[] = [];
+    const seen = new Set<string>();
+    const out: string[] = [];
     for (const entry of feed) {
       const t = (entry.type || "").trim();
-      if (t && !seen.includes(t)) seen.push(t);
-      if (seen.length >= 8) break;
+      if (t && !seen.has(t)) { seen.add(t); out.push(t); }
     }
-    return seen;
+    for (const signal of REALITY_BRIDGE_SIGNALS) {
+      if (signal && !seen.has(signal)) { seen.add(signal); out.push(signal); }
+    }
+    return out;
   }, [feed]);
 
   const copy = useCallback((text: string, label: string) => {
@@ -2556,7 +2588,7 @@ export function RealityBridgeApp({ onClose, onNotice, onOpenSettings }: {
             {flatRuleEditor ? <p className="rb-wiz-tip">什么时候触发</p> : null}
             {feedSignals.length > 0 ? (
               <>
-                <p className="rb-wiz-tip">从最近收到过的信号里点选，保证和快捷指令那头一致：</p>
+                <p className="rb-wiz-tip">从最近收到过或本机支持的信号里点选：</p>
                 <div className="rb-signal-chips">
                   {feedSignals.map(signal => (
                     <button
