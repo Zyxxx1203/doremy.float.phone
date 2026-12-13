@@ -68,7 +68,16 @@ function refreshPeriods(state: FamilyCardState): boolean {
 }
 export function loadFamilyCards(): FamilyCard[] {
     const state = load();
-    if (refreshPeriods(state)) save(state);
+    let changed = refreshPeriods(state);
+    for (const card of state.cards) {
+        if (card.claimStatus === "pending") {
+            card.claimStatus = "accepted";
+            card.status = "active";
+            card.updatedAt = Date.now();
+            changed = true;
+        }
+    }
+    if (changed) save(state);
     return state.cards.slice().sort((a, b) => b.createdAt - a.createdAt);
 }
 export function loadFamilyCardTransactions(cardId?: string): FamilyCardTransaction[] {
@@ -89,7 +98,7 @@ function createFamilyCardRecord(input: {
         monthlyLimit: Math.max(1, money(input.monthlyLimit)),
         usedThisPeriod: 0, periodStart: periodKey(),
         resetDay: Math.max(1, Math.min(28, Math.round(input.resetDay || 1))),
-        status: "paused", claimStatus: "pending", color: input.color || "#d8b4a0",
+        status: "active", claimStatus: "accepted", color: input.color || "#d8b4a0",
         createdAt: Date.now(), updatedAt: Date.now(),
     };
     state.cards.push(card);
@@ -171,8 +180,6 @@ export function spendWithFamilyCard(cardId: string, amount: number, title: strin
     refreshPeriods(state);
     const card = state.cards.find(c => c.id === cardId);
     if (!card) return { ok: false, error: "找不到这张亲属卡" };
-    if (card.claimStatus === "pending") return { ok: false, error: "亲属卡邀请尚未确认" };
-    if (card.claimStatus === "declined") return { ok: false, error: "亲属卡邀请已被拒绝" };
     if (card.status !== "active") return { ok: false, error: "亲属卡已暂停" };
     const spend = money(amount);
     if (spend <= 0) return { ok: false, error: "金额无效" };
