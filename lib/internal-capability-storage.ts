@@ -864,16 +864,6 @@ const CHARACTER_ECONOMY_SUBTOOLS: InternalToolDefinition[] = [
         parameterSchema: CHARACTER_FAMILY_CARD_CREATE_SCHEMA,
     },
     {
-        name: "接受亲属卡",
-        description: "收到用户发来的亲属卡邀请并决定收下时调用；先查看亲属卡，必须使用真实 cardId。只有发给你的邀请才能接受，接受后卡片才会生效。",
-        parameterSchema: CHARACTER_FAMILY_CARD_RESPONSE_SCHEMA,
-    },
-    {
-        name: "拒绝亲属卡",
-        description: "收到用户发来的亲属卡邀请但决定不收下时调用；先查看亲属卡，必须使用真实 cardId。只能拒绝发给你的邀请。",
-        parameterSchema: CHARACTER_FAMILY_CARD_RESPONSE_SCHEMA,
-    },
-    {
         name: "查看共同小金库",
         description: "当你想知道你们共同攒了多少钱、目标进度、最近谁存了多少时，主动查看。",
         parameterSchema: CHARACTER_JOINT_FUND_VIEW_SCHEMA,
