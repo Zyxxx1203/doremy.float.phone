@@ -62,6 +62,81 @@ const DEFAULT_MINIMAX_MODELS = [
     { id: "speech-01-turbo", name: "speech-01-turbo (速度快/性价比高)" },
 ];
 
+/** Common model IDs shown as a dropdown; anything else remains one click away via 手动输入. */
+const VOICE_MODEL_OPTIONS: Record<string, { id: string; name: string }[]> = {
+    ElevenLabs: [
+        { id: "eleven_multilingual_v2", name: "eleven_multilingual_v2（多语言，默认）" },
+        { id: "eleven_v3", name: "eleven_v3（最新表现力）" },
+        { id: "eleven_turbo_v2_5", name: "eleven_turbo_v2_5（低延迟）" },
+        { id: "eleven_flash_v2_5", name: "eleven_flash_v2_5（最快/便宜）" },
+        { id: "eleven_turbo_v2", name: "eleven_turbo_v2" },
+        { id: "eleven_flash_v2", name: "eleven_flash_v2" },
+        { id: "eleven_multilingual_v1", name: "eleven_multilingual_v1" },
+        { id: "eleven_monolingual_v1", name: "eleven_monolingual_v1（仅英语）" },
+    ],
+    FishAudio: [
+        { id: "s3-pro", name: "s3-pro（推荐）" },
+        { id: "s2.1-pro", name: "s2.1-pro" },
+        { id: "s2.1-pro-free", name: "s2.1-pro-free" },
+        { id: "drama-3", name: "drama-3（多角色）" },
+        { id: "s1", name: "s1（旧版）" },
+    ],
+    MiMo: [
+        { id: "mimo-v2.5-tts", name: "mimo-v2.5-tts（默认）" },
+    ],
+};
+
+function VoiceModelField({ model, options, manual, onManualChange, onChange }: {
+    model: string;
+    options: { id: string; name: string }[];
+    manual: boolean;
+    onManualChange: (manual: boolean) => void;
+    onChange: (model: string) => void;
+}) {
+    const known = options.some(option => option.id === model);
+    return (
+        <>
+            {manual || !known ? (
+                <div className="flex gap-2">
+                    <Input
+                        type="text"
+                        value={model || ""}
+                        onChange={(e) => onChange(e.target.value)}
+                        placeholder={known ? "手动输入模型 ID" : "输入模型 ID，或从列表选择"}
+                        className="flex-1"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => onManualChange(Boolean(known))}
+                        className="ui-icon-btn"
+                        aria-label={known ? "返回模型下拉选择" : "从常用模型中选择"}
+                        title={known ? "返回模型下拉选择" : "从常用模型中选择"}
+                    >
+                        <List size={20} />
+                    </button>
+                </div>
+            ) : (
+                <select
+                    value={model}
+                    onChange={(e) => {
+                        if (e.target.value === "__manual__") {
+                            onManualChange(true);
+                            return;
+                        }
+                        onChange(e.target.value);
+                    }}
+                    className="ui-select"
+                >
+                    {options.map(option => (
+                        <option key={option.id} value={option.id}>{option.name}</option>
+                    ))}
+                    <option value="__manual__">手动输入...</option>
+                </select>
+            )}
+        </>
+    );
+}
+
 const MINIMAX_LANGUAGE_OPTIONS = [
     { value: "", label: "不指定（保持默认）" },
     { value: "auto", label: "自动识别" },
@@ -345,17 +420,17 @@ export function VoiceSettings() {
         }
         if (providerOption === "ElevenLabs") {
             updateConfig(id, { provider: "ElevenLabs", baseUrl: "https://api.elevenlabs.io", model: "eleven_multilingual_v2", defaultVoice: "21m00Tcm4TlvDq8ikWAM", outputFormat: "mp3" });
-            setManualModelIds(prev => ({ ...prev, [id]: true }));
+            setManualModelIds(prev => ({ ...prev, [id]: false }));
             return;
         }
         if (providerOption === "FishAudio") {
-            updateConfig(id, { provider: "FishAudio", baseUrl: "https://api.fish.audio", model: "speech-1.5", defaultVoice: "", outputFormat: "mp3" });
-            setManualModelIds(prev => ({ ...prev, [id]: true }));
+            updateConfig(id, { provider: "FishAudio", baseUrl: "https://api.fish.audio", model: "s3-pro", defaultVoice: "", outputFormat: "mp3" });
+            setManualModelIds(prev => ({ ...prev, [id]: false }));
             return;
         }
         if (providerOption === "MiMo") {
             updateConfig(id, { provider: "MiMo", baseUrl: "https://api.xiaomimimo.com/v1", model: "mimo-v2.5-tts", defaultVoice: "冰糖", outputFormat: "wav" });
-            setManualModelIds(prev => ({ ...prev, [id]: true }));
+            setManualModelIds(prev => ({ ...prev, [id]: false }));
             return;
         }
         const wasMinimax = current?.provider === "Minimax";
@@ -791,7 +866,13 @@ export function VoiceSettings() {
                                                 </div>
                                                 <div className="flex flex-col gap-1">
                                                     <label className="menu-desc ml-1">语音模型 (TTS Model)</label>
-                                                    <Input type="text" value={config.model || ""} onChange={(e) => updateConfig(config.id, { model: e.target.value })} placeholder="官方模型 ID" />
+                                                    <VoiceModelField
+                                                        model={config.model || ""}
+                                                        options={VOICE_MODEL_OPTIONS[config.provider] ?? []}
+                                                        manual={Boolean(manualModelIds[config.id])}
+                                                        onManualChange={(manual) => setManualModelIds(prev => ({ ...prev, [config.id]: manual }))}
+                                                        onChange={(model) => updateConfig(config.id, { model })}
+                                                    />
                                                 </div>
                                                 <div className="flex flex-col gap-1">
                                                     <label className="menu-desc ml-1">输出格式</label>
