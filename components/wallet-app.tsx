@@ -223,7 +223,7 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
           familyCardMonthlyLimit: card.monthlyLimit,
           familyCardIssuerType: "user",
           familyCardBeneficiaryType: "character",
-          familyCardIssuerName: "我",
+          familyCardIssuerName: "",
           familyCardClaimStatus: "accepted",
         },
       });
