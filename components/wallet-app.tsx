@@ -215,7 +215,7 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
       pushChatMessage({
         sessionId: session.id,
         role: "user",
-        content: "我给你准备了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，你愿意收下吗？",
+        content: "我给你开好了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，现在就可以用了。",
         mediaType: "family_card",
         mediaData: {
           familyCardId: card.id,
@@ -224,16 +224,16 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
           familyCardIssuerType: "user",
           familyCardBeneficiaryType: "character",
           familyCardIssuerName: "我",
-          familyCardClaimStatus: "pending",
-          status: "pending",
+          familyCardClaimStatus: "accepted",
+          status: "active",
         },
       });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "创建亲属卡失败");
       return;
     }
-    setMessage("亲属卡邀请已发送到私聊，等待 TA 确认。");
-    notify("亲属卡已发送到私聊，等待 TA 确认");
+    setMessage("亲属卡已开通并发送到 TA 的私聊，现在就可以使用。");
+    notify("亲属卡已开通并发送到私聊");
     onChange();
   };
 
