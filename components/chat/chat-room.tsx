@@ -205,7 +205,8 @@ const OfflineAssistantTextBlock = memo(function OfflineAssistantTextBlock({
 const CHAT_VISUAL_MEDIA_TYPES = new Set([
     "sticker",
     "dice",
-    "red_packet",
+    "red_packet
+    "family_card",",
     "transfer",
     "payment_request",
     "gift",
