@@ -61,8 +61,6 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "查看亲属卡",
     "使用亲属卡",
     "开亲属卡",
-    "接受亲属卡",
-    "拒绝亲属卡",
     "查看共同小金库",
     "存入共同小金库",
     "设置小金库定期存款",
