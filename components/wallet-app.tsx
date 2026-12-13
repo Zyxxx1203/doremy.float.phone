@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreditCard, Target } from "lucide-react";
 import { PageShell } from "@/components/ui/page-shell";
 import { loadCharacters } from "@/lib/character-storage";
+import { createOrGetSession, pushChatMessage } from "@/lib/chat-storage";
 import { loadWalletState, formatWalletAmount, WALLET_UPDATED_EVENT, creditWalletBalance, payWithWalletBalance } from "@/lib/wallet-storage";
 import { runDueWalletBills } from "@/lib/wallet-planning";
 import { WalletPlanningTabs, type WalletPlanningTab } from "@/components/wallet-planning-tabs";
@@ -209,13 +210,30 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
     const value = Number(limit);
     if (!Number.isFinite(value) || value <= 0) { setMessage("请输入有效的每月额度。"); return; }
     try {
-      createFamilyCard({ beneficiaryId: characterId, label: label.trim(), monthlyLimit: value });
+      const card = createFamilyCard({ beneficiaryId: characterId, label: label.trim(), monthlyLimit: value });
+      const session = createOrGetSession(characterId);
+      pushChatMessage({
+        sessionId: session.id,
+        role: "user",
+        content: "我给你准备了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，你愿意收下吗？",
+        mediaType: "family_card",
+        mediaData: {
+          familyCardId: card.id,
+          familyCardLabel: card.label,
+          familyCardMonthlyLimit: card.monthlyLimit,
+          familyCardIssuerType: "user",
+          familyCardBeneficiaryType: "character",
+          familyCardIssuerName: "我",
+          familyCardClaimStatus: "pending",
+          status: "pending",
+        },
+      });
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "创建亲属卡失败");
       return;
     }
-    setMessage("亲属卡已创建，可以开始使用了。");
-    notify("已创建亲属卡");
+    setMessage("亲属卡邀请已发送到私聊，等待 TA 确认。");
+    notify("亲属卡已发送到私聊，等待 TA 确认");
     onChange();
   };
 
@@ -282,7 +300,7 @@ function FamilyTab({ characters, cards, onChange }: { characters: ReturnType<typ
                 <div className="text-sm font-medium text-[var(--c-text)]">{card.label}</div>
                 <div className="text-[11px] text-[var(--c-icon)]">{card.issuerType === "user" ? "我 → " + (character?.name || "角色") : (character?.name || "角色") + " → 我"} · 每月 {money(card.monthlyLimit)}</div>
               </div>
-              <span className={`rounded-full px-2 py-1 text-[10px] ${card.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>{card.status === "active" ? "生效中" : "已暂停"}</span>
+              <span className={`rounded-full px-2 py-1 text-[10px] ${card.claimStatus === "pending" ? "bg-amber-100 text-amber-700" : card.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>{card.claimStatus === "pending" ? "等待确认" : card.claimStatus === "declined" ? "已拒绝" : card.status === "active" ? "生效中" : "已暂停"}</span>
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--c-input)]"><div className="h-full rounded-full bg-[var(--c-primary)]" style={{ width: Math.min(100, card.usedThisPeriod / card.monthlyLimit * 100) + "%" }} /></div>
             <div className="mt-1 flex justify-between text-[11px] text-[var(--c-icon)]"><span>本周期已用 {money(card.usedThisPeriod)}</span><span>可用额度 {money(Math.max(0, card.monthlyLimit - card.usedThisPeriod))}</span></div>
