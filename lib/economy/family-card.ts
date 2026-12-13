@@ -177,7 +177,16 @@ export function updateFamilyCard(cardId: string, patch: Partial<Pick<FamilyCard,
 }
 export function spendWithFamilyCard(cardId: string, amount: number, title: string, detail: string, category = "消费"): { ok: boolean; card?: FamilyCard; transactionId?: string; error?: string } {
     const state = load();
-    refreshPeriods(state);
+    let migrated = refreshPeriods(state);
+    for (const item of state.cards) {
+        if (item.claimStatus === "pending") {
+            item.claimStatus = "accepted";
+            item.status = "active";
+            item.updatedAt = Date.now();
+            migrated = true;
+        }
+    }
+    if (migrated) save(state);
     const card = state.cards.find(c => c.id === cardId);
     if (!card) return { ok: false, error: "找不到这张亲属卡" };
     if (card.status !== "active") return { ok: false, error: "亲属卡已暂停" };
