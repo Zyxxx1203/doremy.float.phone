@@ -104,7 +104,7 @@ export const MessageBubble = memo(function MessageBubble({ msg, onUpdate, charNa
         case "contact_card":
             return <ContactCardBubble msg={msg} characterId={characterId} />;
         case "family_card":
-            return <FamilyCardBubble msg={msg} charName={charName} />;
+            return <FamilyCardBubble msg={msg} charName={charName} userName={userName} />;
         case "payment_request":
             return <PaymentRequestBubble msg={msg} charName={charName} userName={userName} onShowDetail={onShowDetail} />;
         case "app_card":
