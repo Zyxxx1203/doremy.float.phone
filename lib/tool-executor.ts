@@ -66,7 +66,7 @@ import { loadMemoryEntriesByType, saveMemoryEntry } from "./memory-storage";
 import type { MemoryEntry } from "./memory-types";
 import { loadCharacters } from "./character-storage";
 import { characterEarn, characterSpend, ensureCharacterLedger, loadCharacterLedger } from "./economy/character-ledger";
-import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCards, respondToFamilyCardInvitation, spendWithFamilyCard } from "./economy/family-card";
+import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCards, spendWithFamilyCard } from "./economy/family-card";
 import { answerAnonymousQuestion, askAnonymousQuestion, loadAnonymousQa } from "./anonymous-qa";
 import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJointFundPlanForCharacter } from "./economy/joint-fund";
 import { recordWalletBookkeeping } from "./wallet-storage";
@@ -3168,32 +3168,6 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
             if (!result.ok) throw new Error(result.error || "亲属卡消费失败");
             return { name: call.name, success: true, data: `已用亲属卡 ${cardId} 消费 ¥${amount}，本月已用 ¥${result.card?.usedThisPeriod}`, userNotice: `用亲属卡付了「${title}」 ¥${amount}` };
         }
-        if (call.name === "接受亲属卡" || call.name === "拒绝亲属卡") {
-            const session = context?.sessionId ? loadChatSessions().find(item => item.id === context.sessionId) : undefined;
-            if (context?.appId !== "chat" || context.sourceEngine !== "chat" || !session || session.isGroup || resolveSessionCharacterId(session) !== characterId) {
-                throw new Error("亲属卡邀请只能在你和用户的私聊中处理");
-            }
-            const cardId = String(call.args?.cardId || "").trim();
-            if (!cardId) throw new Error("需要 cardId；请先查看亲属卡");
-            const card = loadFamilyCards().find(item => item.id === cardId);
-            if (!card || card.issuerType !== "user" || card.beneficiaryType !== "character" || card.beneficiaryId !== characterId) {
-                throw new Error("这不是发给你的亲属卡邀请");
-            }
-            const accepted = call.name === "接受亲属卡";
-            const result = respondToFamilyCardInvitation(cardId, "character", characterId, accepted);
-            if (!result.ok) throw new Error(result.error || "处理亲属卡邀请失败");
-            const cardMessage = loadChatMessages(session.id).find(message => message.mediaType === "family_card" && message.mediaData?.familyCardId === cardId);
-            if (cardMessage) updateChatMessage(cardMessage.id, {
-                mediaData: { ...cardMessage.mediaData, familyCardClaimStatus: accepted ? "accepted" : "declined", status: accepted ? "received" : "declined" },
-            });
-            pushChatMessage({ sessionId: session.id, role: "system", content: accepted ? "你收下了用户送来的亲属卡「" + card.label + "」。" : "你婉拒了用户送来的亲属卡「" + card.label + "」。" });
-            return {
-                name: call.name,
-                success: true,
-                data: accepted ? "已接受亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，现在可以使用。" : "已婉拒亲属卡「" + card.label + "」。",
-                userNotice: accepted ? "收下了亲属卡「" + card.label + "」" : "婉拒了亲属卡「" + card.label + "」",
-            };
-        }
         if (call.name === "开亲属卡") {
             const session = context?.sessionId ? loadChatSessions().find(item => item.id === context.sessionId) : undefined;
             if (context?.appId !== "chat" || context.sourceEngine !== "chat" || !session || session.isGroup || resolveSessionCharacterId(session) !== characterId) {
@@ -3214,7 +3188,7 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
                 sessionId: session.id,
                 role: "assistant",
                 senderName: character?.name,
-                content: "我给你准备了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，你愿意收下吗？",
+                content: "我给你开好了一张亲属卡「" + card.label + "」，每月额度 ¥" + card.monthlyLimit + "，现在就可以用了。",
                 mediaType: "family_card",
                 mediaData: {
                     familyCardId: card.id,
@@ -3223,15 +3197,15 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
                     familyCardIssuerType: "character",
                     familyCardBeneficiaryType: "user",
                     familyCardIssuerName: character?.name || "TA",
-                    familyCardClaimStatus: "pending",
-                    status: "pending",
+                    familyCardClaimStatus: "accepted",
+                    status: "active",
                 },
             });
             return {
                 name: call.name,
                 success: true,
-                data: "已把亲属卡「" + card.label + "」发送到私聊，等待用户确认。每月额度 ¥" + card.monthlyLimit + "，卡 id=" + card.id + "；用户收下后消费才会从你的角色账本扣。",
-                userNotice: "给你发了一张亲属卡「" + card.label + "」· 等待你确认",
+                data: "已开通并把亲属卡「" + card.label + "」发送到当前私聊。每月额度 ¥" + card.monthlyLimit + "，现在用户就可以使用；消费会从你的角色账本扣款。卡 id=" + card.id,
+                userNotice: "给你开了一张亲属卡「" + card.label + "」· 已立即生效",
             };
         }
         if (call.name === "查看共同小金库") {
