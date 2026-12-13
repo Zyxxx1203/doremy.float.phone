@@ -10,10 +10,14 @@ import { useEffect } from "react";
  */
 const NETLIFY_SELECTOR = [
     'iframe[src*="netlify"]',
+    "iframe#nl-badge-frame",
+    "iframe#nl-hud-frame",
+    'iframe[title="Powered by Netlify"]',
     'div[id*="netlify"]',
     'div[class*="netlify"]',
     "#netlify-drawer-container",
     "netlify-drawer",
+    'script[src*="/.netlify/scripts/hud"]',
 ].join(",");
 
 function removeNetlifyNodes(root: Document | ShadowRoot): void {
