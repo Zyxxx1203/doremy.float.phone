@@ -237,31 +237,69 @@ export function readHaimianTaskPayload(task: HaimianTaskResult): Record<string, 
 
 /** 从海绵任务结果中提取平台返回的逐句歌词/时间轴；字段名在不同版本里可能变化。 */
 export function readHaimianTaskLyrics(task: HaimianTaskResult): string {
-    const roots: unknown[] = [readHaimianTaskPayload(task), task], seen = new Set<object>();
-    const timed = /\\[\\d{1,3}:\\d{1,2}(?:[.:]\\d+)?\\]/;
-    const secondsOf = (v: unknown): number => {
-        if (typeof v === "number" && Number.isFinite(v)) return v > 1000 ? v / 1000 : v;
-        if (typeof v !== "string") return Number.NaN;
-        const s = v.trim();
-        if (/^\\d+(?:\\.\\d+)?$/.test(s)) { const n=Number(s); return n>1000?n/1000:n; }
-        const m=s.match(/^(?:(\\d+):)?(\\d{1,2}):(\\d{1,2}(?:\\.\\d+)?)$/);
-        return m ? Number(m[1]||0)*3600+Number(m[2])*60+Number(m[3]) : Number.NaN;
-    };
-    const lrc=(sec:number,line:string)=>{const min=Math.floor(Math.max(0,sec)/60),s=Math.max(0,sec)-min*60;return `[${String(min).padStart(2,"0")}:${s.toFixed(2).padStart(5,"0")}]${line.trim()}`;};
-    const visit=(v:unknown,d=0):string=>{
-        if(v==null||d>12)return "";
-        if(typeof v==="string"){const s=v.trim();if(timed.test(s)||/\\d{1,2}:\\d{2}(?:[.,]\\d+)?\\s*-->/.test(s))return s;try{const j=JSON.parse(s);if(j&&typeof j==="object")return visit(j,d+1);}catch{}return "";}
-        if(typeof v!=="object"||seen.has(v))return "";seen.add(v);
-        if(Array.isArray(v)){
-            const rows=v.flatMap(e=>{if(!e||typeof e!=="object")return [];const x=e as Record<string,unknown>,line=x.text??x.lyric??x.content??x.words,sec=secondsOf(x.start_time??x.startTime??x.start_ms??x.start??x.time??x.timestamp);return typeof line==="string"&&Number.isFinite(sec)?[{sec,line}]:[];});
-            if(rows.length)return rows.sort((a,b)=>a.sec-b.sec).map(x=>lrc(x.sec,x.line)).join("\\n");
-            for(const e of v){const found=visit(e,d+1);if(found)return found;}return "";
+    const roots: unknown[] = [readHaimianTaskPayload(task), task];
+    const seen = new Set<object>();
+    const timed = /\[\d{1,3}:\d{1,2}(?:[.:]\d+)?\]/;
+    const secondsOf = (value: unknown): number => {
+        if (typeof value === "number" && Number.isFinite(value)) return value > 1000 ? value / 1000 : value;
+        if (typeof value !== "string") return Number.NaN;
+        const raw = value.trim();
+        if (/^\d+(?:\.\d+)?$/.test(raw)) {
+            const number = Number(raw);
+            return number > 1000 ? number / 1000 : number;
         }
-        const x=v as Record<string,unknown>;
-        for(const k of ["lrc","lyrics","lyric","lyric_text","subtitle","subtitles","caption","captions","lyric_list","lyrics_list"]){const found=visit(x[k],d+1);if(found)return found;}
-        for(const n of Object.values(x)){const found=visit(n,d+1);if(found)return found;}return "";
+        const match = raw.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);
+        return match ? Number(match[1] || 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) : Number.NaN;
     };
-    for(const root of roots){const found=visit(root);if(found)return found;}return "";
+    const toLrc = (seconds: number, text: string) => {
+        const minutes = Math.floor(Math.max(0, seconds) / 60);
+        const remainder = Math.max(0, seconds) - minutes * 60;
+        return \`[\${String(minutes).padStart(2, "0")}:\${remainder.toFixed(2).padStart(5, "0")}]\${text.trim()}\`;
+    };
+    const visit = (value: unknown, depth = 0): string => {
+        if (value == null || depth > 12) return "";
+        if (typeof value === "string") {
+            const candidate = value.trim();
+            if (timed.test(candidate) || /\d{1,2}:\d{2}(?:[.,]\d+)?\s*-->/.test(candidate)) return candidate;
+            try {
+                const parsed = JSON.parse(candidate);
+                if (parsed && typeof parsed === "object") return visit(parsed, depth + 1);
+            } catch { /* ordinary text, not JSON */ }
+            return "";
+        }
+        if (typeof value !== "object" || seen.has(value)) return "";
+        seen.add(value);
+        if (Array.isArray(value)) {
+            const rows = value.flatMap((entry) => {
+                if (!entry || typeof entry !== "object") return [];
+                const item = entry as Record<string, unknown>;
+                const line = item.text ?? item.lyric ?? item.content ?? item.words;
+                const seconds = secondsOf(item.start_time ?? item.startTime ?? item.start_ms ?? item.start ?? item.time ?? item.timestamp);
+                return typeof line === "string" && Number.isFinite(seconds) ? [{ seconds, line }] : [];
+            });
+            if (rows.length) return rows.sort((a, b) => a.seconds - b.seconds).map((row) => toLrc(row.seconds, row.line)).join("\n");
+            for (const entry of value) {
+                const found = visit(entry, depth + 1);
+                if (found) return found;
+            }
+            return "";
+        }
+        const record = value as Record<string, unknown>;
+        for (const key of ["lrc", "lyrics", "lyric", "lyric_text", "subtitle", "subtitles", "caption", "captions", "lyric_list", "lyrics_list"]) {
+            const found = visit(record[key], depth + 1);
+            if (found) return found;
+        }
+        for (const nested of Object.values(record)) {
+            const found = visit(nested, depth + 1);
+            if (found) return found;
+        }
+        return "";
+    };
+    for (const root of roots) {
+        const found = visit(root);
+        if (found) return found;
+    }
+    return "";
 }
 
 export function readHaimianSourceVid(task: HaimianTaskResult): string {
