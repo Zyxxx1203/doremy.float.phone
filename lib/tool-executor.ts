@@ -3199,7 +3199,6 @@ async function executeCharacterEconomyTool(call: ToolCall, context?: ToolExecuti
                     familyCardBeneficiaryType: "user",
                     familyCardIssuerName: character?.name || "TA",
                     familyCardClaimStatus: "accepted",
-                    status: "active",
                 },
             });
             return {
