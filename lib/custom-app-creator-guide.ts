@@ -1379,6 +1379,7 @@ const CUSTOM_APP_CREATOR_GUIDE_LINES = [
   "* `bridge.send`：通过现实桥向 iPhone 快捷指令回传数据（见 5.25）。",
   "* `bridge.read`：读取现实桥的手机状态快照（见 5.25）。",
   "* `device.assist`：APK 原生设备能力（勿扰、亮度、已安装应用列表、看守锁、查岗浮层、悬浮窗、设备管理员、专注桌面组件）；网页版不可用，必须降级。",
+  "* 角色应用锁：`AiPhone.device.appLockStart(payload)` 开始带专注约定的应用锁，`appLockStatus()` 读取当前约定与履约记录，`appLockDecision({ characterId, decision, minutes?, note?, challenge? })` 由原生端校验角色归属后处理拒绝/协商/挑战/临时通行/解锁，`appLockStop()` 由用户界面结束限制；挑战不会自动验证，用户始终保留原生紧急退出。",
   "* `device.screenshot`：APK 直接截取当前屏幕；只能由用户主动触发。",
   "* `device.alarm.set`：APK 调用系统时钟设闹钟；网页版可能失败。",
   "* `online.play`：多人联机——实时房间与云端共享数据（见 5.26）。",
