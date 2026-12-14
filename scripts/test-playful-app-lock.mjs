@@ -38,7 +38,7 @@ assert.match(executor, /这不是你发起的应用锁/, "a character must not g
 assert.match(executor, /这不是你发起的应用锁，不能替别人处理/, "a character must not process another character's lock");
 assert.doesNotMatch(executor, /可以继续逗他/, "the password-threshold response must not nudge characters into awkward teasing");
 assert.match(executor, /appLockDecision\(/, "the role tool must route decisions through the native decision gate");
-assert.match(read("lib/device-action/bridge.ts"), /export function appLockTemporaryPass\(minutes: number\)/, "the trusted device bridge must expose the temporary-pass action");
+assert.doesNotMatch(read("lib/device-action/bridge.ts"), /export function appLockTemporaryPass\(minutes: number\)/, "temporary passes must only be granted through the ownership-checked decision gate");
 assert.match(service, /normalized\.firstOrNull \{ isProtectedTarget\(context, it\) \}/, "every target in a multi-app lock must be checked against protected system apps");
 assert.match(service, /com\.android\.settings/, "Android Settings must be protected");
 assert.match(service, /monitoringAvailable/, "status must report whether foreground monitoring has a source");
@@ -67,9 +67,8 @@ assert.match(read("android-shell/app/src/main/java/app/floatphone/shell/PlayfulA
 assert.match(main, /fun appLockSchedule\(json: String\)/, "native bridge must expose scheduled app locking");
 assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call native scheduler for startAt/endAt");
 assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must accept multiple apps");
-assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
 assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
-assert.doesNotMatch(main, /fun appLockReveal\(/, "native password reveal must be removed");
+assert.doesNotMatch(main, /fun appLockReveal\(|fun appLockTemporaryPass\(/, "native password reveal and unguarded temporary-pass bridges must be removed");
 assert.match(executor, /const sessionId = resolveAppLockChatSessionId\(characterId\)/, "the role tool must resolve the character's private chat session");
 assert.match(executor, /style, sessionId,/, "the role tool must pass the resolved private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
