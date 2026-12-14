@@ -205,8 +205,7 @@ export async function removeStudioWorkCover(workId: string): Promise<void> {
     if (!target?.coverRef) return;
     writeWorks(works.map((work) => {
         if (work.id !== workId) return work;
-        const { coverRef: _coverRef, coverMime: _coverMime, coverPrompt: _coverPrompt, ...rest } = work;
-        return rest;
+        return { ...work, coverRef: undefined, coverMime: undefined, coverPrompt: undefined };
     }));
     const owner = `${WORK_MEDIA_OWNER}:${workId}`;
     await releaseMediaRef(target.coverRef, owner);
