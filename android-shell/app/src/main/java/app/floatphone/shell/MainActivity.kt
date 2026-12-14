@@ -275,6 +275,7 @@ class MainActivity : AppCompatActivity() {
                     runCatching { updateLocalMusicMediaState() }
                 }
             }
+            else -> Unit
         }
     }
 
@@ -314,6 +315,7 @@ class MainActivity : AppCompatActivity() {
             when {
                 request != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> audioManager.abandonAudioFocusRequest(request)
                 legacyHeld -> audioManager.abandonAudioFocus(localMusicFocusListener)
+                else -> Unit
             }
         }
     }
