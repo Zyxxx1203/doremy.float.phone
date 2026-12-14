@@ -243,32 +243,6 @@ class PerceptionBridge(private val context: Context) {
         false
     }
 
-    /** 当前前台应用名称。Usage Access 已授权时作为无障碍前台事件的只读补充。 */
-    private fun foregroundAppLabel(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || !hasUsageStatsAccess()) return ""
-        return try {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 24L * 60 * 60 * 1000, now)
-            val event = android.app.usage.UsageEvents.Event()
-            var foreground = ""
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                val pkg = event.packageName ?: continue
-                when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> foreground = pkg
-                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        if (foreground == pkg) foreground = ""
-                    }
-                }
-            }
-            if (foreground.isBlank() || foreground == context.packageName || foreground == "com.android.systemui") return ""
-            appLabel(foreground)
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
     /**
      * 读「今天各应用用了多久」，按使用时长降序返回 JSON 数组。
      *
@@ -340,7 +314,6 @@ class PerceptionBridge(private val context: Context) {
         .put("battery", batteryJson())
         .put("network", networkJson())
         .put("steps", stepsJson())
-        .put("foregroundApp", foregroundAppLabel())
         .toString()
 
     /**
