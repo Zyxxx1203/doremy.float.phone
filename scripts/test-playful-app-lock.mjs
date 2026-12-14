@@ -22,11 +22,17 @@ assert.match(service, /durationMinutes: Int = 30/, "character app lock should de
 assert.match(service, /expiresAt/, "native lock must persist and enforce expiry");
 assert.match(service, /passUntil/, "temporary pass must be tracked natively");
 assert.match(internal, /给临时通行证/, "characters must have a dedicated temporary-pass tool");
+assert.match(internal, /处理应用锁申请/, "characters must have a structured negotiation tool");
+assert.doesNotMatch(executor, /focusAppLockThreshold|latestCharacterAffinity/, "affinity must not gate app-lock decisions");
+assert.match(service, /earlyReleaseCount/, "native service must retain early-release history");
+assert.match(service, /completedSessionCount/, "native service must retain completed-session history");
+assert.match(service, /decision == "challenge"/, "challenge decisions must be persisted without auto-unlocking");
+assert.doesNotMatch(executor, /密码是 \$\{revealed\.password\}/, "character tools must not disclose the native lock password");
 assert.match(internal, /"给临时通行证"/, "temporary-pass tool name must be reserved in the internal tool registry");
 assert.match(executor, /这不是你发起的应用锁/, "a character must not grant a pass for another character's lock");
 assert.match(executor, /这不是你发起的应用锁，不能替别人解除/, "a character must not unlock another character's lock");
 assert.doesNotMatch(executor, /可以继续逗他/, "the password-threshold response must not nudge characters into awkward teasing");
-assert.match(executor, /appLockTemporaryPass\(minutes\)/, "the role tool must grant the native temporary pass");
+assert.match(executor, /appLockDecision\(/, "the role tool must route decisions through the native decision gate");
 assert.match(read("lib/device-action/bridge.ts"), /export function appLockTemporaryPass\(minutes: number\)/, "the trusted device bridge must expose the temporary-pass action");
 assert.match(service, /normalized\.firstOrNull \{ isProtectedTarget\(context, it\) \}/, "every target in a multi-app lock must be checked against protected system apps");
 assert.match(service, /com\.android\.settings/, "Android Settings must be protected");
@@ -57,6 +63,7 @@ assert.match(main, /fun appLockSchedule\(json: String\)/, "native bridge must ex
 assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call native scheduler for startAt/endAt");
 assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must accept multiple apps");
 assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
+assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
 assert.match(executor, /const sessionId = resolveAppLockChatSessionId\(characterId\)/, "the role tool must resolve the character's private chat session");
 assert.match(executor, /style, sessionId,/, "the role tool must pass the resolved private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
@@ -65,6 +72,8 @@ assert.doesNotMatch(host, /device\.appLock\.reveal/, "custom-app host must not e
 assert.doesNotMatch(runner, /appLockReveal: function/, "custom-app SDK must not expose native password reveal");
 assert.doesNotMatch(host, /password: String\(record\.password/, "custom apps must not provide their own native lock password");
 assert.match(internal, /durationMinutes: \{ type: "number"/, "internal role tool schema must expose bounded duration");
+assert.match(internal, /taskGoal: \{ type: "string"/, "the lock tool must accept an explicit task goal");
+assert.match(internal, /strictness: \{ type: "string"/, "the lock tool must accept a role supervision style");
 assert.match(internal, /不要写成训话/, "lock-screen dialogue guidance must discourage canned scolding");
 assert.match(internal, /表现好就奖励你/, "lock-screen dialogue guidance must discourage awkward reward bargaining");
 assert.match(builtin, /durationMinutes/, "built-in companion manifest must document bounded duration");
