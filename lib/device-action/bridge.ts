@@ -230,16 +230,6 @@ export function appLockDecision(payload: { characterId: string; decision: "refus
   } catch { return { ok: false, reason: "角色协商处理失败" }; }
 }
 
-export function appLockTemporaryPass(minutes: number): DeviceActionResult {
-  try {
-    const raw = bridge()?.appLockTemporaryPass?.(Math.max(1, Math.min(5, Math.round(minutes))));
-    if (raw === undefined) return { ok: false, reason: "当前 App 版本不支持临时通行证" };
-    return parseResult(raw, "临时通行证发放失败");
-  } catch {
-    return { ok: false, reason: "临时通行证发放失败" };
-  }
-}
-
 export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
   try {
     const raw = bridge()?.appLockStatus?.();
