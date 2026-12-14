@@ -56,6 +56,7 @@ import { exportStudioMidi } from "@/lib/music-studio-midi-export";
 import { STUDIO_INSTRUMENTS } from "@/lib/music-studio-engine";
 import { loadStudioPerformances, removeStudioPerformance, saveStudioPerformance, type StudioPerformance } from "@/lib/music-studio-performances";
 import { getNeteaseLyrics, searchNetease, type NeteaseSearchResult } from "@/lib/music-service";
+import { syncWorkCoverToLibraryTrack } from "@/lib/music-studio-cover-sync";
 import { loadApiConfigs, loadImageGenerationSettings } from "@/lib/settings-storage";
 import { useMusicPlayerOptional } from "@/lib/music-context";
 import { deleteTrack, getAudioDuration, loadAllTracks, saveTrack, type MusicTrack } from "@/lib/music-storage";
@@ -67,6 +68,8 @@ const PENDING_SONG_KEY = "music-studio-pending-song-v1";
 const WRITING_MODEL_KEY = "music-studio-writing-model-v1";
 const COVER_PROMPT_KEY = "music-studio-cover-prompt-v1";
 const SINGING_PREFS_KEY = "music-studio-singing-prefs-v1";
+/** 演唱页自己的草稿：切页/重开音乐 App 也不丢正在选的歌和歌词。 */
+const SINGING_DRAFT_KEY = "music-studio-singing-draft-v1";
 /** 教程实测：参考歌曲超过 5 分钟，平台会悄悄改成 AI 写歌，旋律全变。 */
 const MAX_REFERENCE_SECONDS = 300;
 const POLL_INTERVAL_MS = 10_000;
@@ -382,6 +385,30 @@ export default function MusicStudioPerform({
                 if (saved.originalVoice === "unknown" || saved.originalVoice === "female" || saved.originalVoice === "male") setOriginalVoice(saved.originalVoice);
             }
         } catch { /* 没选过就用默认唱法 */ }
+        if (!isPerformSection) {
+            try {
+                const raw = kvGet(SINGING_DRAFT_KEY);
+                if (raw) {
+                    const draft = JSON.parse(raw) as {
+                        mode?: unknown; songSource?: unknown; song?: HaimianSong | null; linkInput?: unknown;
+                        searchQuery?: unknown; coverLyrics?: unknown; coverLrc?: unknown; coverAnchors?: unknown;
+                        coverNote?: unknown; manualItemId?: unknown; manualReceipt?: unknown; originalStyle?: unknown;
+                    };
+                    if (draft.mode === "cover" || draft.mode === "original") setMode(draft.mode);
+                    if (draft.songSource === "search" || draft.songSource === "link" || draft.songSource === "file") setSongSource(draft.songSource);
+                    if (draft.song && typeof draft.song === "object") setSong(draft.song);
+                    if (typeof draft.linkInput === "string") setLinkInput(draft.linkInput);
+                    if (typeof draft.searchQuery === "string") setSearchQuery(draft.searchQuery);
+                    if (typeof draft.coverLyrics === "string") setCoverLyrics(draft.coverLyrics);
+                    if (typeof draft.coverLrc === "string") setCoverLrc(draft.coverLrc);
+                    if (Array.isArray(draft.coverAnchors)) setCoverAnchors(draft.coverAnchors.filter((item): item is string => typeof item === "string"));
+                    if (typeof draft.coverNote === "string") setCoverNote(draft.coverNote);
+                    if (typeof draft.manualItemId === "string") setManualItemId(draft.manualItemId);
+                    if (typeof draft.manualReceipt === "string") setManualReceipt(draft.manualReceipt);
+                    if (typeof draft.originalStyle === "string") setOriginalStyle(draft.originalStyle);
+                }
+            } catch { /* 草稿损坏就按空白页开始 */ }
+        }
         const pending = readPendingSong();
         if (pending && Date.now() - pending.submittedAt < RESUME_WINDOW_MS) {
             setPendingJob(pending);
@@ -405,6 +432,18 @@ export default function MusicStudioPerform({
         if (!loaded) return;
         kvSet(SINGING_PREFS_KEY, JSON.stringify({ styleId, styleText, pitchShift, originalVoice }));
     }, [loaded, styleId, styleText, pitchShift, originalVoice]);
+
+    // 演唱页草稿：选的歌、翻唱歌词/LRC、搜索词等，切页或重开 App 后接着用。
+    useEffect(() => {
+        if (!loaded || isPerformSection) return;
+        try {
+            kvSet(SINGING_DRAFT_KEY, JSON.stringify({
+                mode, songSource, song, linkInput, searchQuery, coverLyrics, coverLrc, coverAnchors,
+                coverNote, manualItemId, manualReceipt, originalStyle,
+            }));
+        } catch { /* 草稿保存失败不影响当前操作 */ }
+    }, [loaded, isPerformSection, mode, songSource, song, linkInput, searchQuery, coverLyrics, coverLrc, coverAnchors, coverNote, manualItemId, manualReceipt, originalStyle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
 
     useEffect(() => () => {
         if (playUrlRef.current) URL.revokeObjectURL(playUrlRef.current);
@@ -440,7 +479,10 @@ export default function MusicStudioPerform({
     const libraryTrackFor = useCallback(async (work: StudioWork, blob: Blob): Promise<MusicTrack> => {
         const id = `studio-${work.id}`;
         const existing = (await loadAllTracks()).find((track) => track.id === id);
-        const coverUrl = await coverDataUrlFor(work);
+        const workCoverUrl = await coverDataUrlFor(work);
+        const coverUrl = existing?.coverManual && existing.coverUrl
+            ? existing.coverUrl
+            : (workCoverUrl || existing?.coverUrl);
         const lyricsForTrack = work.lyrics || (work.kind === "cover" ? coverLrc || coverLyrics : lyrics);
         if (existing) {
             const next: MusicTrack = {
@@ -504,6 +546,7 @@ export default function MusicStudioPerform({
             if (!result) throw new Error("生图服务没有返回图片，请检查 API 配置和启用状态。");
             const saved = await saveStudioWorkCover(work.id, { blob: result.blob, mimeType: result.mimeType, prompt: result.prompt });
             if (!saved) throw new Error("这首作品已经不在列表里了。");
+            await syncWorkCoverToLibraryTrack(saved);
             setWorks(listStudioWorks());
             setStatus(`《${work.title}》的专辑封面已生成。`);
         } catch (error) {
@@ -539,8 +582,10 @@ export default function MusicStudioPerform({
                 blob: file,
                 mimeType: file.type || "image/jpeg",
                 prompt: "用户上传的专辑封面",
+                manual: true,
             });
             if (!saved) throw new Error("作品已不存在。");
+            await syncWorkCoverToLibraryTrack(saved);
             setWorks(listStudioWorks());
             setStatus(`《${work.title}》的专辑封面已替换。`);
         } catch (error) {
@@ -553,7 +598,8 @@ export default function MusicStudioPerform({
 
     const deleteWorkCoverImage = async (work: StudioWork) => {
         if (!window.confirm(`删除《${work.title}》的专辑封面？作品和音频不会删除。`)) return;
-        await removeStudioWorkCover(work.id);
+        const updated = await removeStudioWorkCover(work.id);
+        if (updated) await syncWorkCoverToLibraryTrack(updated);
         setWorks(listStudioWorks());
         setCoverPreviewWorkId("");
         setStatus("专辑封面已删除，作品音频保留。");
@@ -1500,7 +1546,7 @@ export default function MusicStudioPerform({
             <details className="ms-p-card" ref={settingsRef}>
                 <summary>设置：海绵音乐与其他歌声服务</summary>
                 <label className="ms-label" htmlFor="ms-p-cookie" style={{ marginTop: 12 }}>海绵音乐 Cookie</label>
-                <input id="ms-p-cookie" className="ms-p-input" type="password" autoComplete="off" spellCheck={false} value={cookie} onChange={(event) => { setCookie(event.target.value); setSettingsNote(""); }} placeholder="粘贴完整 Cookie（只用你自己的账号）" style={{ fontSize: 11 }} />
+                <input id="ms-p-cookie" className="ms-p-input" type="password" autoComplete="off" spellCheck={false} value={cookie} onChange={(event) => { setCookie(event.target.value); setSettingsNote(""); }} onFocus={(event) => { const input = event.currentTarget; window.setTimeout(() => { try { input.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* 旧 WebView 不支持 options */ } }, 320); }} placeholder="粘贴完整 Cookie（只用你自己的账号）" style={{ fontSize: 11 }} />
                 <div className="ms-p-row">
                     <button type="button" className="ms-btn" onClick={() => setSettingsNote("Cookie 已保存在这台设备上。")}>保存</button>
                     <button type="button" className="ms-btn" onClick={() => { setCookie(""); setSettingsNote("已清除本机的海绵音乐 Cookie。"); }}>清除</button>

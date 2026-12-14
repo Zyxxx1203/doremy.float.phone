@@ -12,9 +12,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.text.InputFilter
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,8 +25,10 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 
-/** 角色应用限制互动页：角色留言、返回私聊、用户应急退出与倒计时。 */
+/** 角色应用限制互动页：角色留言、返回私聊、密码解锁与倒计时。 */
 class PlayfulLockActivity : Activity() {
+    private var input: EditText? = null
+    private var errorText: TextView? = null
     private var expiryText: TextView? = null
     private lateinit var prefs: android.content.SharedPreferences
     private var styleObj = JSONObject()
@@ -155,42 +160,22 @@ class PlayfulLockActivity : Activity() {
         appCard.addView(expiryText)
         root.addView(appCard, matchWrap().apply { bottomMargin = dp(18) })
 
-        val commitment = styleObj.optString("commitment").trim()
-        val taskGoal = styleObj.optString("taskGoal").trim()
-        val strictnessLabel = when (styleObj.optString("strictness", "balanced")) {
-            "gentle" -> "温柔提醒"
-            "strict" -> "严格监督"
-            else -> "平衡协商"
+        input = EditText(this).apply {
+            hint = "输入解锁密码"; setTextColor(Color.WHITE); setHintTextColor(0xFF9BA6BA.toInt())
+            textSize = 17f; gravity = Gravity.CENTER
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            setSingleLine(true); background = rounded(0xCC20283A.toInt(), 0x66FFFFFF, 14)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
         }
-        if (commitment.isNotBlank() || taskGoal.isNotBlank()) {
-            val agreementCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = rounded(0x332C3852, 0x335B6A83, 16)
-                setPadding(dp(16), dp(13), dp(16), dp(13))
-            }
-            agreementCard.addView(TextView(this).apply {
-                text = "本次专注约定 · $strictnessLabel"
-                setTextColor(0xFFE5DDFB.toInt()); textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
-            })
-            if (commitment.isNotBlank()) agreementCard.addView(TextView(this).apply {
-                text = "约定：$commitment"
-                setTextColor(0xFFE5EAF4.toInt()); textSize = 13f
-                setPadding(0, dp(8), 0, 0)
-            })
-            if (taskGoal.isNotBlank()) agreementCard.addView(TextView(this).apply {
-                text = "目标：$taskGoal"
-                setTextColor(0xFFB7C0D3.toInt()); textSize = 12f
-                setPadding(0, dp(5), 0, 0)
-            })
-            root.addView(agreementCard, matchWrap().apply { bottomMargin = dp(14) })
+        root.addView(input, matchWrap())
+        errorText = TextView(this).apply {
+            text = ""; setTextColor(0xFFFFA0AE.toInt()); textSize = 12f; gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
         }
+        root.addView(errorText, matchWrap())
 
-        root.addView(TextView(this).apply {
-            text = "这次限制由 ${charName} 监督。你可以回到聊天协商；如果确实需要立即退出，也可以长按下方的紧急退出并再次确认。"
-            setTextColor(0xFFB7C0D3.toInt()); textSize = 13f; gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-        }, matchWrap())
-        root.addView(actionButton("回到聊天协商", 0xFF8976D8.toInt(), Color.WHITE) {
+        root.addView(actionButton("去找TA求情", 0xFF8976D8.toInt(), Color.WHITE) {
             val sessionId = prefs.getString("sessionId", "") ?: ""
             val chatUrl = if (sessionId.isNotBlank()) MainActivity.SITE_URL.trimEnd('/') + "/#open-chat=" + android.net.Uri.encode(sessionId) else ""
             startActivity(Intent(this@PlayfulLockActivity, MainActivity::class.java).apply {
@@ -199,27 +184,15 @@ class PlayfulLockActivity : Activity() {
             })
             finish()
         }, matchWrap().apply { topMargin = dp(12) })
-        val emergencyExit = actionButton("紧急退出（长按后确认）", 0x332C3852, 0xFFFFB6B6.toInt(), true) { }
-        emergencyExit.setOnLongClickListener {
-            android.app.AlertDialog.Builder(this@PlayfulLockActivity)
-                .setTitle("结束这次应用限制？")
-                .setMessage("这是你自己的手机。确认后会立即停止本次角色应用锁，不需要角色批准。")
-                .setNegativeButton("再坚持一下", null)
-                .setPositiveButton("确认退出") { _, _ ->
-                    PlayfulAppLockService.stop(this@PlayfulLockActivity, "emergency")
-                    Toast.makeText(this@PlayfulLockActivity, "已由你本人结束限制。", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-                .show()
-            true
-        }
-        root.addView(emergencyExit, matchWrap().apply { topMargin = dp(8) })
+        root.addView(actionButton("确认解锁", 0x332C3852, 0xFFE3E8F4.toInt(), true) { tryUnlock() },
+            matchWrap().apply { topMargin = dp(9) })
         root.addView(TextView(this).apply {
             text = "本次限制会在倒计时结束后自动解除；想提前结束，可以回到聊天和 ${charName} 商量。"
             setTextColor(0xFF9BA6BA.toInt()); textSize = 10f; gravity = Gravity.CENTER
             setPadding(dp(8), dp(18), dp(8), dp(4))
         }, matchWrap())
         setContentView(scroll)
+        input?.requestFocus()
     }
 
     private fun actionButton(label: String, color: Int, textColor: Int, outlined: Boolean = false, action: () -> Unit): TextView =
@@ -229,6 +202,24 @@ class PlayfulLockActivity : Activity() {
             background = rounded(color, if (outlined) 0x55FFFFFF else 0, 15)
             isClickable = true; isFocusable = true; setOnClickListener { action() }
         }
+
+    private fun tryUnlock() {
+        val expected = prefs.getString("password", "") ?: ""
+        val entered = input?.text?.toString()?.trim().orEmpty()
+        if (entered.isNotEmpty() && entered == expected) {
+            PlayfulAppLockService.stop(this)
+            Toast.makeText(this, "已解锁。", Toast.LENGTH_SHORT).show()
+            finish()
+        } else {
+            input?.setText("")
+            errorText?.text = "密码不正确，可以回到聊天问问 TA。"
+            input?.animate()?.translationX(18f)?.setDuration(60)?.withEndAction {
+                input?.animate()?.translationX(-18f)?.setDuration(60)?.withEndAction {
+                    input?.animate()?.translationX(0f)?.setDuration(60)?.start()
+                }?.start()
+            }?.start()
+        }
+    }
 
     private fun updateCountdown() {
         if (expiresAt <= 0L) { expiryText?.text = "等待角色解除"; return }

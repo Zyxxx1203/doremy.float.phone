@@ -114,9 +114,9 @@ import {
   runCustomAppDeviceLockScheduleCancel,
   runCustomAppScheduledFocusConsume,
   runCustomAppAppLockStart,
-  runCustomAppAppLockDecision,
   runCustomAppAppLockStop,
   runCustomAppAppLockStatus,
+  runCustomAppAppLockTrust,
   runCustomAppFocusOverlayUpdate,
   runCustomAppFocusOverlayStop,
   runCustomAppFocusOverlayEvents,
@@ -592,9 +592,9 @@ html, body { min-height: 100%; }
       lockScheduleCancel: function(id){ return request('device.lock.scheduleCancel', { id: id || '' }); },
       scheduledFocusConsume: function(){ return request('device.scheduledFocus.consume', {}); },
       appLockStart: function(payload){ return request('device.appLock.start', payload || {}); },
-      appLockDecision: function(payload){ return request('device.appLock.decision', payload || {}); },
       appLockStop: function(){ return request('device.appLock.stop', {}); },
       appLockStatus: function(){ return request('device.appLock.status', {}); },
+      appLockTrust: function(payload){ return request('device.appLock.trust', payload || {}); },
       focusWidgetUpdate: function(json){ return request('device.focusWidget.update', { json: json || '{}' }); },
       focusOverlayUpdate: function(payload){ return request('device.focusOverlay.update', payload || {}); },
       focusOverlayStop: function(){ return request('device.focusOverlay.stop', {}); },
@@ -2031,10 +2031,6 @@ export function CustomAppRunner({
       requirePermission("device.assist");
       return runCustomAppAppLockStart(app, record);
     }
-    if (action === "device.appLock.decision") {
-      requirePermission("device.assist");
-      return runCustomAppAppLockDecision(app, record);
-    }
     if (action === "device.appLock.stop") {
       requirePermission("device.assist");
       return runCustomAppAppLockStop(app, record);
@@ -2042,6 +2038,10 @@ export function CustomAppRunner({
     if (action === "device.appLock.status") {
       requirePermission("device.assist");
       return runCustomAppAppLockStatus(app, record);
+    }
+    if (action === "device.appLock.trust") {
+      requirePermission("device.assist");
+      return runCustomAppAppLockTrust(app, record);
     }
     if (action === "device.focusOverlay.update") {
       requirePermission("device.assist");

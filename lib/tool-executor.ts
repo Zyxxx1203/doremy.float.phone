@@ -41,7 +41,8 @@ import {
     loadPerceptionStatus,
     markQueryPerformed,
 } from "./perception";
-import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStatus, appLockDecision } from "./device-action";
+import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStatus, appLockStop, appLockTemporaryPass, appLockReveal } from "./device-action";
+import { getTrustStatus, getTrustOverview, evaluateTrustByRole, createUnlockTask, decideUnlockTask, hasTaskUnlockGrant, consumeTaskUnlockGrant } from "./trust-score";
 import { renderWidgetHtml, injectWidgetCss } from "./widget/template";
 import { canGenerateAvatar, generateWidgetAvatar } from "./widget/avatar";
 import { loadWidgetConfig, saveWidgetData, loadWidgetData, loadWidgetProfiles, loadWidgetProfileData, saveWidgetProfileData } from "./widget/storage";
@@ -2795,7 +2796,8 @@ async function executeToolboxManagementTool(call: ToolCall): Promise<ToolResult>
 }
 
 function isAppLockToolName(name: string): boolean {
-    return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证" || name === "处理应用锁申请";
+    return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证"
+        || name === "查看信任分" || name === "评估信任表现" || name === "布置解锁任务" || name === "判定解锁任务" || name === "处理应用锁申请";
 }
 
 /** 锁屏返回时始终定位到发起角色的私聊，不把群聊当作角色的求情入口。 */
@@ -2824,6 +2826,11 @@ function parseAppLockTimestamp(value: unknown): number {
     return new Date(text).getTime();
 }
 
+function trustBriefLine(trust: ReturnType<typeof getTrustStatus>): string {
+    const gap = Math.max(0, trust.threshold - trust.finalScore);
+    return `最终信任分 ${trust.finalScore}/${trust.threshold}（行为分 ${trust.behaviorScore} × 70% + 角色印象分 ${trust.aiScore} × 30%）${trust.canUnlock ? "，已可解锁" : `，还差 ${gap} 分`}`;
+}
+
 async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext): Promise<ToolResult> {
     const capability = getInternalCapability(CHARACTER_APP_LOCK_CAPABILITY_ID);
     if (!capability || !capability.enabled || capability.mode === "off") {
@@ -2838,36 +2845,164 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             if (!result.ok) throw new Error(result.reason || "读不到应用列表");
             return { name: call.name, success: true, data: result.apps.slice(0, 100).map(a => `${a.label} (${a.package})`).join("\n"), userNotice: "看了看可以锁的应用" };
         }
-        if (call.name === "处理应用锁申请" || call.name === "给临时通行证" || call.name === "解锁应用") {
+        if (call.name === "处理应用锁申请") {
+            return { name: call.name, success: false, error: "旧版协商申请工具已停用：请使用「告诉应用锁密码」「解锁应用」「布置解锁任务」「判定解锁任务」等信任分工具。", userNotice: "角色锁应用流程已更新" };
+        }
+        if (call.name === "给临时通行证") {
             const status = appLockStatus();
             if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
-            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人处理");
-            const legacyDecision = call.name === "给临时通行证" ? "pass" : call.name === "解锁应用" ? "unlock" : "";
-            const decision = legacyDecision || String(call.args?.decision || "");
-            if (!["refuse", "negotiate", "challenge", "pass", "unlock"].includes(decision)) throw new Error("decision 必须是 refuse、negotiate、challenge、pass 或 unlock");
+            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人发通行证");
             const minutes = Math.max(1, Math.min(5, Number(call.args?.minutes) || 1));
-            const note = String(call.args?.note || "").trim().slice(0, 240);
-            const challenge = String(call.args?.challenge || "").trim().slice(0, 240);
-            if (decision === "challenge" && !challenge) throw new Error("提出挑战时必须写明具体任务");
-            const result = appLockDecision({ characterId, decision: decision as "refuse" | "negotiate" | "challenge" | "pass" | "unlock", minutes, note, challenge });
-            if (!result.ok) throw new Error(result.reason || "应用锁申请处理失败");
-            const labels: Record<string, string> = { refuse: "拒绝了这次申请", negotiate: "提出了新的协商条件", challenge: "提出了一个小挑战；完成后还要根据实际结果再次判断", pass: `给了 ${minutes} 分钟临时通行`, unlock: "决定结束这次应用限制" };
-            return { name: call.name, success: true, data: `${labels[decision]}。${note}${decision === "challenge" ? `\n挑战：${challenge}\n注意：系统没有自动验证挑战结果；用户后续提交结果后，你需要根据对话中的实际证据再次判断。` : ""}`, userNotice: decision === "pass" ? `${character?.name || "TA"} 给了你 ${minutes} 分钟通行时间` : decision === "unlock" ? "角色解除了应用锁" : undefined };
+            const result = appLockTemporaryPass(minutes);
+            if (!result.ok) throw new Error(result.reason || "临时通行证发放失败");
+            return { name: call.name, success: true, data: `已给用户 ${minutes} 分钟临时通行时间，到期后会自动恢复拦截。`, userNotice: `${character?.name || "TA"} 给了你 ${minutes} 分钟通行时间` };
+        }
+        if (call.name === "查看信任分") {
+            const overview = getTrustOverview(characterId);
+            const task = overview.pendingTask;
+            const events = overview.events.slice(0, 10).map(ev => {
+                const delta = ev.delta === 0 ? "记录" : `${ev.delta > 0 ? "+" : ""}${ev.delta}`;
+                const when = new Date(ev.at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+                return `- ${when} ${delta}：${ev.reason}`;
+            }).join("\n") || "暂无记录";
+            const lib = overview.punishLibrary.map(item => `- ${item.id}（${item.kind}）：${item.title}${item.detail ? " · " + item.detail : ""}`).join("\n");
+            const data = [
+                trustBriefLine(overview),
+                `连续专注：${overview.focusStreak} 天`,
+                `当前解锁任务：${task ? `${task.id} · ${task.title}（${task.status === "pending" ? "等待证据" : task.status === "passed" ? "已通过，待使用解锁资格" : "未通过"}）` : "无"}`,
+                "最近记录：\n" + events,
+                "惩罚库可用任务（只能从这里布置解锁任务）：\n" + (lib || "惩罚库为空"),
+                "规则：45 分钟专注/锁机 +1，90 分钟 +3，120 分钟 +5，每日正向最多 +8；锁机中途解除 -4；专注中途放弃 -3；完成任务 +2；你的印象评分占最终信任 30%。",
+            ].join("\n");
+            return { name: call.name, success: true, data, userNotice: "看了一眼信任分" };
+        }
+        if (call.name === "评估信任表现") {
+            const result = evaluateTrustByRole(characterId, Number(call.args?.score), String(call.args?.reason || ""));
+            if (!result.ok || !result.trust) return { name: call.name, success: false, error: result.error || "信任评估失败", userNotice: "信任评估失败" };
+            return {
+                name: call.name,
+                success: true,
+                data: `已记录你的印象评分，角色印象分变化 ${result.delta && result.delta > 0 ? "+" : ""}${result.delta ?? 0}。${trustBriefLine(result.trust)}`,
+                userNotice: "更新了对你的信任印象",
+            };
+        }
+        if (call.name === "布置解锁任务") {
+            const status = appLockStatus();
+            if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
+            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人布置任务");
+            const overview = getTrustOverview(characterId);
+            if (overview.canUnlock) {
+                return { name: call.name, success: true, data: `当前信任分已达标（${trustBriefLine(overview)}），不需要任务；可以直接调用「告诉应用锁密码」或「解锁应用」。`, userNotice: "信任分已经够解锁了" };
+            }
+            const library = overview.punishLibrary;
+            const wanted = String(call.args?.taskId || call.args?.kind || "").trim().toLowerCase();
+            const picked = wanted
+                ? library.find(item => item.id.toLowerCase() === wanted || item.kind.toLowerCase() === wanted || item.title.toLowerCase().includes(wanted) || wanted.includes(item.kind.toLowerCase()))
+                : library[0];
+            if (!picked) {
+                return {
+                    name: call.name,
+                    success: false,
+                    error: `找不到这个惩罚库任务。可用任务：${library.map(item => `${item.id}(${item.kind})`).join("、")}`,
+                    userNotice: "惩罚库里没有这个任务",
+                };
+            }
+            const note = String(call.args?.note || "").trim().slice(0, 200);
+            const created = createUnlockTask(characterId, picked, note);
+            if (!created.ok || !created.task) return { name: call.name, success: false, error: created.error || "布置任务失败", userNotice: "任务布置失败" };
+            const task = created.task;
+            return {
+                name: call.name,
+                success: true,
+                data: `已布置解锁任务 ${task.id}：《${task.title}》${task.detail ? "（" + task.detail + "）" : ""}。\n证据要求：${task.evidence}\n请把任务告诉用户，并让用户在私聊里提交对应证据；你实际看到证据后再调用「判定解锁任务」。只有通过后用户才能凭此解锁一次。`,
+                userNotice: `${character?.name || "TA"} 给你布置了解锁任务：${task.title}`,
+            };
+        }
+        if (call.name === "判定解锁任务") {
+            const passed = call.args?.passed === true || String(call.args?.passed || "").toLowerCase() === "true";
+            const reason = String(call.args?.reason || "").trim();
+            const result = decideUnlockTask(characterId, String(call.args?.taskId || ""), passed, reason);
+            if (!result.ok || !result.task || !result.trust) return { name: call.name, success: false, error: result.error || "任务判定失败", userNotice: "任务判定失败" };
+            if (result.task.status === "passed") {
+                return {
+                    name: call.name,
+                    success: true,
+                    data: `任务「${result.task.title}」判定通过：行为分 +2，并获得一次解锁资格。${trustBriefLine(result.trust)}。现在可以调用「告诉应用锁密码」或「解锁应用」完成本次解锁，并把这个结果告诉用户。`,
+                    userNotice: "任务通过了，已获得一次解锁资格",
+                };
+            }
+            return {
+                name: call.name,
+                success: true,
+                data: `任务「${result.task.title}」判定未通过，理由：${reason || "证据不足"}。锁仍然生效；可以要求用户补充证据，或重新布置另一个惩罚库任务。`,
+                userNotice: "任务还没通过",
+            };
+        }
+        if (call.name === "告诉应用锁密码") {
+            const status = appLockStatus();
+            if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
+            if (status.charId !== characterId) throw new Error("这个应用锁不是你下的");
+            const trust = getTrustStatus(characterId);
+            const taskGrant = hasTaskUnlockGrant(characterId);
+            if (!trust.canUnlock && !taskGrant) {
+                return {
+                    name: call.name,
+                    success: true,
+                    data: `不能直接告诉密码：${trustBriefLine(trust)}。请先查看信任分，从惩罚库选一个任务用「布置解锁任务」布置给用户，等用户提交照片/截图/文字证据后再「判定解锁任务」；也可以先给 1-5 分钟临时通行。`,
+                    userNotice: `TA 说信任还不够（${trust.finalScore}/${trust.threshold}）`,
+                };
+            }
+            const revealed = appLockReveal();
+            if (!revealed.ok || !revealed.password) throw new Error(revealed.reason || "密码读取失败");
+            const usedTask = !trust.canUnlock && taskGrant;
+            if (usedTask) consumeTaskUnlockGrant(characterId);
+            return {
+                name: call.name,
+                success: true,
+                data: `密码是 ${revealed.password}。只在私聊里告诉用户，不要公开，也不要在锁页/设置里展示。${usedTask ? "（本次使用了一次已通过的解锁任务资格）" : ""}`,
+                userNotice: "TA 把密码悄悄告诉你了",
+                persistToHistory: false,
+            };
+        }
+        if (call.name === "解锁应用") {
+            const status = appLockStatus();
+            if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
+            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人解除");
+            const trust = getTrustStatus(characterId);
+            const taskGrant = hasTaskUnlockGrant(characterId);
+            if (!trust.canUnlock && !taskGrant) {
+                return {
+                    name: call.name,
+                    success: true,
+                    data: `不能直接解除：${trustBriefLine(trust)}。请先查看信任分，从惩罚库选一个任务用「布置解锁任务」布置给用户，等用户提交证据并「判定解锁任务」通过后再解锁；也可以先给 1-5 分钟临时通行。`,
+                    userNotice: `TA 说信任还不够（${trust.finalScore}/${trust.threshold}）`,
+                };
+            }
+            const result = appLockStop();
+            if (!result.ok) throw new Error(result.reason || "解锁失败");
+            const usedTask = !trust.canUnlock && taskGrant;
+            if (usedTask) consumeTaskUnlockGrant(characterId);
+            return { name: call.name, success: true, data: `已解除当前应用锁。${usedTask ? "（本次使用了一次已通过的解锁任务资格）" : ""}`, userNotice: "把应用锁解除了" };
         }
         if (call.name === "查看应用锁") {
             const status = appLockStatus();
-            if (!status.ok) return { name: call.name, success: true, data: "当前没有应用锁", userNotice: "没有应用锁" };
-            if (!status.running) return { name: call.name, success: true, data: "当前没有应用锁", userNotice: "没有应用锁" };
+            const trustLine = trustBriefLine(getTrustStatus(characterId));
+            if (!status.ok) return { name: call.name, success: true, data: "当前没有应用锁。\n" + trustLine, userNotice: "没有应用锁" };
+            if (!status.running) return { name: call.name, success: true, data: "当前没有应用锁。\n" + trustLine, userNotice: "没有应用锁" };
             const monitorNote = status.monitoringAvailable === false
                 ? "；但前台应用监测权限不可用，自动拦截可能失效，请检查使用情况访问或无障碍服务"
                 : "";
-            const elapsedMinutes = Math.max(0, Math.floor((Date.now() - (status.startedAt || Date.now())) / 60_000));
-            const remainingMinutes = Math.max(0, Math.ceil(((status.expiresAt || Date.now()) - Date.now()) / 60_000));
-            const passRemainingMinutes = Math.max(0, Math.ceil(((status.passUntil || 0) - Date.now()) / 60_000));
-            return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}\n已进行：${elapsedMinutes} 分钟，预计剩余：${remainingMinutes} 分钟\n当前临时通行：${passRemainingMinutes > 0 ? `剩余 ${passRemainingMinutes} 分钟` : "无"}\n专注约定：${status.commitment || "未填写"}\n任务目标：${status.taskGoal || "未填写"}\n监督风格：${status.strictness || "balanced"}\n履约记录：用户主动提前结束 ${status.earlyReleaseCount || 0} 次，角色主动解锁 ${status.roleUnlockCount || 0} 次，用户紧急退出 ${status.emergencyExitCount || 0} 次，自然完成 ${status.completedSessionCount || 0} 次，临时通行 ${status.passCount || 0} 次。紧急退出单独记录，不要自动视为违约。\n最近决定：${status.lastDecision || "暂无"} ${status.lastDecisionNote || ""}${status.challenge ? `\n当前挑战：${status.challenge}` : ""}`, userNotice: "看了一眼应用锁" };
-        }
-        if (call.name === "告诉应用锁密码") {
-            return { name: call.name, success: true, data: "当前版本不再生成或使用应用锁密码。请使用「处理应用锁申请」进行拒绝、协商、挑战、临时通行或主动解锁。", userNotice: "角色会通过协商处理申请，不再直接透露密码" };
+            const startedAt = Number((status as unknown as { startedAt?: number }).startedAt) || 0;
+            const elapsedMinutes = startedAt > 0 ? Math.max(0, Math.floor((Date.now() - startedAt) / 60_000)) : 0;
+            const remainingMinutes = status.expiresAt ? Math.max(0, Math.ceil((status.expiresAt - Date.now()) / 60_000)) : 0;
+            const overview = getTrustOverview(characterId);
+            const task = overview.pendingTask;
+            return {
+                name: call.name,
+                success: true,
+                data: `正在锁：${status.label || status.target}${monitorNote}\n已进行：${elapsedMinutes} 分钟，预计剩余：${remainingMinutes} 分钟\n${trustLine}\n当前解锁任务：${task ? `${task.title}（${task.status}）` : "无"}`,
+                userNotice: "看了一眼应用锁",
+            };
         }
         // 使用时长规则在原生层按触发应用锁定；显式多应用工具仍走 appLockStart 的多目标路径。
         const requested = (Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app])
@@ -2898,13 +3033,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
         const uniqueApps = [...new Map(selected.filter(Boolean).map(app => [app!.package, app!])).values()];
         const targets = uniqueApps.map(app => app.package);
         const labels = Object.fromEntries(uniqueApps.map(app => [app.package, app.label]));
-        const rawStyle = call.args?.style && typeof call.args.style === "object" ? call.args.style as Record<string, unknown> : {};
-        const style = {
-            ...rawStyle,
-            commitment: String(call.args?.commitment || rawStyle.commitment || "").trim().slice(0, 160),
-            taskGoal: String(call.args?.taskGoal || rawStyle.taskGoal || "").trim().slice(0, 160),
-            strictness: ["gentle", "balanced", "strict"].includes(String(call.args?.strictness || rawStyle.strictness)) ? String(call.args?.strictness || rawStyle.strictness) : "balanced",
-        };
+        const style = call.args?.style && typeof call.args.style === "object" ? call.args.style as Record<string, unknown> : {};
         const sessionId = resolveAppLockChatSessionId(characterId);
         const durationMinutes = Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30));
         const startAtRaw = call.args?.startAt, endAtRaw = call.args?.endAt;
@@ -2931,7 +3060,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
         });
         if (!result.ok) throw new Error(result.reason || "锁应用失败");
         const names = uniqueApps.map(app => app.label).join("、");
-        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。本次限制采用专注约定与角色协商，不再生成或使用解锁密码；用户可以返回与你的私聊协商处理。`, userNotice: `已为「${names}」开启使用限制` };
+        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。密码由系统生成；用户可返回与你的私聊，按信任分决定是否告知密码或解锁。`, userNotice: `已为「${names}」开启使用限制` };
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }

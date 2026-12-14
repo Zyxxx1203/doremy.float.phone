@@ -44,13 +44,16 @@ const sourceTs = [
   "/**",
   " * 内置「角色陪伴专注」的入口 HTML（1:1 保留 doris.focus.companion 的原始实现）。",
   " *",
-  " * 原版是按小手机自定义 App SDK（window.AiPhone）写的完整应用；内置挂载复用宿主 AiPhone 桥。",
-  " * 本版将角色应用锁改为专注约定 + 情境判断，移除好感度门槛、密码工具与密码存储。",
-  " * 用户可在锁页回到发起角色的私聊协商，也始终保留原生长按确认的紧急退出。",
+  " * 为什么内嵌而不是重写：原版是按小手机自定义 App SDK（window.AiPhone）写的完整应用，",
+  " * 番茄专注、角色陪伴、AI 出题与错题本、惩罚锁定、睡眠计时、背书、激励经济全链路已就绪。",
+  " * 由 CustomAppRunner 挂载后复用宿主的 AiPhone 桥（db / ai / chat / media / tools / voice / events），",
+  " * 功能与装到应用市场的版本完全一致，但不需要用户手动安装。",
   " *",
   " * 源文件：custom-apps/focus-companion/index.html（改完跑 scripts/build-focus-companion-dist.mjs 重新生成）。",
-  " * 本版重点：专注约定 + 角色情境判断；不再用好感度决定解锁，也不生成或透露应用锁密码。",
-  " * 挑战只记录任务、不自动验证；用户始终保留原生长按确认的紧急退出。",
+  " * 本版相对市场 zip v1.9.4 的改动（内置化修复）：",
+  " *   1. 统一生图闸门 canGenWall：自定义壁纸启用后默认暂停 AI 生图，奖励壁纸也受总开关控制；",
+  " *   2. 设置页壁纸改为四选一模式（全部不生成 / 只用AI / 只用我的 / 两者都要）；",
+  " *   3. 导出与保存图片走宿主原生通道（media.download / media.save），APK 里不再依赖 <a download>。",
   " */",
   `export const FOCUS_COMPANION_APP_ID = ${q(manifest.id)};`,
   "export const FOCUS_COMPANION_ENTRY_HTML = [",
@@ -64,10 +67,10 @@ console.log(`✅ focus-companion-source.ts: ${chunks.length} chunks / ${html.len
 const metaTs = `/** 内置「角色陪伴专注」的元信息（不含 HTML 本体）。
  *
  * 拆成两份是为了别把 ~1MB 的 HTML 拖进工具箱/指令这类只需要 manifest 的模块：
- * · 本文件：id / 名称 / 权限 / manifest（角色工具、富媒体指令、plusActions 与后台事件）
+ * · 本文件：id / 名称 / 权限 / manifest（5 个角色工具、2 条富媒体指令、2 个 plusActions、1 个后台事件）
  * · focus-companion-source.ts：入口 HTML（只有桌面壳挂载时才会 import）
  *
- * manifest 与权限 1:1 来自 custom-apps/focus-companion/manifest.json，
+ * manifest 与权限 1:1 来自市场 zip v1.9.4（custom-apps/focus-companion/manifest.json），
  * app id 保持不变——老用户装过市场版的话，数据（ai_phone_custom_app_data_v1:<id>/*）无缝延续。
  * 本文件由 scripts/build-focus-companion-dist.mjs 生成，不要手改 manifest 部分。
  */

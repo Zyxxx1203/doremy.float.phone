@@ -9,6 +9,7 @@ export type MusicTrack = {
     album?: string;
     duration: number;        // seconds
     coverUrl?: string;       // data URL or blob URL
+    coverManual?: boolean;   // 用户手动换过封面：同步作品/曲目封面时不要覆盖
     lyrics?: string;         // LRC format or plain text
     liked: boolean;
     addedAt: string;         // ISO timestamp

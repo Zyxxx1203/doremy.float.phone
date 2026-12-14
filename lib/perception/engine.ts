@@ -22,6 +22,7 @@ import { isWithinPushQuietHours } from "../push-client";
 import { foregroundApp as readNativeForegroundApp } from "../device-action/bridge";
 import { processBridgeItem } from "../reality-bridge/engine";
 import { loadBridgeRules } from "../reality-bridge/storage";
+import { readMusicListening } from "../music-stats";
 import type { BridgeItem } from "../reality-bridge/types";
 import { ensureShellOverlayListener, subscribeShellOverlayEvents } from "../shell-call-overlay";
 import {
@@ -278,6 +279,7 @@ async function sampleOnce(): Promise<void> {
     appUsage,
     location,
     sleep,
+    music: readMusicListening(),
   });
 
   // ── 云端同步（默认关）──

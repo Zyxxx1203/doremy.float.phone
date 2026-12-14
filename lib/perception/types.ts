@@ -215,6 +215,29 @@ export type PerceptionLogEntry = {
   skipped?: string;
 };
 
+/** 音乐播放状态（来自小手机内的音乐播放器，不需要额外权限）。 */
+export type MusicNowPlayingSnapshot = {
+  title: string;
+  artist: string;
+  playing: boolean;
+  positionSec: number;
+  durationSec: number;
+  updatedAt: number;
+};
+
+export type MusicPlayStatSnapshot = {
+  id: string;
+  title: string;
+  artist: string;
+  playCount: number;
+  lastPlayedAt: string;
+};
+
+export type MusicListeningSnapshot = {
+  nowPlaying: MusicNowPlayingSnapshot | null;
+  topTracks: MusicPlayStatSnapshot[];
+};
+
 /** 设备状态缓存：引擎每次采样后写入，供「注入 / 主动查询 / 云端同步」三处读取。 */
 export type PerceptionStatusSnapshot = {
   /** 采集时刻 */
@@ -247,6 +270,8 @@ export type PerceptionStatusSnapshot = {
    * 足够角色说句自然的话，指认门牌不是这个功能要的东西。
    */
   location: LocationSnapshot | null;
+  /** 本机音乐播放器的正在听/最近听歌统计；null = 还没有听歌记录。 */
+  music?: MusicListeningSnapshot | null;
 };
 
 /** 最近一觉（只回时长与起止，不含分期）。 */

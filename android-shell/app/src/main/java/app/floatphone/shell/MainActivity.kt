@@ -2121,11 +2121,11 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() {
-                if (requestWebMusicAudioFocus()) dispatchWebMusicControl("play")
+                // WebView 里的 <audio> 自己会申请音频焦点；原生只转发媒体键，避免同进程两套焦点互抢。
+                dispatchWebMusicControl("play")
             }
             override fun onPause() {
                 dispatchWebMusicControl("pause")
-                abandonWebMusicAudioFocus()
             }
             override fun onSkipToNext() { dispatchWebMusicControl("next") }
             override fun onSkipToPrevious() { dispatchWebMusicControl("previous") }
@@ -2250,7 +2250,6 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
     private fun clearWebMusicSessionInternal() {
         webMusicPlaying = false
-        abandonWebMusicAudioFocus()
         runCatching { webMusicSession?.isActive = false }
         runCatching { webMusicSession?.release() }
         webMusicSession = null
@@ -2583,11 +2582,8 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                 webMusicDuration = durationMs.coerceAtLeast(0L)
                 webMusicPosition = positionMs.coerceAtLeast(0L)
                 webMusicPlaying = playing
-                if (playing && !requestWebMusicAudioFocus()) {
-                    dispatchWebMusicControl("pause")
-                    return@runOnUiThread
-                }
-                if (!playing && !webMusicResumeAfterFocus) abandonWebMusicAudioFocus()
+                // 音频焦点的申请/释放交给 WebView 自己的 <audio>；这里只同步 MediaSession 和通知，
+                // 否则同进程会互相触发 AUDIOFOCUS_LOSS 并把网页播放器立刻暂停。
                 updateWebMusicMediaStateInternal()
             }
             return true
@@ -3322,20 +3318,24 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
 
         @JavascriptInterface
-        fun appLockDecision(json: String): String = runCatching {
-            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
-            val o = JSONObject(json)
-            PlayfulAppLockService.decide(
-                this@MainActivity, o.optString("characterId"), o.optString("decision"),
-                o.optInt("minutes", 1), o.optString("note"), o.optString("challenge"),
-            ).toString()
-        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "角色协商处理失败").toString() }
+        fun appLockTemporaryPass(minutes: Int): String =
+            if (isTrustedShellPage()) PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
+            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         @JavascriptInterface
         fun appLockStatus(): String =
             if (isTrustedShellPage()) PlayfulAppLockService.status(this@MainActivity).toString()
             else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
+        @JavascriptInterface
+        fun appLockReveal(): String =
+            if (isTrustedShellPage()) JSONObject().put("ok", true).put("password", PlayfulAppLockService.reveal(this@MainActivity)).toString()
+            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
+
+        @JavascriptInterface
+        fun appLockConsumeTrustEvents(): String =
+            if (isTrustedShellPage()) PlayfulAppLockService.consumeTrustEvents(this@MainActivity)
+            else "[]"
 
         /** 长时段定时锁机：到点由原生闹钟启动，Float 没开也能锁。 */
         @JavascriptInterface
