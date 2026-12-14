@@ -591,6 +591,7 @@ html, body { min-height: 100%; }
       lockScheduleCancel: function(id){ return request('device.lock.scheduleCancel', { id: id || '' }); },
       scheduledFocusConsume: function(){ return request('device.scheduledFocus.consume', {}); },
       appLockStart: function(payload){ return request('device.appLock.start', payload || {}); },
+      appLockDecision: function(payload){ return request('device.appLock.decision', payload || {}); },
       appLockStop: function(){ return request('device.appLock.stop', {}); },
       appLockStatus: function(){ return request('device.appLock.status', {}); },
       focusWidgetUpdate: function(json){ return request('device.focusWidget.update', { json: json || '{}' }); },
