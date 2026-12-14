@@ -29,6 +29,8 @@ assert.match(service, /earlyReleaseCount/, "native service must retain early-rel
 assert.match(service, /completedSessionCount/, "native service must retain completed-session history");
 assert.match(service, /history\.user_early\.\$charId/, "early-release history must be scoped to the lock-owning character");
 assert.match(service, /history\.completed\.\$charId/, "completion history must be scoped to the lock-owning character");
+assert.match(service, /decision == "negotiate" && note\.isBlank\(\)/, "negotiation decisions must provide concrete conditions");
+assert.match(service, /fun restore\(context: Context\)[\s\S]*?history\.completed\.\$charId/, "naturally expired sessions must be counted during reboot restoration");
 assert.match(service, /history\.pass\.\$charId/, "temporary-pass history must be scoped to the lock-owning character");
 assert.match(service, /history\.role_unlock\.\$charId/, "role-initiated unlocks must be tracked separately");
 assert.match(service, /history\.emergency\.\$charId/, "owner emergency exits must be tracked separately");
