@@ -4414,6 +4414,8 @@ function formatMusicTrackForTool(track: MusicTrack): Record<string, unknown> {
         album: track.album,
         duration: Math.round(track.duration || 0),
         liked: track.liked,
+        playCount: Math.max(0, Number(track.playCount) || 0),
+        lastPlayedAt: track.lastPlayedAt || null,
     };
 }
 
