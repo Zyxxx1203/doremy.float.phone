@@ -3341,10 +3341,6 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             if (isTrustedShellPage()) PlayfulAppLockService.status(this@MainActivity).toString()
             else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
-        @JavascriptInterface
-        fun appLockReveal(): String =
-            if (isTrustedShellPage()) JSONObject().put("ok", true).put("password", PlayfulAppLockService.reveal(this@MainActivity)).toString()
-            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         /** 长时段定时锁机：到点由原生闹钟启动，Float 没开也能锁。 */
         @JavascriptInterface
