@@ -762,13 +762,6 @@ const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
         durationMinutes: { type: "number", description: "立即锁定时长（分钟），默认 30，最多 360；定时锁由 startAt/endAt 决定" },
     },
 });
-const CHARACTER_APP_LOCK_STOP_SCHEMA = JSON.stringify({ type: "object", properties: {} });
-const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
-    type: "object",
-    properties: {
-        minutes: { type: "number", description: "临时通行时长，1-5 分钟，默认 1 分钟" },
-    },
-});
 const CHARACTER_APP_LOCK_DECISION_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
