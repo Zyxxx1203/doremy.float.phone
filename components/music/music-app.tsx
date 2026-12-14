@@ -1226,7 +1226,7 @@ function SongList({ tracks, player, formatTime, onDelete, onPlay }: {
                         </div>
                         <div className="music-song-info">
                             <div className="music-song-title">{track.title}</div>
-                            <div className="music-song-artist">{track.artist}</div>
+                            <div className="music-song-artist">{track.artist}{(track.playCount ?? 0) > 0 ? ` · 播放 ${track.playCount} 次` : " · 尚未完整播放"}</div>
                         </div>
                         <div className="music-song-duration">{formatTime(track.duration)}</div>
                         <div className="music-song-actions">
