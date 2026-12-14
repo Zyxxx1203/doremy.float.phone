@@ -2560,6 +2560,49 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             isTrustedShellPage() && DualPetOverlayService.acknowledgePendingEvents(this@MainActivity, idsJson)
 
 
+        // ── Web 音乐播放器：同步 Android MediaSession / 锁屏与蓝牙播控 ──
+
+        @JavascriptInterface
+        fun updateWebMusicSession(
+            title: String,
+            artist: String,
+            album: String,
+            durationMs: Long,
+            positionMs: Long,
+            playing: Boolean,
+        ): Boolean {
+            if (!isTrustedShellPage()) return false
+            runOnUiThread {
+                webMusicTitle = title.take(200)
+                webMusicArtist = artist.take(200)
+                webMusicAlbum = album.take(200)
+                webMusicDuration = durationMs.coerceAtLeast(0L)
+                webMusicPosition = positionMs.coerceAtLeast(0L)
+                webMusicPlaying = playing
+                if (playing && !requestWebMusicAudioFocus()) {
+                    dispatchWebMusicControl("pause")
+                    return@runOnUiThread
+                }
+                if (!playing && !webMusicResumeAfterFocus) abandonWebMusicAudioFocus()
+                updateWebMusicMediaStateInternal()
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun clearWebMusicSession(): Boolean {
+            if (!isTrustedShellPage()) return false
+            runOnUiThread {
+                webMusicTitle = ""
+                webMusicArtist = ""
+                webMusicAlbum = ""
+                webMusicDuration = 0L
+                webMusicPosition = 0L
+                clearWebMusicSessionInternal()
+            }
+            return true
+        }
+
         // ── 本地音乐：MediaStore 搜索 + 内置播放器播放（角色工具用） ──
 
         /** 是否已授予读取本地音频的权限。 */
