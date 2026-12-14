@@ -3322,19 +3322,20 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
 
         @JavascriptInterface
-        fun appLockTemporaryPass(minutes: Int): String =
-            if (isTrustedShellPage()) PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
-            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
+        fun appLockDecision(json: String): String = runCatching {
+            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
+            val o = JSONObject(json)
+            PlayfulAppLockService.decide(
+                this@MainActivity, o.optString("characterId"), o.optString("decision"),
+                o.optInt("minutes", 1), o.optString("note"), o.optString("challenge"),
+            ).toString()
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "角色协商处理失败").toString() }
 
         @JavascriptInterface
         fun appLockStatus(): String =
             if (isTrustedShellPage()) PlayfulAppLockService.status(this@MainActivity).toString()
             else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
-        @JavascriptInterface
-        fun appLockReveal(): String =
-            if (isTrustedShellPage()) JSONObject().put("ok", true).put("password", PlayfulAppLockService.reveal(this@MainActivity)).toString()
-            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
 
         /** 长时段定时锁机：到点由原生闹钟启动，Float 没开也能锁。 */
         @JavascriptInterface

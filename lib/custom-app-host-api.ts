@@ -24,7 +24,7 @@ import { setAlarm as shellSetAlarm, setBrightness as shellSetBrightness, setDnd 
   focusOverlayUpdate as shellFocusOverlayUpdate, focusOverlayStop as shellFocusOverlayStop,
   focusOverlayConsumeEvents as shellFocusOverlayConsumeEvents,
   consumeScheduledFocus as shellConsumeScheduledFocus,
-  appLockStart as shellAppLockStart, appLockStop as shellAppLockStop, appLockStatus as shellAppLockStatus,
+  appLockStart as shellAppLockStart, appLockStop as shellAppLockStop, appLockStatus as shellAppLockStatus, appLockDecision as shellAppLockDecision,
   focusLockTaLine as shellFocusLockTaLine, isDeviceAdminActive as shellIsDeviceAdminActive,
   requestDeviceAdmin as shellRequestDeviceAdmin,
   focusLockPendingApply as shellFocusLockPendingApply,
@@ -227,6 +227,7 @@ const HOST_ACTION_PERMISSIONS: Record<string, CustomAppPermission[]> = {
   "device.lock.scheduleCancel": ["device.assist"],
   "device.scheduledFocus.consume": ["device.assist"],
   "device.appLock.start": ["device.assist"],
+  "device.appLock.decision": ["device.assist"],
   "device.appLock.stop": ["device.assist"],
   "device.appLock.status": ["device.assist"],
   "device.focusWidget.update": ["device.assist"],
@@ -2574,6 +2575,21 @@ export function runCustomAppAppLockStart(_app: InstalledCustomApp, record: Recor
   return result.ok ? { ok: true } : { ok: false, reason: result.reason || "小手段启动失败" };
 }
 
+export function runCustomAppAppLockDecision(_app: InstalledCustomApp, record: Record<string, unknown> = {}): Record<string, unknown> {
+  const decision = cleanText(record.decision, 24);
+  if (!["refuse", "negotiate", "challenge", "pass", "unlock"].includes(decision)) {
+    return { ok: false, reason: "decision 必须是 refuse、negotiate、challenge、pass 或 unlock" };
+  }
+  const result = shellAppLockDecision({
+    characterId: cleanText(record.characterId, 120),
+    decision: decision as "refuse" | "negotiate" | "challenge" | "pass" | "unlock",
+    minutes: Math.max(1, Math.min(5, Number(record.minutes) || 1)),
+    note: cleanText(record.note, 240),
+    challenge: cleanText(record.challenge, 240),
+  });
+  return result.ok ? { ok: true, decision } : { ok: false, reason: result.reason || "应用锁申请处理失败" };
+}
+
 export function runCustomAppAppLockStop(_app: InstalledCustomApp, record: Record<string, unknown> = {}): Record<string, unknown> {
   void record;
   const result = shellAppLockStop();
@@ -2864,6 +2880,8 @@ export async function executeCustomAppHostAction(
       return runCustomAppScheduledFocusConsume(app, payload);
     case "device.appLock.start":
       return runCustomAppAppLockStart(app, payload);
+    case "device.appLock.decision":
+      return runCustomAppAppLockDecision(app, payload);
     case "device.appLock.stop":
       return runCustomAppAppLockStop(app, payload);
     case "device.appLock.status":

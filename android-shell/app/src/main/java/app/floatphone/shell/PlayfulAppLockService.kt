@@ -18,7 +18,6 @@ import android.os.Looper
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
 import org.json.JSONArray
-import java.security.SecureRandom
 
 /**
  * 角色应用限制：可同时限制一组指定应用。
@@ -42,6 +41,8 @@ class PlayfulAppLockService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Clear the legacy password key left by earlier builds; this version has no password flow.
+        prefs.edit().remove("password").apply()
         when (intent?.getStringExtra("action")) {
             "stop" -> {
                 stopLock()
@@ -80,13 +81,13 @@ class PlayfulAppLockService : Service() {
             .putString("targets", incomingTargets)
             .putString("labels", intent?.getStringExtra("labels") ?: prefs.getString("labels", "{}") ?: "{}")
             .putString("label", intent?.getStringExtra("label") ?: prefs.getString("label", "") ?: "")
-            .putString("password", intent?.getStringExtra("password") ?: prefs.getString("password", "") ?: "")
             .putString("charId", intent?.getStringExtra("charId") ?: prefs.getString("charId", "") ?: "")
             .putString("sessionId", intent?.getStringExtra("sessionId") ?: prefs.getString("sessionId", "") ?: "")
             .putString("charName", intent?.getStringExtra("charName") ?: prefs.getString("charName", "") ?: "")
             .putString("avatar", intent?.getStringExtra("avatar") ?: prefs.getString("avatar", "") ?: "")
             .putString("style", intent?.getStringExtra("style") ?: prefs.getString("style", "{}") ?: "{}")
             .putLong("expiresAt", expiresAt)
+            .putLong("startedAt", prefs.getLong("startedAt", 0L).takeIf { it > 0L } ?: System.currentTimeMillis())
             .apply()
         if (!polling) {
             polling = true
@@ -222,11 +223,18 @@ class PlayfulAppLockService : Service() {
 
     private fun stopLock() {
         polling = false
+        val now = System.currentTimeMillis()
+        if (prefs.getBoolean("running", false) && prefs.getLong("expiresAt", 0L) in 1L..now) {
+            val charId = prefs.getString("charId", "") ?: ""
+            val completedKey = "history.completed.$charId"
+            if (charId.isNotBlank()) prefs.edit().putInt(completedKey, prefs.getInt(completedKey, 0) + 1).apply()
+        }
         prefs.edit()
             .putBoolean("running", false)
+            .remove("password")
             .putLong("passUntil", 0L)
             .putLong("expiresAt", 0L)
-            .remove("password")
+            
             .remove("sessionId")
             .remove("charId")
             .remove("charName")
@@ -236,6 +244,7 @@ class PlayfulAppLockService : Service() {
             .remove("label")
             .remove("avatar")
             .remove("style")
+            .remove("startedAt")
             .apply()
         PlayfulLockActivity.dismissCurrent()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -253,7 +262,6 @@ class PlayfulAppLockService : Service() {
         private const val PREFS = "playful_app_lock_v1"
         private const val CHANNEL = "playful_app_lock"
         private const val NOTIFICATION_ID = 4621
-        private val random = SecureRandom()
 
         @Volatile
         private var instance: PlayfulAppLockService? = null
@@ -269,10 +277,15 @@ class PlayfulAppLockService : Service() {
          *  无障碍服务重连时把锁服务拉起来，否则锁记录看着在、实际没人弹锁页。 */
         fun ensureRunning(context: Context) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit().remove("password").apply()
             if (!prefs.getBoolean("running", false)) return
             val expiresAt = prefs.getLong("expiresAt", 0L)
             if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) {
-                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).apply()
+                val charId = prefs.getString("charId", "") ?: ""
+                val completedKey = "history.completed.$charId"
+                val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L)
+                if (charId.isNotBlank()) edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                edit.remove("startedAt").apply()
                 return
             }
             if (instance != null) return
@@ -287,7 +300,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charId", prefs.getString("charId", "") ?: "")
                 .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
                 .putExtra("avatar", prefs.getString("avatar", "") ?: "")
-                .putExtra("password", prefs.getString("password", "") ?: "")
                 .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
                 .putExtra("style", prefs.getString("style", "{}") ?: "{}")
                 .putExtra("expiresAt", expiresAt)
@@ -295,14 +307,18 @@ class PlayfulAppLockService : Service() {
             else context.startService(intent)
         }
 
-        /** Restore an active lock after reboot without changing its password or expiry. */
+        /** Restore an active lock after reboot without changing its expiry. */
         fun restore(context: Context) {
             val app = context.applicationContext
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (!prefs.getBoolean("running", false)) return
             val expiresAt = prefs.getLong("expiresAt", 0L)
             if (expiresAt <= System.currentTimeMillis()) {
-                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).remove("password").apply()
+                val charId = prefs.getString("charId", "") ?: ""
+                val completedKey = "history.completed.$charId"
+                val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).remove("startedAt")
+                if (charId.isNotBlank()) edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                edit.apply()
                 return
             }
             val target = prefs.getString("target", "").orEmpty()
@@ -316,7 +332,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charName", prefs.getString("charName", "").orEmpty())
                 .putExtra("avatar", prefs.getString("avatar", "").orEmpty())
                 .putExtra("style", prefs.getString("style", "{}").orEmpty())
-                .putExtra("password", prefs.getString("password", "").orEmpty())
                 .putExtra("sessionId", prefs.getString("sessionId", "").orEmpty())
                 .putExtra("expiresAt", expiresAt)
             runCatching {
@@ -459,7 +474,6 @@ class PlayfulAppLockService : Service() {
                     .putExtra("charId", existingCharId)
                     .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
                     .putExtra("avatar", prefs.getString("avatar", "") ?: "")
-                    .putExtra("password", prefs.getString("password", "") ?: "")
                     .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
                     .putExtra("style", prefs.getString("style", "{}") ?: "{}")
                     .putExtra("expiresAt", mergedExpiresAt)
@@ -468,14 +482,19 @@ class PlayfulAppLockService : Service() {
                 return JSONObject().put("ok", true).put("merged", true)
                 }
             }
-            val password = (100000 + random.nextInt(900000)).toString()
             val expiresAt = expiresAtEpochMs.takeIf { it > System.currentTimeMillis() }
                 ?: (System.currentTimeMillis() + boundedMinutes * 60_000L)
             val first = normalized.first()
             val firstLabel = normalized.map { labels[it] ?: it }.joinToString("、")
             val targetsJson = JSONArray(normalized).toString()
             val labelsJson = JSONObject().apply { normalized.forEach { put(it, labels[it] ?: it) } }.toString()
-            prefs.edit().putLong("passUntil", 0L).apply()
+            prefs.edit().putLong("passUntil", 0L)
+                .putString("lastDecision", "")
+                .putString("lastDecisionNote", "")
+                .putString("challenge", "")
+                .putLong("decisionAt", 0L)
+                .remove("startedAt")
+                .apply()
             val intent = Intent(context, PlayfulAppLockService::class.java)
                 .putExtra("target", first)
                 .putExtra("targets", targetsJson)
@@ -484,7 +503,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charId", charId)
                 .putExtra("charName", charName)
                 .putExtra("avatar", avatar)
-                .putExtra("password", password)
                 .putExtra("style", styleJson)
                 .putExtra("expiresAt", expiresAt)
                 .putExtra("sessionId", sessionId)
@@ -495,25 +513,63 @@ class PlayfulAppLockService : Service() {
                 .put("targets", JSONArray(normalized))
         }
 
-        fun stop(context: Context): JSONObject {
+        fun stop(context: Context, source: String = "user"): JSONObject {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val wasRunning = prefs.getBoolean("running", false)
+            val expiresAt = prefs.getLong("expiresAt", 0L)
+            val charId = prefs.getString("charId", "") ?: ""
+            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
+            val userEarlyKey = "history.user_early.$charId"
+            val roleUnlockKey = "history.role_unlock.$charId"
+            val emergencyKey = "history.emergency.$charId"
+            val completedKey = "history.completed.$charId"
+            if (wasRunning && charId.isNotBlank()) {
+                if (expiresAt > now) {
+                    when (source) {
+                        "role" -> edit.putInt(roleUnlockKey, prefs.getInt(roleUnlockKey, 0) + 1)
+                        "emergency" -> edit.putInt(emergencyKey, prefs.getInt(emergencyKey, 0) + 1)
+                        else -> edit.putInt(userEarlyKey, prefs.getInt(userEarlyKey, 0) + 1)
+                    }
+                } else if (expiresAt > 0L) {
+                    edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                }
+            }
+            edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean("running", false)
-                .putLong("expiresAt", 0L)
-                .putLong("passUntil", 0L)
-                .remove("password")
-                .apply()
             return JSONObject().put("ok", true)
+                .put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(userEarlyKey, 0))
+                .put("roleUnlockCount", if (charId.isBlank()) 0 else prefs.getInt(roleUnlockKey, 0))
+                .put("emergencyExitCount", if (charId.isBlank()) 0 else prefs.getInt(emergencyKey, 0))
         }
 
-        fun temporaryPass(context: Context, minutes: Int): JSONObject {
+        private fun temporaryPass(context: Context, minutes: Int): JSONObject {
             val bounded = minutes.coerceIn(1, 5)
-            context.startService(
-                Intent(context, PlayfulAppLockService::class.java)
-                    .putExtra("action", "temporary-pass")
-                    .putExtra("minutes", bounded),
-            )
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val charId = prefs.getString("charId", "") ?: ""
+            val passKey = "history.pass.$charId"
+            if (charId.isNotBlank()) prefs.edit().putInt(passKey, prefs.getInt(passKey, 0) + 1).apply()
+            context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "temporary-pass").putExtra("minutes", bounded))
             return JSONObject().put("ok", true).put("minutes", bounded)
+        }
+
+        /** 角色决策统一由原生端校验锁的归属；挑战只记录，不会自动放行。 */
+        fun decide(context: Context, characterId: String, decision: String, minutes: Int, note: String, challenge: String): JSONObject {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (!prefs.getBoolean("running", false) || prefs.getLong("expiresAt", 0L) <= now) return JSONObject().put("ok", false).put("reason", "当前没有仍在生效的应用锁")
+            if (characterId.isBlank() || prefs.getString("charId", "") != characterId) return JSONObject().put("ok", false).put("reason", "这不是你发起的应用锁，不能替别人处理")
+            if (decision !in setOf("refuse", "negotiate", "challenge", "pass", "unlock")) return JSONObject().put("ok", false).put("reason", "未知的处理方式")
+            if (decision == "negotiate" && note.isBlank()) return JSONObject().put("ok", false).put("reason", "协商时请写明新的条件")
+            if (decision == "challenge" && challenge.isBlank()) return JSONObject().put("ok", false).put("reason", "挑战内容不能为空")
+            prefs.edit().putString("lastDecision", decision).putString("lastDecisionNote", note.take(240))
+                .putString("challenge", if (decision == "challenge") challenge.take(240) else "").putLong("decisionAt", now).apply()
+            return when (decision) {
+                "pass" -> temporaryPass(context, minutes).put("decision", decision)
+                "unlock" -> stop(context, "role").put("decision", decision)
+                else -> JSONObject().put("ok", true).put("decision", decision).put("note", note.take(240))
+                    .put("challenge", if (decision == "challenge") challenge.take(240) else "")
+            }
         }
 
         fun status(context: Context): JSONObject {
@@ -523,6 +579,7 @@ class PlayfulAppLockService : Service() {
             val fallbackPackage = if (fallbackUpdatedAt > 0L && System.currentTimeMillis() - fallbackUpdatedAt <= 30_000L)
                 perception.getString("current_package", "") ?: "" else ""
             val usageAccess = hasUsageStatsAccess(context)
+            val charId = p.getString("charId", "") ?: ""
             val running = p.getBoolean("running", false) && p.getLong("expiresAt", 0L) > System.currentTimeMillis()
             return JSONObject()
                 .put("ok", true)
@@ -532,19 +589,24 @@ class PlayfulAppLockService : Service() {
                 .put("charId", p.getString("charId", "") ?: "")
                 .put("charName", p.getString("charName", "") ?: "")
                 .put("expiresAt", p.getLong("expiresAt", 0L))
+                .put("startedAt", p.getLong("startedAt", 0L))
                 .put("passUntil", p.getLong("passUntil", 0L))
+                .put("commitment", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("commitment") }.getOrDefault(""))
+                .put("taskGoal", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("taskGoal") }.getOrDefault(""))
+                .put("strictness", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("strictness", "balanced") }.getOrDefault("balanced"))
+                .put("earlyReleaseCount", p.getInt("history.user_early.$charId", 0))
+                .put("roleUnlockCount", p.getInt("history.role_unlock.$charId", 0))
+                .put("emergencyExitCount", p.getInt("history.emergency.$charId", 0))
+                .put("completedSessionCount", p.getInt("history.completed.$charId", 0))
+                .put("passCount", p.getInt("history.pass.$charId", 0))
+                .put("lastDecision", p.getString("lastDecision", "") ?: "")
+                .put("lastDecisionNote", p.getString("lastDecisionNote", "") ?: "")
+                .put("challenge", p.getString("challenge", "") ?: "")
+                .put("decisionAt", p.getLong("decisionAt", 0L))
                 .put("usageStatsAccess", usageAccess)
                 .put("accessibilityFallbackAvailable", fallbackPackage.isNotBlank())
                 .put("monitoringAvailable", usageAccess || fallbackPackage.isNotBlank())
         }
 
-        /** 仅由 Float 内置角色工具调用；自定义 App SDK 不暴露此接口。 */
-        fun reveal(context: Context): String {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("running", false)) return ""
-            val expiresAt = prefs.getLong("expiresAt", 0L)
-            if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) return ""
-            return prefs.getString("password", "") ?: ""
-        }
     }
 }

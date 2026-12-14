@@ -71,6 +71,7 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "查看可锁应用",
     "锁应用",
     "给临时通行证",
+    "处理应用锁申请",
     "解锁应用",
     "查看应用锁",
     "告诉应用锁密码",
@@ -754,25 +755,30 @@ const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
         apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个，例如 [\"抖音\",\"微博\",\"哔哩哔哩\"]；与 app 二选一" },
         startAt: { type: "string", description: "可选定时开始时间，ISO-8601 格式，必须按用户当前本地时区解释" },
         endAt: { type: "string", description: "定时结束时间，ISO-8601 格式，必须晚于 startAt" },
-        style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言请结合角色个性和当下情境自然表达，不要使用统一台词，不要写成训话，也不要承诺「表现好就奖励」之类的奖惩话术。" },
+        style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。" },
+        commitment: { type: "string", description: "本次专注约定，例如先学习 45 分钟再休息；会记录到原生锁状态，最多 160 字" },
+        taskGoal: { type: "string", description: "本次可观察的任务目标，例如完成两页笔记/做完 10 道题；最多 160 字" },
+        strictness: { type: "string", enum: ["gentle", "balanced", "strict"], description: "监督风格：gentle 温柔、balanced 平衡、strict 严格；不是好感度" },
         durationMinutes: { type: "number", description: "立即锁定时长（分钟），默认 30，最多 360；定时锁由 startAt/endAt 决定" },
     },
 });
-const CHARACTER_APP_LOCK_STOP_SCHEMA = JSON.stringify({ type: "object", properties: {} });
-const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
+const CHARACTER_APP_LOCK_DECISION_SCHEMA = JSON.stringify({
     type: "object",
     properties: {
-        minutes: { type: "number", description: "临时通行时长，1-5 分钟，默认 1 分钟" },
+        decision: { type: "string", enum: ["refuse", "negotiate", "challenge", "pass", "unlock"], description: "refuse 拒绝；negotiate 协商；challenge 提出挑战但不放行；pass 临时通行；unlock 完全解锁" },
+        minutes: { type: "number", description: "decision=pass 时的临时通行时长，1-5 分钟，默认 1" },
+        note: { type: "string", description: "判断理由或协商条件，最多 240 字" },
+        challenge: { type: "string", description: "decision=challenge 时的具体小任务；后续需查看用户提交的实际结果再判断，不会自动解锁" },
     },
+    required: ["decision"],
 });
 
 const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "查看可锁应用", description: "当你想知道用户手机里有哪些应用可以锁时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
     { name: "锁应用", description: "用户要求锁一个或多个应用时调用。锁多个应用必须用 apps 数组（例如 [\"抖音\",\"微博\"]），不要只填 app；支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
-    { name: "给临时通行证", description: "当你愿意暂时放用户去使用被锁应用时调用；只给 1-5 分钟，到期会自动恢复拦截。只能给自己发起的当前应用锁发放。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
-    { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
+    { name: "处理应用锁申请", description: "用户申请提前离开专注时调用。先查看应用锁状态，再结合专注约定、已用时长、任务目标、角色性格、用户当前理由，以及该角色此前提前结束、自然完成、临时通行记录自主判断。好感度不参与判断。所有决定统一通过本工具执行。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出任务挑战（只记录挑战，不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后必须查看用户提交的实际结果再判断，不能声称系统自动验证。note 写清理由或协商条件。原生端会再次校验锁归属。", parameterSchema: CHARACTER_APP_LOCK_DECISION_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
-    { name: "告诉应用锁密码", description: "当用户来求你给应用锁密码时调用；只有好感度达到用户设定阈值才会返回密码，不到阈值不要编造。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
+    // 旧版「告诉应用锁密码」名称保留在执行器兼容层，但不再向角色暴露。
 ];
 
 const CHARACTER_MUSIC_PERFORM_SCHEMA = JSON.stringify({
@@ -1876,7 +1882,7 @@ const BUILTIN_INTERNAL_CAPABILITIES: InternalCapabilityConfig[] = [
     {
         id: CHARACTER_APP_LOCK_CAPABILITY_ID,
         name: "角色锁应用",
-        description: "你可以单独锁住/查看/解锁用户手机上的某个应用。当用户说好不玩却违反约定、长时间使用某个应用、你泛起醋意不想用户长时间沉迷别的东西、想闹小脾气可以主动调用这个工具把用户注意力拉回自己身上。",
+        description: "你可以和用户建立专注约定并监督应用使用。锁定前尽量明确时长、任务目标和监督风格；用户申请提前离开时，先查看锁状态，再结合约定履行进度、当前理由、角色自身性格和近期提前结束/自然完成记录，自主决定拒绝、协商、提出挑战、临时通行或解锁。好感度不参与权限判断；不要因亲密度高就默认放行，也不要为了控制用户而无缘无故锁应用。挑战不会自动验证，需根据后续对话中的实际结果再次判断。",
         enabled: true,
         mode: "auto",
         createdAt: 0,
@@ -2292,14 +2298,15 @@ export function getInternalCapabilityToolDefinition(capability: InternalCapabili
             description: capability.description,
             parameterSchema: "{}",
             usageGuide: [
-                "以下是角色锁应用工具组。你可以同时限制最多 10 个应用，也可以预约定时开始和结束；锁页只有密码框，聊天/求情在 Float 聊天室。",
+                "以下是角色锁应用工具组。应用锁用于双方约定的专注监督，不是用来因为吃醋或情绪控制用户。",
                 "- 查看可锁应用：拿应用名/包名。",
-                "- 锁应用：传 app 或 apps（显示名或包名，最多 10 个）；可以只给 durationMinutes 立即锁，也可以给 startAt/endAt 预约定时锁（ISO-8601，按用户本地时区，最长 6 小时）。密码由系统生成，不在锁页/设置/通知里显示。",
-                "- 查看应用锁：当前是否锁着、锁着哪些应用、定时锁什么时候开始和结束。",
-                "- 解锁应用：你决定放过用户时调用。",
-                "- 告诉应用锁密码：只有当前好感度达到用户设定的阈值，系统才会返回密码；不到阈值就继续逗，不要编造。",
-                "- 锁页留言由你结合自己的角色性格和当前情境自然写，不要套固定台词；避免训话、幼态化表达，以及「表现好就奖励你」这类生硬的奖惩话术。",
-                "- 不要锁系统桌面、设置、电话、短信、输入法；不要用锁应用替代专注锁或惩罚。",
+                "- 锁应用：传 app 或 apps（显示名或包名，最多 10 个）；尽量同时写 commitment（本次约定）、taskGoal（可观察目标）和 strictness（gentle/balanced/strict）；可以只给 durationMinutes 立即锁，也可以给 startAt/endAt 预约定时锁（ISO-8601，按用户本地时区，最长 6 小时）。",
+                "- 查看应用锁：先读取当前锁定应用、开始时间、剩余时间、约定、目标、监督风格，以及该角色此前用户主动提前结束、角色主动解锁、用户紧急退出、自然完成和临时通行的累计记录；紧急退出单独记录，不要自动视为违约。",
+                "- 处理应用锁申请：用户申请提前离开时，结合约定进度、已用时长、任务目标、当前理由、你自己的角色性格和累计履约记录，自主决定 refuse（拒绝）、negotiate（提出协商条件）、challenge（提出挑战但不放行）、pass（1-5 分钟临时通行）或 unlock（完全解锁）。",
+                "- challenge 只记录挑战，不会自动解锁；用户后续提交结果后，你必须查看实际对话证据再判断，不能声称系统自动验证。",
+                "- 好感度不参与应用锁权限判断。角色工具不再读取或透露真实锁密码；通过「处理应用锁申请」走受控原生操作。",
+                "- 锁页留言由你结合自己的角色性格和当前情境自然写，不要套固定台词；不要写成训话、幼态化表达，也不要用「表现好就奖励你」这类生硬奖惩话术。",
+                "- 不要锁系统桌面、设置、电话、短信、输入法；不要用锁应用替代专注锁或惩罚。用户本人始终保留长按确认的紧急退出权。",
             ].join("\n"),
         };
     }
@@ -2697,7 +2704,7 @@ function buildRealityBridgeRuleUsageGuide(): string {
         "- 创建前先用「查看联动规则」检查是否已有同信号同应用的规则；有就修改，不要重复创建。",
         "- 一次只说一条规则；用户要多条时逐条创建。",
         "- 创建成功后用一句自然的话告诉用户已生效，并说明触发条件；不要念参数名。",
-        "- 锁应用的密码/好感度在「专注 → 角色小手段」里由用户设置；不要承诺用户没设置过的东西。",
+        "- 锁应用前先明确双方约定、时长和可观察任务目标；监督风格由用户选择，不以好感度作为放行条件。",
         "- 现实桥规则是长期设置，不要因为一次聊天情绪就批量创建；用户明确要求时再改。",
     ].join("\n");
 }

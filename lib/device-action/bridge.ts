@@ -39,9 +39,9 @@ type DeviceActionBridgeLike = {
   appLockSchedule?: (json: string) => string;
   appLockScheduleCancel?: (id: string) => boolean;
   appLockStop?: () => string;
-  appLockTemporaryPass?: (minutes: number) => string;
+  appLockDecision?: (json: string) => string;
   appLockStatus?: () => string;
-  appLockReveal?: () => string;
+
   scheduleFocusPassCheckIn?: (json: string) => string;
   cancelFocusPassCheckIn?: (passId: string) => boolean;
   consumePendingFocusPassCheckIn?: () => string;
@@ -222,36 +222,24 @@ export function appLockStop(): DeviceActionResult {
   }
 }
 
-export function appLockTemporaryPass(minutes: number): DeviceActionResult {
+export function appLockDecision(payload: { characterId: string; decision: "refuse" | "negotiate" | "challenge" | "pass" | "unlock"; minutes?: number; note?: string; challenge?: string }): DeviceActionResult {
   try {
-    const raw = bridge()?.appLockTemporaryPass?.(Math.max(1, Math.min(5, Math.round(minutes))));
-    if (raw === undefined) return { ok: false, reason: "当前 App 版本不支持临时通行证" };
-    return parseResult(raw, "临时通行证发放失败");
-  } catch {
-    return { ok: false, reason: "临时通行证发放失败" };
-  }
+    const raw = bridge()?.appLockDecision?.(JSON.stringify(payload));
+    if (raw === undefined) return { ok: false, reason: "当前 App 版本不支持角色协商解锁" };
+    return parseResult(raw, "角色协商处理失败");
+  } catch { return { ok: false, reason: "角色协商处理失败" }; }
 }
 
-export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
+export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; passUntil?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; roleUnlockCount?: number; emergencyExitCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
   try {
     const raw = bridge()?.appLockStatus?.();
     if (!raw) return { ok: false, running: false };
-    return JSON.parse(raw) as { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean };
+    return JSON.parse(raw) as { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; passUntil?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; roleUnlockCount?: number; emergencyExitCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean };
   } catch {
     return { ok: false, running: false };
   }
 }
 
-/** 只在网页侧好感度阈值已通过后调用；锁页永远不显示这个值。 */
-export function appLockReveal(): { ok: boolean; password?: string; reason?: string } {
-  try {
-    const raw = bridge()?.appLockReveal?.();
-    if (!raw) return { ok: false, reason: "当前 App 版本不支持角色小手段" };
-    return JSON.parse(raw) as { ok: boolean; password?: string; reason?: string };
-  } catch {
-    return { ok: false, reason: "密码读取失败" };
-  }
-}
 
 /** L2 看守锁：启动壳侧轮询封锁（packages=锁机名单包名数组，until=截止毫秒）。 */
 export function focusLockStart(packages: string[], untilEpochMs: number): DeviceActionResult {
