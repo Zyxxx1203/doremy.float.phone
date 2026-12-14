@@ -55,6 +55,7 @@ assert.doesNotMatch(activity, /紧急解除/, "the app-lock screen must not expo
 assert.match(activity, /回到聊天协商/, "the lock page must offer a natural plea-for-mercy route back to the character");
 assert.match(activity, /TA 的专属小手段/, "the lock page keeps the character-flavored label");
 assert.match(activity, /紧急退出（长按后确认）/, "the owner must retain a deliberate emergency exit");
+assert.match(activity, /本次专注约定|任务目标/, "the native lock page must show the saved focus agreement and goal");
 assert.doesNotMatch(service, /紧急解除/, "native app-lock notifications must not advertise an emergency exit");
 assert.match(internal, /name: "锁应用"/, "the character-facing lock tool must retain its clear Chinese display name");
 assert.match(internal, /name: "解锁应用"/, "the character-facing unlock tool must retain its clear Chinese display name");
