@@ -197,6 +197,21 @@ export async function loadStudioWorkCover(work: StudioWork): Promise<Blob | null
     return stored?.blob ?? null;
 }
 
+/** 删除作品封面但保留作品音频与作品记录。 */
+export async function removeStudioWorkCover(workId: string): Promise<void> {
+    const works = listStudioWorks();
+    const target = works.find((work) => work.id === workId);
+    if (!target?.coverRef) return;
+    writeWorks(works.map((work) => {
+        if (work.id !== workId) return work;
+        const { coverRef: _coverRef, coverMime: _coverMime, coverPrompt: _coverPrompt, ...rest } = work;
+        return rest;
+    }));
+    const owner = `${WORK_MEDIA_OWNER}:${workId}`;
+    await releaseMediaRef(target.coverRef, owner);
+    await deleteMediaRef(target.coverRef);
+}
+
 /**
  * 把任意编码的语音转成单声道 16 位 WAV。平台克隆音色要求干声 WAV，
  * 这里只做解码和混单声道，不加任何效果。
