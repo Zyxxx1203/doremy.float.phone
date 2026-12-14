@@ -42,7 +42,7 @@ type DeviceActionBridgeLike = {
   appLockTemporaryPass?: (minutes: number) => string;
   appLockDecision?: (json: string) => string;
   appLockStatus?: () => string;
-  appLockReveal?: () => string;
+
   scheduleFocusPassCheckIn?: (json: string) => string;
   cancelFocusPassCheckIn?: (passId: string) => boolean;
   consumePendingFocusPassCheckIn?: () => string;
@@ -251,16 +251,6 @@ export function appLockStatus(): { ok: boolean; running: boolean; target?: strin
   }
 }
 
-/** 只在网页侧好感度阈值已通过后调用；锁页永远不显示这个值。 */
-export function appLockReveal(): { ok: boolean; password?: string; reason?: string } {
-  try {
-    const raw = bridge()?.appLockReveal?.();
-    if (!raw) return { ok: false, reason: "当前 App 版本不支持角色小手段" };
-    return JSON.parse(raw) as { ok: boolean; password?: string; reason?: string };
-  } catch {
-    return { ok: false, reason: "密码读取失败" };
-  }
-}
 
 /** L2 看守锁：启动壳侧轮询封锁（packages=锁机名单包名数组，until=截止毫秒）。 */
 export function focusLockStart(packages: string[], untilEpochMs: number): DeviceActionResult {
