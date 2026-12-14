@@ -87,6 +87,7 @@ class PlayfulAppLockService : Service() {
             .putString("avatar", intent?.getStringExtra("avatar") ?: prefs.getString("avatar", "") ?: "")
             .putString("style", intent?.getStringExtra("style") ?: prefs.getString("style", "{}") ?: "{}")
             .putLong("expiresAt", expiresAt)
+            .putLong("startedAt", prefs.getLong("startedAt", 0L).takeIf { it > 0L } ?: System.currentTimeMillis())
             .apply()
         if (!polling) {
             polling = true
@@ -222,6 +223,10 @@ class PlayfulAppLockService : Service() {
 
     private fun stopLock() {
         polling = false
+        val now = System.currentTimeMillis()
+        if (prefs.getBoolean("running", false) && prefs.getLong("expiresAt", 0L) in 1L..now) {
+            prefs.edit().putInt("completedSessionCount", prefs.getInt("completedSessionCount", 0) + 1).apply()
+        }
         prefs.edit()
             .putBoolean("running", false)
             .putLong("passUntil", 0L)
@@ -236,6 +241,7 @@ class PlayfulAppLockService : Service() {
             .remove("label")
             .remove("avatar")
             .remove("style")
+            .remove("startedAt")
             .apply()
         PlayfulLockActivity.dismissCurrent()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -496,24 +502,41 @@ class PlayfulAppLockService : Service() {
         }
 
         fun stop(context: Context): JSONObject {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val wasRunning = prefs.getBoolean("running", false)
+            val expiresAt = prefs.getLong("expiresAt", 0L)
+            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
+            if (wasRunning && expiresAt > now) edit.putInt("earlyReleaseCount", prefs.getInt("earlyReleaseCount", 0) + 1)
+            edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean("running", false)
-                .putLong("expiresAt", 0L)
-                .putLong("passUntil", 0L)
-                .remove("password")
-                .apply()
-            return JSONObject().put("ok", true)
+            return JSONObject().put("ok", true).put("earlyReleaseCount", prefs.getInt("earlyReleaseCount", 0))
         }
 
         fun temporaryPass(context: Context, minutes: Int): JSONObject {
             val bounded = minutes.coerceIn(1, 5)
-            context.startService(
-                Intent(context, PlayfulAppLockService::class.java)
-                    .putExtra("action", "temporary-pass")
-                    .putExtra("minutes", bounded),
-            )
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit().putInt("passCount", prefs.getInt("passCount", 0) + 1).apply()
+            context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "temporary-pass").putExtra("minutes", bounded))
             return JSONObject().put("ok", true).put("minutes", bounded)
+        }
+
+        /** 角色决策统一由原生端校验锁的归属；挑战只记录，不会自动放行。 */
+        fun decide(context: Context, characterId: String, decision: String, minutes: Int, note: String, challenge: String): JSONObject {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (!prefs.getBoolean("running", false) || prefs.getLong("expiresAt", 0L) <= now) return JSONObject().put("ok", false).put("reason", "当前没有仍在生效的应用锁")
+            if (characterId.isBlank() || prefs.getString("charId", "") != characterId) return JSONObject().put("ok", false).put("reason", "这不是你发起的应用锁，不能替别人处理")
+            if (decision !in setOf("refuse", "negotiate", "challenge", "pass", "unlock")) return JSONObject().put("ok", false).put("reason", "未知的处理方式")
+            if (decision == "challenge" && challenge.isBlank()) return JSONObject().put("ok", false).put("reason", "挑战内容不能为空")
+            prefs.edit().putString("lastDecision", decision).putString("lastDecisionNote", note.take(240))
+                .putString("challenge", if (decision == "challenge") challenge.take(240) else "").putLong("decisionAt", now).apply()
+            return when (decision) {
+                "pass" -> temporaryPass(context, minutes).put("decision", decision)
+                "unlock" -> stop(context).put("decision", decision)
+                else -> JSONObject().put("ok", true).put("decision", decision).put("note", note.take(240))
+                    .put("challenge", if (decision == "challenge") challenge.take(240) else "")
+            }
         }
 
         fun status(context: Context): JSONObject {
@@ -532,7 +555,18 @@ class PlayfulAppLockService : Service() {
                 .put("charId", p.getString("charId", "") ?: "")
                 .put("charName", p.getString("charName", "") ?: "")
                 .put("expiresAt", p.getLong("expiresAt", 0L))
+                .put("startedAt", p.getLong("startedAt", 0L))
                 .put("passUntil", p.getLong("passUntil", 0L))
+                .put("commitment", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("commitment") }.getOrDefault(""))
+                .put("taskGoal", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("taskGoal") }.getOrDefault(""))
+                .put("strictness", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("strictness", "balanced") }.getOrDefault("balanced"))
+                .put("earlyReleaseCount", p.getInt("earlyReleaseCount", 0))
+                .put("completedSessionCount", p.getInt("completedSessionCount", 0))
+                .put("passCount", p.getInt("passCount", 0))
+                .put("lastDecision", p.getString("lastDecision", "") ?: "")
+                .put("lastDecisionNote", p.getString("lastDecisionNote", "") ?: "")
+                .put("challenge", p.getString("challenge", "") ?: "")
+                .put("decisionAt", p.getLong("decisionAt", 0L))
                 .put("usageStatsAccess", usageAccess)
                 .put("accessibilityFallbackAvailable", fallbackPackage.isNotBlank())
                 .put("monitoringAvailable", usageAccess || fallbackPackage.isNotBlank())
