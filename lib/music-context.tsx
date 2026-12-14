@@ -144,6 +144,9 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             const updated = { ...track, lastPlayedAt: playedAt, playCount: Math.max(0, Number(track.playCount) || 0) + 1 };
             currentTrackRef.current = updated;
             setCurrentTrack(updated);
+            setQueueRaw((previous) => previous.map((item) => item.id === updated.id
+                ? { ...item, lastPlayedAt: playedAt, playCount: updated.playCount }
+                : item));
         });
         audio.addEventListener("loadedmetadata", () => {
             setDuration(audio.duration || 0);
