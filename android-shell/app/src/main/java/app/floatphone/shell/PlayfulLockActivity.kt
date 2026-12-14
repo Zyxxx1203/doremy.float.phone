@@ -160,7 +160,7 @@ class PlayfulLockActivity : Activity() {
             setTextColor(0xFFB7C0D3.toInt()); textSize = 13f; gravity = Gravity.CENTER
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }, matchWrap())
-        root.addView(actionButton("去找TA求情", 0xFF8976D8.toInt(), Color.WHITE) {
+        root.addView(actionButton("回到聊天协商", 0xFF8976D8.toInt(), Color.WHITE) {
             val sessionId = prefs.getString("sessionId", "") ?: ""
             val chatUrl = if (sessionId.isNotBlank()) MainActivity.SITE_URL.trimEnd('/') + "/#open-chat=" + android.net.Uri.encode(sessionId) else ""
             startActivity(Intent(this@PlayfulLockActivity, MainActivity::class.java).apply {
