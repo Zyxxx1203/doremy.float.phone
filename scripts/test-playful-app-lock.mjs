@@ -83,7 +83,7 @@ assert.match(read("custom-apps/focus-companion/index.html"), /appLockCommitment/
 assert.doesNotMatch(read("custom-apps/focus-companion/index.html"), /appLockThreshold|appLockAffection|revealAppLockPassword/, "focus companion must remove its old affinity/password workflow");
 assert.match(read("lib/custom-app-host-api.ts"), /device\.appLock\.decision/, "custom app host must route contextual decisions to the native bridge");
 assert.match(read("components/app-market/custom-app-runner.tsx"), /appLockDecision: function/, "custom app SDK must expose the app-lock decision action");
-assert.match(read("components/app-market/custom-app-runner.tsx"), /action === "device\\.appLock\\.decision"/, "custom app runner must dispatch the app-lock decision action");
+assert.match(read("components/app-market/custom-app-runner.tsx"), /action === "device\.appLock\.decision"/, "custom app runner must dispatch the app-lock decision action");
 assert.doesNotMatch(manifest, /reveal-app-lock-password|问应用锁密码/, "focus companion manifest must remove the password reveal tool");
 assert.doesNotMatch(builtin, /reveal-app-lock-password|问应用锁密码/, "built-in focus companion metadata must remove the password reveal tool");
 assert.match(manifest, /process-app-lock-request/, "focus companion manifest must expose contextual decisions");
