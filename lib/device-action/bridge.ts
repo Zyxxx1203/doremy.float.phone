@@ -230,7 +230,7 @@ export function appLockDecision(payload: { characterId: string; decision: "refus
   } catch { return { ok: false, reason: "角色协商处理失败" }; }
 }
 
-export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
+export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; passUntil?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
   try {
     const raw = bridge()?.appLockStatus?.();
     if (!raw) return { ok: false, running: false };
