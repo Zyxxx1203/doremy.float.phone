@@ -246,6 +246,73 @@ class MainActivity : AppCompatActivity() {
     private var localMusicQueue: List<LocalMusicQueueItem> = emptyList()
     private var localMusicQueueIndex = -1
     private var localMusicSession: MediaSession? = null
+    private var localMusicFocusRequest: android.media.AudioFocusRequest? = null
+    private var legacyLocalMusicFocusHeld = false
+    private var localMusicResumeAfterFocus = false
+    private val localMusicFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val player = localMusicPlayer
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                localMusicResumeAfterFocus = false
+                runCatching { if (player?.isPlaying == true) player.pause() }
+                runCatching { updateLocalMusicMediaState() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                localMusicResumeAfterFocus = player?.isPlaying == true
+                runCatching { if (player?.isPlaying == true) player.pause() }
+                runCatching { updateLocalMusicMediaState() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> runCatching { player?.setVolume(0.25f, 0.25f) }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                runCatching { player?.setVolume(1f, 1f) }
+                if (localMusicResumeAfterFocus) {
+                    localMusicResumeAfterFocus = false
+                    runCatching { if (player != null && !player.isPlaying) player.start() }
+                    runCatching { updateLocalMusicMediaState() }
+                }
+            }
+        }
+    }
+
+    private fun requestLocalMusicAudioFocus(): Boolean {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        if (localMusicFocusRequest != null || legacyLocalMusicFocusHeld) return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener(localMusicFocusListener, Handler(Looper.getMainLooper()))
+                .setWillPauseWhenDucked(false)
+                .build()
+            if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                localMusicFocusRequest = request
+                true
+            } else false
+        } else {
+            val result = audioManager.requestAudioFocus(localMusicFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            legacyLocalMusicFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            legacyLocalMusicFocusHeld
+        }
+    }
+
+    private fun abandonLocalMusicAudioFocus() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        localMusicResumeAfterFocus = false
+        val request = localMusicFocusRequest
+        localMusicFocusRequest = null
+        val legacyHeld = legacyLocalMusicFocusHeld
+        legacyLocalMusicFocusHeld = false
+        runCatching {
+            when {
+                request != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> audioManager.abandonAudioFocusRequest(request)
+                legacyHeld -> audioManager.abandonAudioFocus(localMusicFocusListener)
+            }
+        }
+    }
     private data class LocalMusicQueueItem(val path: String, val title: String, val artist: String, val album: String, val duration: Long)
     private val localMusicActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -2013,6 +2080,10 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         )
         player.setDataSource(item.path)
         player.prepare()
+        if (!requestLocalMusicAudioFocus()) {
+            player.release()
+            return
+        }
         player.start()
         player.setOnCompletionListener { playNextLocalMusicInternal(auto = true) }
         localMusicPlayer = player
@@ -2064,6 +2135,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
 
     private fun stopLocalMusicInternal() {
         releaseLocalMusicPlayer(keepMetadata = true)
+        abandonLocalMusicAudioFocus()
         runCatching { updateLocalMusicMediaState() }
         runCatching { getSystemService(NotificationManager::class.java).cancel(LOCAL_MUSIC_NOTIF_ID) }
     }
@@ -2071,6 +2143,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         runCatching { abandonCallAudioFocusInternal() }
         runCatching { unregisterReceiver(localMusicActionReceiver) }
         runCatching { releaseLocalMusicPlayer() }
+        runCatching { abandonLocalMusicAudioFocus() }
         runCatching { localMusicSession?.release(); localMusicSession = null }
         runCatching { destroySurveyAgentView() }
         HarnessAgent.stop()
