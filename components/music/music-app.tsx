@@ -24,6 +24,7 @@ import {
     type NeteasePlaylistDetail, type NeteaseUserDetail, type NeteasePlayRecord,
     type NeteaseDjRadio, type NeteaseDjProgram, type NeteaseAlbumSub, type NeteaseUserEvent,
 } from "@/lib/music-service";
+import { listStudioWorks, loadStudioWorkAudio, type StudioWork } from "@/lib/music-studio-library";
 import { clearMusicCloudSyncData } from "@/lib/chat-engine";
 import MusicCommentsPage from "./music-comments";
 import MusicStudio from "./music-studio";
@@ -308,7 +309,7 @@ export default function MusicApp({ onClose }: Props) {
                     </button>
                 </div>
                 <div className="music-header-title">
-                    {dailyView ? "每日推荐" : activePlaylist && tab === "recommend" ? "歌单详情" : tab === "overview" ? "音乐" : tab === "recommend" ? "发现" : tab === "search" ? "搜索" : tab === "mine" ? "我的" : tab === "studio" ? "音乐工作室" : "本地音乐"}
+                    {dailyView ? "每日推荐" : activePlaylist && tab === "recommend" ? "歌单详情" : tab === "overview" ? "音乐" : tab === "recommend" ? "发现" : tab === "search" ? "TA 的作品" : tab === "mine" ? "我的" : tab === "studio" ? "音乐工作室" : "本地音乐"}
                 </div>
                 <div className="music-header-right">
                     <button className="music-header-action" onClick={() => setShowSettings(true)} title="设置">
@@ -365,7 +366,7 @@ export default function MusicApp({ onClose }: Props) {
                         <div className="mo-section-head"><strong>音乐空间</strong><span>EXPLORE</span></div>
                         <div className="mo-grid">
                             {hasNetease && <button className="mo-card" onClick={() => { setTab("recommend"); setActivePlaylist(null); setDailyView(null); }}><span className="mo-icon">✦</span><b>为你推荐</b><small>每日推荐、精选歌单与排行榜</small></button>}
-                            <button className="mo-card" onClick={() => hasNetease ? setTab("search") : setShowSettings(true)}><span className="mo-icon">⌕</span><b>搜索音乐</b><small>{hasNetease ? "查找歌曲、歌手与专辑" : "配置在线服务后即可搜索"}</small></button>
+                            <button className="mo-card" onClick={() => hasNetease ? setTab("search") : setShowSettings(true)}><span className="mo-icon">⌕</span><b>TA 的作品</b><small>搜索角色创作和演唱的作品与专辑" : "配置在线服务后即可搜索"}</small></button>
                             <button className="mo-card" onClick={() => setTab("local")}><span className="mo-icon">▤</span><b>本地曲库</b><small>导入音频、播放和管理自己的音乐</small></button>
                             <button className="mo-card" onClick={() => hasNetease ? setTab("mine") : setShowSettings(true)}><span className="mo-icon">♡</span><b>我的收藏</b><small>歌单、收藏与个人音乐记录</small></button>
                             <button className="mo-card" onClick={() => setTab("studio")}><span className="mo-icon">♫</span><b>创作工作室</b><small>五种乐器、多轨录制与歌曲创作</small></button>
@@ -442,9 +443,7 @@ export default function MusicApp({ onClose }: Props) {
                 </>
             )}
 
-            {tab === "search" && hasNetease && (
-                <OnlineSearchTab player={player} formatTime={formatTime} onPlayNetease={handlePlayNetease} />
-            )}
+            {tab === "search" && <StudioWorksTab player={player} onToast={showMusicToast} />}
 
             {/* Floating buttons */}
             {tab === "local" && (
@@ -525,9 +524,9 @@ export default function MusicApp({ onClose }: Props) {
                 {hasNetease && <button className="music-tabbar-item" {...(tab === "recommend" ? { "data-active": "" } : {})} onClick={() => { setTab("recommend"); setActivePlaylist(null); setDailyView(null); }}>
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m12 2 2.7 6.1L21 11l-6.3 2.9L12 20l-2.7-6.1L3 11l6.3-2.9z" /></svg><span>发现</span>
                 </button>}
-                {hasNetease && <button className="music-tabbar-item" {...(tab === "search" ? { "data-active": "" } : {})} onClick={() => setTab("search")}>
-                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><span>搜索</span>
-                </button>}
+                <button className="music-tabbar-item" {...(tab === "search" ? { "data-active": "" } : {})} onClick={() => setTab("search")}>
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><span>作品</span>
+                </button>
                 <button className="music-tabbar-item" {...(tab === "studio" ? { "data-active": "" } : {})} onClick={() => { setTab("studio"); setActivePlaylist(null); setDailyView(null); }}>
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 18V6l12-2v12" /><circle cx="7" cy="18" r="3" /><circle cx="19" cy="16" r="3" /><path d="M4 10l12-2" /></svg><span>创作</span>
                 </button>
@@ -1260,76 +1259,89 @@ function SongList({ tracks, player, formatTime, onDelete, onPlay }: {
     );
 }
 
-// ── Online Search Tab ──
-function OnlineSearchTab({ player, formatTime, onPlayNetease }: {
+// ── Role Works Tab: the same StudioWork archive used by singing page ──
+function StudioWorksTab({ player, onToast }: {
     player: MusicControlsValue;
-    formatTime: (s: number) => string;
-    onPlayNetease: (r: NeteaseSearchResult) => void;
+    onToast: (text: string) => void;
 }) {
+    const [works, setWorks] = useState<StudioWork[]>(() => listStudioWorks());
     const [query, setQuery] = useState("");
-    const [results, setResults] = useState<NeteaseSearchResult[]>([]);
-    const [searching, setSearching] = useState(false);
+    const [loadingId, setLoadingId] = useState("");
 
-    const doSearch = async () => {
-        if (!query.trim()) return;
-        setSearching(true);
+    useEffect(() => {
+        const refresh = () => setWorks(listStudioWorks());
+        window.addEventListener("music-studio-works-updated", refresh);
+        refresh();
+        return () => window.removeEventListener("music-studio-works-updated", refresh);
+    }, []);
+
+    const filtered = works.filter((work) =>
+        [work.title, work.characterName, work.note, work.kind === "cover" ? "翻唱" : "原创"]
+            .some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
+    );
+
+    const playWork = async (work: StudioWork) => {
+        if (loadingId) return;
+        setLoadingId(work.id);
         try {
-            const r = await searchNetease(query.trim());
-            setResults(r);
-        } catch { /* ignore */ }
-        setSearching(false);
+            const blob = await loadStudioWorkAudio(work);
+            if (!blob) throw new Error("作品音频在本机媒体库中找不到。");
+            const id = `studio-${work.id}`;
+            const existing = (await loadAllTracks()).find((track) => track.id === id);
+            const track: MusicTrack = existing ? {
+                ...existing,
+                title: work.title,
+                artist: work.characterName || "TA",
+                album: "角色音乐工作室",
+                lyrics: work.lyrics || existing.lyrics,
+            } : {
+                id,
+                title: work.title,
+                artist: work.characterName || "TA",
+                album: "角色音乐工作室",
+                duration: await getAudioDuration(blob),
+                lyrics: work.lyrics,
+                liked: false,
+                addedAt: new Date(work.createdAt).toISOString(),
+            };
+            await saveTrack(track, blob);
+            player.setQueue([track, ...player.queue.filter((item) => item.id !== id)]);
+            player.playTrack(track);
+            onToast(`正在播放《${work.title}》`);
+        } catch (error) {
+            onToast(error instanceof Error ? error.message : "作品播放失败");
+        } finally {
+            setLoadingId("");
+        }
     };
 
     return (
         <div className="music-search-tab">
             <div className="music-search-bar">
-                <input
-                    className="music-search-input"
-                    placeholder="搜索歌曲、歌手..."
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && doSearch()}
-                />
-                <button className="music-search-btn" onClick={doSearch} disabled={searching} title="搜索">
-                    {searching ? (
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="music-spin">
-                            <line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
-                        </svg>
-                    ) : (
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                        </svg>
-                    )}
-                </button>
+                <input className="music-search-input" placeholder="搜索作品名或角色名…" value={query}
+                    onChange={(event) => setQuery(event.target.value)} />
+                <span style={{ padding: "0 10px", color: "var(--c-music-muted, #998da0)", fontSize: 12 }}>{filtered.length} 首</span>
             </div>
-
-            {results.length > 0 ? (
+            {filtered.length ? (
                 <div className="music-list">
-                    {results.map((r, idx) => (
-                        <div key={r.id} className="music-song" style={{ animationDelay: `${Math.min(idx * 0.04, 0.5)}s` }} onClick={() => onPlayNetease(r)}>
+                    {filtered.map((work, index) => (
+                        <div key={work.id} className="music-song" style={{ animationDelay: `${Math.min(index * 0.04, 0.5)}s` }}
+                            onClick={() => void playWork(work)}>
                             <div className="music-song-cover">
-                                {r.coverUrl ? <img src={r.coverUrl} alt="" /> : (
-                                    <div className="music-song-cover-placeholder">
-                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
-                                    </div>
-                                )}
+                                <div className="music-song-cover-placeholder"><span style={{ fontSize: 20 }}>♫</span></div>
                             </div>
                             <div className="music-song-info">
-                                <div className="music-song-title">{r.name}</div>
-                                <div className="music-song-artist">{r.artists}{r.album ? ` · ${r.album}` : ""}</div>
+                                <div className="music-song-title">{work.title}</div>
+                                <div className="music-song-artist">{work.characterName || "TA"} · {work.kind === "cover" ? "翻唱" : "原创"}</div>
                             </div>
-                            <div className="music-song-duration">{formatTime(r.duration / 1000)}</div>
+                            <div className="music-song-duration">{loadingId === work.id ? "加载中…" : new Date(work.createdAt).toLocaleDateString("zh-CN")}</div>
                         </div>
                     ))}
                 </div>
-            ) : searching ? (
-                <div className="music-empty"><div className="music-empty-text">搜索中...</div></div>
             ) : (
                 <div className="music-empty">
-                    <div className="music-empty-icon">
-                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-                    </div>
-                    <div className="music-empty-text">搜索网易云音乐</div>
+                    <div className="music-empty-icon">♫</div>
+                    <div className="music-empty-text">{query.trim() ? "没有找到匹配的作品" : "角色唱过的歌会显示在这里"}</div>
                 </div>
             )}
         </div>
