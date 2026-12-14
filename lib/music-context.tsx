@@ -7,6 +7,7 @@ import { getAudioBlob, markTrackPlayed } from "./music-storage";
 import { findPlayableMatch, getNeteaseLyrics, getNeteasePlayUrl, getNeteasePlayInfo, getNeteaseSongDetail } from "./music-service";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { registerMusicControlBridge } from "./music-control-bridge";
+import { clearWebMusicSession, updateWebMusicSession } from "./shell-music";
 
 // ── Types ──
 
@@ -448,6 +449,44 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             queue: nextQueue.length > 0 ? nextQueue : cleanTracks,
         };
     }, [playResolvedTrack, queue]);
+
+    // Keep Android's native MediaSession in sync with the actual WebView player.
+    // Position updates are sent once per second, not on every audio timeupdate event.
+    const mediaPositionSecond = Math.floor(currentTime);
+    useEffect(() => {
+        if (!currentTrack) {
+            clearWebMusicSession();
+            return;
+        }
+        updateWebMusicSession({
+            title: currentTrack.title,
+            artist: currentTrack.artist,
+            album: currentTrack.album || "",
+            durationMs: duration * 1000,
+            positionMs: mediaPositionSecond * 1000,
+            playing: isPlaying,
+        });
+    }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.album, isPlaying, duration, mediaPositionSecond]);
+
+    useEffect(() => {
+        const onNativeMediaControl = (event: Event) => {
+            const detail = (event as CustomEvent<{ action?: string; positionMs?: number }>).detail;
+            switch (detail?.action) {
+                case "play": resume(); break;
+                case "pause": pause(); break;
+                case "stop": stop(); break;
+                case "next": next(); break;
+                case "previous": prev(); break;
+                case "seek": seek(Math.max(0, Number(detail.positionMs) || 0) / 1000); break;
+                case "duck": if (audioRef.current) audioRef.current.volume = volume * 0.25; break;
+                case "unduck": if (audioRef.current) audioRef.current.volume = volume; break;
+            }
+        };
+        window.addEventListener("float-native-media-control", onNativeMediaControl);
+        return () => window.removeEventListener("float-native-media-control", onNativeMediaControl);
+    }, [resume, pause, stop, next, prev, seek, volume]);
+
+    useEffect(() => () => clearWebMusicSession(), []);
 
     useEffect(() => {
         registerMusicControlBridge({
