@@ -32,6 +32,7 @@ assert.match(service, /history\.completed\.\$charId/, "completion history must b
 assert.match(service, /history\.pass\.\$charId/, "temporary-pass history must be scoped to the lock-owning character");
 assert.match(service, /decision == "challenge"/, "challenge decisions must be persisted without auto-unlocking");
 assert.doesNotMatch(service, /fun reveal\(context: Context\)/, "native service must not expose a password reveal function");
+assert.doesNotMatch(service, /password|SecureRandom/, "native app-lock service must not generate or persist an unused password");
 assert.doesNotMatch(executor, /密码是 \$\{revealed\.password\}/, "character tools must not disclose the native lock password");
 assert.match(internal, /"给临时通行证"/, "temporary-pass tool name must be reserved in the internal tool registry");
 assert.match(executor, /这不是你发起的应用锁/, "a character must not grant a pass for another character's lock");
