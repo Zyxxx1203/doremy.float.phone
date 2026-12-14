@@ -482,7 +482,7 @@ export default function MusicPlayer() {
                     </button>
                 </div>
                 <div className="mp-top-actions">
-                    <button className="music-player-ctrl-btn mp-top-btn" onClick={togglePlayerStyle} title={playerStyle === "vinyl" ? "切换现代样式" : "切换黑胶样式"}>
+                    <button className="music-player-ctrl-btn mp-top-btn" onClick={() => view === "lyrics" ? setView("cover") : togglePlayerStyle()} title={view === "lyrics" ? "返回封面" : (playerStyle === "vinyl" ? "切换现代样式" : "切换黑胶样式")}>
                         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                             <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
                         </svg>
