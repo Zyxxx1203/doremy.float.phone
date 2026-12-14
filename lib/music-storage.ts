@@ -44,6 +44,10 @@ function runRequest<T>(req: IDBRequest<T>): Promise<T> {
     });
 }
 
+function notifyMusicLibraryUpdated(): void {
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("music-library-updated"));
+}
+
 // ── CRUD ──
 
 export async function loadAllTracks(): Promise<MusicTrack[]> {
@@ -65,6 +69,7 @@ export async function saveTrack(track: MusicTrack, audioBlob: Blob): Promise<voi
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
     });
+    notifyMusicLibraryUpdated();
 }
 
 export async function deleteTrack(trackId: string): Promise<void> {
@@ -77,6 +82,7 @@ export async function deleteTrack(trackId: string): Promise<void> {
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
     });
+    notifyMusicLibraryUpdated();
 }
 
 export async function getAudioBlob(trackId: string): Promise<Blob | null> {
@@ -99,6 +105,7 @@ export async function updateTrackMeta(trackId: string, updates: Partial<MusicTra
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
     });
+    notifyMusicLibraryUpdated();
 }
 
 export async function markTrackPlayed(trackId: string, playedAt = new Date().toISOString()): Promise<void> {
@@ -113,6 +120,7 @@ export async function markTrackPlayed(trackId: string, playedAt = new Date().toI
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
     });
+    notifyMusicLibraryUpdated();
 }
 
 export async function toggleLike(trackId: string): Promise<boolean> {
@@ -128,6 +136,7 @@ export async function toggleLike(trackId: string): Promise<boolean> {
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
     });
+    notifyMusicLibraryUpdated();
     return track.liked;
 }
 
