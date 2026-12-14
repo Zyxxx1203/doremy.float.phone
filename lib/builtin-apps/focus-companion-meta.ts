@@ -381,7 +381,7 @@ export const FOCUS_COMPANION_MANIFEST: InstalledCustomApp["manifest"] =
         {
           "id": "process-app-lock-request",
           "name": "处理应用锁申请",
-          "description": "用户申请提前离开专注时调用。先查看应用锁状态，再结合约定、已用时长、任务目标、用户当前理由、角色性格和近期提前结束/自然完成记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出挑战（只记录、不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后查看用户提交的实际结果再判断，系统不会自动验证。好感度不参与判断。",
+          "description": "用户申请提前离开专注时调用。先查看应用锁状态，再结合约定、已用时长、任务目标、用户当前理由、角色性格和该角色此前的提前结束/自然完成累计记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出挑战（只记录、不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后查看用户提交的实际结果再判断，系统不会自动验证。好感度不参与判断。",
           "parameterSchema": {
             "type": "object",
             "properties": {
@@ -637,7 +637,7 @@ export const FOCUS_COMPANION_MANIFEST: InstalledCustomApp["manifest"] =
       {
         "id": "process-app-lock-request",
         "name": "处理应用锁申请",
-        "description": "用户申请提前离开专注时调用。先查看应用锁状态，再结合约定、已用时长、任务目标、用户当前理由、角色性格和近期提前结束/自然完成记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出挑战（只记录、不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后查看用户提交的实际结果再判断，系统不会自动验证。好感度不参与判断。",
+        "description": "用户申请提前离开专注时调用。先查看应用锁状态，再结合约定、已用时长、任务目标、用户当前理由、角色性格和该角色此前的提前结束/自然完成累计记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出挑战（只记录、不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后查看用户提交的实际结果再判断，系统不会自动验证。好感度不参与判断。",
         "parameterSchema": {
           "type": "object",
           "properties": {
