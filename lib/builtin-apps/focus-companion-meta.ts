@@ -335,20 +335,9 @@ export const FOCUS_COMPANION_MANIFEST: InstalledCustomApp["manifest"] =
           "handler": "passVerdict"
         },
         {
-          "id": "reveal-app-lock-password",
-          "name": "问应用锁密码",
-          "description": "当角色自己用「锁住一个应用」锁了用户的某个应用，而用户来求密码时调用。只有当前好感度达到设定阈值才会返回密码；没到阈值会返回「还不肯告诉你」，角色应继续逗他而不是编造密码。锁页、设置页和通知里都不会显示这个密码。",
-          "parameterSchema": {
-            "type": "object",
-            "properties": {}
-          },
-          "visibility": "shared",
-          "handler": "revealAppLockPassword"
-        },
-        {
           "id": "start-app-lock",
           "name": "锁住一个应用",
-          "description": "角色主动锁住用户手机上的单个应用。app 传应用显示名或包名；可选 durationMinutes（分钟，默认 30，最多 360）。锁页展示角色留言，并提供返回对应私聊的入口；用户可申请 1-5 分钟临时通行，或输入角色通过工具告知的密码解锁。密码由系统生成且不会直接显示，角色可在好感度达到阈值后用「问应用锁密码」决定是否告知。系统关键应用会被代码层拒绝。",
+          "description": "角色主动锁住用户手机上的单个应用。app 传应用显示名或包名；可选 durationMinutes（分钟，默认 30，最多 360）。可同时写入 commitment（专注约定）、taskGoal（可观察任务目标）和 strictness（gentle/balanced/strict 监督风格）。锁页提供返回对应私聊的入口；用户申请提前离开时，你可拒绝、协商、提出挑战、给 1-5 分钟临时通行或主动解锁。好感度不参与权限判断，角色工具不再透露真实密码；系统关键应用会被代码层拒绝。",
           "parameterSchema": {
             "type": "object",
             "properties": {
@@ -356,17 +345,30 @@ export const FOCUS_COMPANION_MANIFEST: InstalledCustomApp["manifest"] =
                 "type": "string",
                 "description": "要锁的应用显示名或包名，例如 抖音 / com.ss.android.ugc.aweme"
               },
-              "threshold": {
-                "type": "number",
-                "description": "告诉密码所需的好感度阈值 0-100，不填用用户当前设置"
-              },
               "durationMinutes": {
                 "type": "number",
                 "description": "锁定时长（分钟），默认 30，最多 360，到期自动解除"
               },
               "style": {
                 "type": "object",
-                "description": "可选角色锁页主题与留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言应贴合角色个性与当下情境，避免统一台词和「表现好就奖励」等生硬奖惩话术"
+                "description": "可选角色锁页主题与留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。"
+              },
+              "commitment": {
+                "type": "string",
+                "description": "本次专注约定，例如先学习 45 分钟再休息，最多 160 字"
+              },
+              "taskGoal": {
+                "type": "string",
+                "description": "可观察的任务目标，例如完成两页笔记或做完 10 道题，最多 160 字"
+              },
+              "strictness": {
+                "type": "string",
+                "enum": [
+                  "gentle",
+                  "balanced",
+                  "strict"
+                ],
+                "description": "监督风格：gentle 温柔、balanced 平衡、strict 严格"
               }
             },
             "required": [
@@ -375,6 +377,44 @@ export const FOCUS_COMPANION_MANIFEST: InstalledCustomApp["manifest"] =
           },
           "visibility": "shared",
           "handler": "startAppLock"
+        },
+        {
+          "id": "process-app-lock-request",
+          "name": "处理应用锁申请",
+          "description": "用户申请提前离开专注时调用。先查看应用锁状态，再结合约定、已用时长、任务目标、用户当前理由、角色性格和近期提前结束/自然完成记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出挑战（只记录、不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后查看用户提交的实际结果再判断，系统不会自动验证。好感度不参与判断。",
+          "parameterSchema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "refuse",
+                  "negotiate",
+                  "challenge",
+                  "pass",
+                  "unlock"
+                ],
+                "description": "拒绝、协商、挑战、临时通行或完全解锁"
+              },
+              "minutes": {
+                "type": "number",
+                "description": "decision=pass 时的临时通行时长，1-5 分钟，默认 1"
+              },
+              "note": {
+                "type": "string",
+                "description": "判断理由或协商条件，最多 240 字"
+              },
+              "challenge": {
+                "type": "string",
+                "description": "decision=challenge 时的具体小任务；完成后需再次查看证据"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          },
+          "visibility": "shared",
+          "handler": "processAppLockRequest"
         }
       ]
     },
