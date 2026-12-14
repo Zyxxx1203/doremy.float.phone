@@ -70,7 +70,7 @@ import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCar
 import { answerAnonymousQuestion, askAnonymousQuestion, loadAnonymousQa } from "./anonymous-qa";
 import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJointFundPlanForCharacter } from "./economy/joint-fund";
 import { recordWalletBookkeeping } from "./wallet-storage";
-import { loadChatSessions, pushChatMessage, resolveSessionCharacterId } from "./chat-storage";
+import { createOrGetSession, loadChatSessions, pushChatMessage, resolveSessionCharacterId } from "./chat-storage";
 import { makeNativeToolName } from "./native-tool-name";
 import { ensureLocalMusicPermission, getLocalMusicState, listLocalMusic, listLocalMusicPage, pauseLocalMusic, playFromMusicSearch, playLocalMusic, resumeLocalMusic, setLocalMusicQueue } from "./shell-music";
 import {
@@ -2796,6 +2796,19 @@ async function executeToolboxManagementTool(call: ToolCall): Promise<ToolResult>
 
 function isAppLockToolName(name: string): boolean {
     return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证" || name === "处理应用锁申请";
+}
+
+/** 锁屏返回时始终定位到发起角色的私聊，不把群聊当作角色的求情入口。 */
+function resolveAppLockChatSessionId(characterId: string): string {
+    try {
+        const existing = loadChatSessions()
+            .filter(session => !session.isGroup && (session.characterId === characterId || session.contactId === characterId))
+            .slice()
+            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+        return existing?.id || createOrGetSession(characterId).id;
+    } catch {
+        return "";
+    }
 }
 
 /** App-lock schedule times: ISO strings, local date-time strings, and epoch ms
