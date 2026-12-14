@@ -58,7 +58,7 @@ import { loadStudioPerformances, removeStudioPerformance, saveStudioPerformance,
 import { getNeteaseLyrics, searchNetease, type NeteaseSearchResult } from "@/lib/music-service";
 import { loadApiConfigs, loadImageGenerationSettings } from "@/lib/settings-storage";
 import { useMusicPlayerOptional } from "@/lib/music-context";
-import { getAudioDuration, loadAllTracks, saveTrack, type MusicTrack } from "@/lib/music-storage";
+import { deleteTrack, getAudioDuration, loadAllTracks, saveTrack, type MusicTrack } from "@/lib/music-storage";
 import { resolveVoiceConfig, synthesizeSpeech } from "@/lib/tts-service";
 
 const COOKIE_KEY = "music-studio-haimian-config-v1";
@@ -1048,6 +1048,10 @@ export default function MusicStudioPerform({
         }
         setConfirmDeleteId("");
         setWorks((current) => current.filter((item) => item.id !== id));
+        const libraryTrackId = `studio-${id}`;
+        musicPlayer?.removeFromQueue(libraryTrackId);
+        if (musicPlayer?.currentTrack?.id === libraryTrackId) musicPlayer.stop();
+        await deleteTrack(libraryTrackId);
         await removeStudioWork(id);
     };
 
