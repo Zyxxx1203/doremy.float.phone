@@ -1,8 +1,13 @@
 /**
  * 内置「角色陪伴专注」的入口 HTML（1:1 保留 doris.focus.companion 的原始实现）。
+ *
  * 原版是按小手机自定义 App SDK（window.AiPhone）写的完整应用；内置挂载复用宿主 AiPhone 桥。
  * 本版将角色应用锁改为专注约定 + 情境判断，移除好感度门槛、密码工具与密码存储。
+ * 用户可在锁页回到发起角色的私聊协商，也始终保留原生长按确认的紧急退出。
+ *
  * 源文件：custom-apps/focus-companion/index.html（改完跑 scripts/build-focus-companion-dist.mjs 重新生成）。
+ * 本版重点：专注约定 + 角色情境判断；不再用好感度决定解锁，也不生成或透露应用锁密码。
+ * 挑战只记录任务、不自动验证；用户始终保留原生长按确认的紧急退出。
  */
 export const FOCUS_COMPANION_APP_ID = "doris.focus.companion";
 export const FOCUS_COMPANION_ENTRY_HTML = [
