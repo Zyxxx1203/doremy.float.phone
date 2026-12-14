@@ -246,6 +246,10 @@ class MainActivity : AppCompatActivity() {
     private var localMusicQueue: List<LocalMusicQueueItem> = emptyList()
     private var localMusicQueueIndex = -1
     private var localMusicSession: MediaSession? = null
+    private val localMusicProgressHandler = Handler(Looper.getMainLooper())
+    private val localMusicProgressTicker = Runnable {
+        if (localMusicPlayer?.isPlaying == true) updateLocalMusicMediaState()
+    }
     private var localMusicFocusRequest: android.media.AudioFocusRequest? = null
     private var legacyLocalMusicFocusHeld = false
     private var localMusicResumeAfterFocus = false
@@ -1958,6 +1962,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
     private fun ensureLocalMusicSession(): MediaSession {
         localMusicSession?.let { return it }
         val session = MediaSession(this, "FloatLocalMusic")
+        session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() { resumeLocalMusicInternal() }
             override fun onPause() { pauseLocalMusicInternal() }
@@ -2043,9 +2048,12 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "下一首", localMusicActionPending(ACTION_LOCAL_MUSIC_NEXT)).build())
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
         runCatching { getSystemService(NotificationManager::class.java).notify(LOCAL_MUSIC_NOTIF_ID, builder.build()) }
+        localMusicProgressHandler.removeCallbacks(localMusicProgressTicker)
+        if (playing) localMusicProgressHandler.postDelayed(localMusicProgressTicker, 1000L)
     }
 
     private fun releaseLocalMusicPlayer(keepMetadata: Boolean = false) {
+        localMusicProgressHandler.removeCallbacks(localMusicProgressTicker)
         runCatching {
             localMusicPlayer?.let { player ->
                 if (player.isPlaying) player.stop()
@@ -2141,6 +2149,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
     }
     override fun onDestroy() {
         runCatching { abandonCallAudioFocusInternal() }
+        localMusicProgressHandler.removeCallbacks(localMusicProgressTicker)
         runCatching { unregisterReceiver(localMusicActionReceiver) }
         runCatching { releaseLocalMusicPlayer() }
         runCatching { abandonLocalMusicAudioFocus() }
