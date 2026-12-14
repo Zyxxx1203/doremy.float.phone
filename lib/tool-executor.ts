@@ -70,8 +70,7 @@ import { createFamilyCardForCharacter, loadFamilyCardTransactions, loadFamilyCar
 import { answerAnonymousQuestion, askAnonymousQuestion, loadAnonymousQa } from "./anonymous-qa";
 import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJointFundPlanForCharacter } from "./economy/joint-fund";
 import { recordWalletBookkeeping } from "./wallet-storage";
-import { createOrGetSession, loadChatMessages, loadChatSessions, pushChatMessage, resolveSessionCharacterId, updateChatMessage } from "./chat-storage";
-import { readCustomAppCollection } from "./custom-app-storage";
+import { loadChatSessions, pushChatMessage, resolveSessionCharacterId } from "./chat-storage";
 import { makeNativeToolName } from "./native-tool-name";
 import { ensureLocalMusicPermission, getLocalMusicState, listLocalMusic, listLocalMusicPage, pauseLocalMusic, playFromMusicSearch, playLocalMusic, resumeLocalMusic, setLocalMusicQueue } from "./shell-music";
 import {
