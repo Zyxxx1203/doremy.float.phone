@@ -511,7 +511,11 @@ class PlayfulAppLockService : Service() {
             val charId = prefs.getString("charId", "") ?: ""
             val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
             val earlyKey = "history.early.$charId"
-            if (wasRunning && expiresAt > now && charId.isNotBlank()) edit.putInt(earlyKey, prefs.getInt(earlyKey, 0) + 1)
+            val completedKey = "history.completed.$charId"
+            if (wasRunning && charId.isNotBlank()) {
+                if (expiresAt > now) edit.putInt(earlyKey, prefs.getInt(earlyKey, 0) + 1)
+                else if (expiresAt > 0L) edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+            }
             edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
             return JSONObject().put("ok", true).put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(earlyKey, 0))
