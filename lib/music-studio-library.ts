@@ -109,6 +109,7 @@ export function listStudioWorks(): StudioWork[] {
 
 function writeWorks(works: StudioWork[]): void {
     writeJson(WORKS_KEY, works);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("music-studio-works-updated"));
 }
 
 /** 成品的扩展名：优先看响应头，其次看链接后缀；默认 mp3。 */
