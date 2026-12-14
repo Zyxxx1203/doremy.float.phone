@@ -211,7 +211,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled playful single-app password lock chosen by a character" />
+                android:value="User-enabled character-led focus app lock with a negotiated focus agreement" />
         </service>
 
         <activity
