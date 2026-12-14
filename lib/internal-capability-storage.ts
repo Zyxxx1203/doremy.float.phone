@@ -755,7 +755,10 @@ const CHARACTER_APP_LOCK_START_SCHEMA = JSON.stringify({
         apps: { type: "array", items: { type: "string" }, description: "需要同时限制的多个应用显示名或包名，最多 10 个，例如 [\"抖音\",\"微博\",\"哔哩哔哩\"]；与 app 二选一" },
         startAt: { type: "string", description: "可选定时开始时间，ISO-8601 格式，必须按用户当前本地时区解释" },
         endAt: { type: "string", description: "定时结束时间，ISO-8601 格式，必须晚于 startAt" },
-        style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。留言请结合角色个性和当下情境自然表达，不要使用统一台词，不要写成训话，也不要承诺「表现好就奖励」之类的奖惩话术。" },
+        style: { type: "object", description: "可选锁页样式与角色留言：title/subtitle/message/showAvatar/showTitle/showSubtitle/background/avatar。" },
+        commitment: { type: "string", description: "本次专注约定，例如先学习 45 分钟再休息；会记录到原生锁状态，最多 160 字" },
+        taskGoal: { type: "string", description: "本次可观察的任务目标，例如完成两页笔记/做完 10 道题；最多 160 字" },
+        strictness: { type: "string", enum: ["gentle", "balanced", "strict"], description: "监督风格：gentle 温柔、balanced 平衡、strict 严格；不是好感度" },
         durationMinutes: { type: "number", description: "立即锁定时长（分钟），默认 30，最多 360；定时锁由 startAt/endAt 决定" },
     },
 });
