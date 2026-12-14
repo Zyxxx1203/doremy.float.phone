@@ -225,7 +225,9 @@ class PlayfulAppLockService : Service() {
         polling = false
         val now = System.currentTimeMillis()
         if (prefs.getBoolean("running", false) && prefs.getLong("expiresAt", 0L) in 1L..now) {
-            prefs.edit().putInt("completedSessionCount", prefs.getInt("completedSessionCount", 0) + 1).apply()
+            val charId = prefs.getString("charId", "") ?: ""
+            val completedKey = "history.completed.$charId"
+            if (charId.isNotBlank()) prefs.edit().putInt(completedKey, prefs.getInt(completedKey, 0) + 1).apply()
         }
         prefs.edit()
             .putBoolean("running", false)
@@ -506,8 +508,10 @@ class PlayfulAppLockService : Service() {
             val now = System.currentTimeMillis()
             val wasRunning = prefs.getBoolean("running", false)
             val expiresAt = prefs.getLong("expiresAt", 0L)
+            val charId = prefs.getString("charId", "") ?: ""
             val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
-            if (wasRunning && expiresAt > now) edit.putInt("earlyReleaseCount", prefs.getInt("earlyReleaseCount", 0) + 1)
+            val earlyKey = "history.early.$charId"
+            if (wasRunning && expiresAt > now && charId.isNotBlank()) edit.putInt(earlyKey, prefs.getInt(earlyKey, 0) + 1)
             edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
             return JSONObject().put("ok", true).put("earlyReleaseCount", prefs.getInt("earlyReleaseCount", 0))
@@ -516,7 +520,9 @@ class PlayfulAppLockService : Service() {
         fun temporaryPass(context: Context, minutes: Int): JSONObject {
             val bounded = minutes.coerceIn(1, 5)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            prefs.edit().putInt("passCount", prefs.getInt("passCount", 0) + 1).apply()
+            val charId = prefs.getString("charId", "") ?: ""
+            val passKey = "history.pass.$charId"
+            if (charId.isNotBlank()) prefs.edit().putInt(passKey, prefs.getInt(passKey, 0) + 1).apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "temporary-pass").putExtra("minutes", bounded))
             return JSONObject().put("ok", true).put("minutes", bounded)
         }
@@ -546,6 +552,7 @@ class PlayfulAppLockService : Service() {
             val fallbackPackage = if (fallbackUpdatedAt > 0L && System.currentTimeMillis() - fallbackUpdatedAt <= 30_000L)
                 perception.getString("current_package", "") ?: "" else ""
             val usageAccess = hasUsageStatsAccess(context)
+            val charId = p.getString("charId", "") ?: ""
             val running = p.getBoolean("running", false) && p.getLong("expiresAt", 0L) > System.currentTimeMillis()
             return JSONObject()
                 .put("ok", true)
