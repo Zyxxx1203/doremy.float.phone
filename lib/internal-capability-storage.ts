@@ -71,6 +71,7 @@ export const RESERVED_INTERNAL_TOOL_NAMES: string[] = [
     "查看可锁应用",
     "锁应用",
     "给临时通行证",
+    "处理应用锁申请",
     "解锁应用",
     "查看应用锁",
     "告诉应用锁密码",
@@ -765,14 +766,25 @@ const CHARACTER_APP_LOCK_PASS_SCHEMA = JSON.stringify({
         minutes: { type: "number", description: "临时通行时长，1-5 分钟，默认 1 分钟" },
     },
 });
+const CHARACTER_APP_LOCK_DECISION_SCHEMA = JSON.stringify({
+    type: "object",
+    properties: {
+        decision: { type: "string", enum: ["refuse", "negotiate", "challenge", "pass", "unlock"], description: "refuse 拒绝；negotiate 协商；challenge 提出挑战但不放行；pass 临时通行；unlock 完全解锁" },
+        minutes: { type: "number", description: "decision=pass 时的临时通行时长，1-5 分钟，默认 1" },
+        note: { type: "string", description: "判断理由或协商条件，最多 240 字" },
+        challenge: { type: "string", description: "decision=challenge 时的具体小任务；后续需查看用户提交的实际结果再判断，不会自动解锁" },
+    },
+    required: ["decision"],
+});
 
 const CHARACTER_APP_LOCK_SUBTOOLS: InternalToolDefinition[] = [
     { name: "查看可锁应用", description: "当你想知道用户手机里有哪些应用可以锁时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
     { name: "锁应用", description: "用户要求锁一个或多个应用时调用。锁多个应用必须用 apps 数组（例如 [\"抖音\",\"微博\"]），不要只填 app；支持立即锁定，也支持指定 startAt/endAt 定时开始和结束；多个应用会同时限制。不要只口头答应，必须调用工具确认成功。", parameterSchema: CHARACTER_APP_LOCK_START_SCHEMA },
-    { name: "给临时通行证", description: "当你愿意暂时放用户去使用被锁应用时调用；只给 1-5 分钟，到期会自动恢复拦截。只能给自己发起的当前应用锁发放。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
+    { name: "给临时通行证", description: "仅当你已经判断可以短暂放行时调用；只给 1-5 分钟，到期自动恢复拦截。只能处理自己发起的当前应用锁。", parameterSchema: CHARACTER_APP_LOCK_PASS_SCHEMA },
+    { name: "处理应用锁申请", description: "用户申请提前离开专注时调用。先查看应用锁状态，再结合专注约定、已用时长、任务目标、角色性格、用户当前理由，以及近期提前解锁/自然完成/通行记录自主判断。decision 可选 refuse 拒绝、negotiate 协商、challenge 提出任务挑战（只记录挑战，不放行）、pass 临时通行 1-5 分钟、unlock 完全解锁。挑战完成后必须查看用户提交的实际结果再判断，不能声称系统自动验证。note 写清理由或协商条件。原生端会再次校验锁归属。", parameterSchema: CHARACTER_APP_LOCK_DECISION_SCHEMA },
     { name: "解锁应用", description: "当你决定放过用户、解除当前应用锁时调用。", parameterSchema: CHARACTER_APP_LOCK_STOP_SCHEMA },
     { name: "查看应用锁", description: "当你想知道当前是否锁着应用、锁的是哪个时调用。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
-    { name: "告诉应用锁密码", description: "当用户来求你给应用锁密码时调用；只有好感度达到用户设定阈值才会返回密码，不到阈值不要编造。", parameterSchema: CHARACTER_APP_LOCK_VIEW_SCHEMA },
+    // 旧版「告诉应用锁密码」名称保留在执行器兼容层，但不再向角色暴露。
 ];
 
 const CHARACTER_MUSIC_PERFORM_SCHEMA = JSON.stringify({
