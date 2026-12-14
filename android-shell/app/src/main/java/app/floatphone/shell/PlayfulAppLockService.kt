@@ -572,13 +572,5 @@ class PlayfulAppLockService : Service() {
                 .put("monitoringAvailable", usageAccess || fallbackPackage.isNotBlank())
         }
 
-        /** 仅由 Float 内置角色工具调用；自定义 App SDK 不暴露此接口。 */
-        fun reveal(context: Context): String {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("running", false)) return ""
-            val expiresAt = prefs.getLong("expiresAt", 0L)
-            if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) return ""
-            return prefs.getString("password", "") ?: ""
-        }
     }
 }
