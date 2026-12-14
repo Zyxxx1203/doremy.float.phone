@@ -24,7 +24,7 @@ import {
     type NeteasePlaylistDetail, type NeteaseUserDetail, type NeteasePlayRecord,
     type NeteaseDjRadio, type NeteaseDjProgram, type NeteaseAlbumSub, type NeteaseUserEvent,
 } from "@/lib/music-service";
-import { listStudioWorks, loadStudioWorkAudio, type StudioWork } from "@/lib/music-studio-library";
+import { listStudioWorks, loadStudioWorkAudio, loadStudioWorkCover, type StudioWork } from "@/lib/music-studio-library";
 import { clearMusicCloudSyncData } from "@/lib/chat-engine";
 import MusicCommentsPage from "./music-comments";
 import MusicStudio from "./music-studio";
@@ -1267,6 +1267,7 @@ function StudioWorksTab({ player, onToast }: {
     const [works, setWorks] = useState<StudioWork[]>(() => listStudioWorks());
     const [query, setQuery] = useState("");
     const [loadingId, setLoadingId] = useState("");
+    const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
 
     useEffect(() => {
         const refresh = () => setWorks(listStudioWorks());
@@ -1274,6 +1275,29 @@ function StudioWorksTab({ player, onToast }: {
         refresh();
         return () => window.removeEventListener("music-studio-works-updated", refresh);
     }, []);
+
+    useEffect(() => {
+        let disposed = false;
+        const created: string[] = [];
+        void Promise.all(works.map(async (work) => {
+            if (!work.coverRef) return [work.id, ""] as const;
+            const blob = await loadStudioWorkCover(work);
+            if (!blob) return [work.id, ""] as const;
+            const url = URL.createObjectURL(blob);
+            created.push(url);
+            return [work.id, url] as const;
+        })).then((entries) => {
+            if (disposed) {
+                created.forEach((url) => URL.revokeObjectURL(url));
+                return;
+            }
+            setCoverUrls(Object.fromEntries(entries));
+        });
+        return () => {
+            disposed = true;
+            created.forEach((url) => URL.revokeObjectURL(url));
+        };
+    }, [works]);
 
     const filtered = works.filter((work) =>
         [work.title, work.characterName, work.note, work.kind === "cover" ? "翻唱" : "原创"]
@@ -1328,7 +1352,7 @@ function StudioWorksTab({ player, onToast }: {
                         <div key={work.id} className="music-song" style={{ animationDelay: `${Math.min(index * 0.04, 0.5)}s` }}
                             onClick={() => void playWork(work)}>
                             <div className="music-song-cover">
-                                <div className="music-song-cover-placeholder"><span style={{ fontSize: 20 }}>♫</span></div>
+                                {coverUrls[work.id] ? <img src={coverUrls[work.id]} alt="" /> : <div className="music-song-cover-placeholder"><span style={{ fontSize: 20 }}>♫</span></div>}
                             </div>
                             <div className="music-song-info">
                                 <div className="music-song-title">{work.title}</div>
