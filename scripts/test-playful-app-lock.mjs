@@ -22,7 +22,6 @@ assert.match(service, /durationMinutes\.coerceIn\(1, 360\)/, "lock duration must
 assert.match(service, /durationMinutes: Int = 30/, "character app lock should default to a 30-minute session");
 assert.match(service, /expiresAt/, "native lock must persist and enforce expiry");
 assert.match(service, /passUntil/, "temporary pass must be tracked natively");
-assert.match(internal, /给临时通行证/, "characters must have a dedicated temporary-pass tool");
 assert.match(internal, /处理应用锁申请/, "characters must have a structured negotiation tool");
 assert.doesNotMatch(internal, /好感度达到设定阈值才会返回密码/, "affinity must not gate app-lock decisions");
 assert.doesNotMatch(executor, /focusAppLockThreshold|latestCharacterAffinity/, "affinity must not gate app-lock decisions");
@@ -63,7 +62,8 @@ assert.match(activity, /紧急退出（长按后确认）/, "the owner must reta
 assert.match(activity, /本次专注约定|任务目标/, "the native lock page must show the saved focus agreement and goal");
 assert.doesNotMatch(service, /紧急解除/, "native app-lock notifications must not advertise an emergency exit");
 assert.match(internal, /name: "锁应用"/, "the character-facing lock tool must retain its clear Chinese display name");
-assert.match(internal, /name: "解锁应用"/, "the character-facing unlock tool must retain its clear Chinese display name");
+assert.doesNotMatch(internal, /\{ name: "给临时通行证"/, "temporary passes must only be available through contextual decisions");
+assert.doesNotMatch(internal, /\{ name: "解锁应用"/, "full unlocks must only be available through contextual decisions");
 assert.match(activity, /updateCountdown\(\)/, "the lock screen must show remaining lock time");
 assert.doesNotMatch(activity, /输入解锁密码|tryUnlock\(\)/, "the lock page must not present an unusable password field after role password disclosure is removed");
 assert.match(main, /o\.optString\("sessionId"\)/, "the native bridge must receive the originating session id");
