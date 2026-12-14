@@ -12,12 +12,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.text.InputFilter
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -25,10 +22,8 @@ import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
 
-/** 角色应用限制互动页：角色留言、返回私聊、密码解锁与倒计时。 */
+/** 角色应用限制互动页：角色留言、返回私聊、用户应急退出与倒计时。 */
 class PlayfulLockActivity : Activity() {
-    private var input: EditText? = null
-    private var errorText: TextView? = null
     private var expiryText: TextView? = null
     private lateinit var prefs: android.content.SharedPreferences
     private var styleObj = JSONObject()
