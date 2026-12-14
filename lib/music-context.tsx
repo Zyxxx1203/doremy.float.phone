@@ -224,8 +224,6 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
         currentTrackRef.current = track;
         countedTrackRef.current = null;
-        currentTrackRef.current = track;
-        countedTrackRef.current = null;
         setCurrentTrack(track);
         setCurrentTime(0);
 
@@ -249,6 +247,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         cleanupBlobUrl();
         audio.pause();
         audio.src = url;
+        currentTrackRef.current = track;
+        countedTrackRef.current = null;
         setCurrentTrack(track);
         setCurrentTime(0);
         audio.play().catch(() => {});
