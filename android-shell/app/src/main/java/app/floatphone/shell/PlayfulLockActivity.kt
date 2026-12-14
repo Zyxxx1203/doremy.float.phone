@@ -186,6 +186,21 @@ class PlayfulLockActivity : Activity() {
         }, matchWrap().apply { topMargin = dp(12) })
         root.addView(actionButton("确认解锁", 0x332C3852, 0xFFE3E8F4.toInt(), true) { tryUnlock() },
             matchWrap().apply { topMargin = dp(9) })
+        val emergencyExit = actionButton("紧急退出（长按后确认）", 0x332C3852, 0xFFFFB6B6.toInt(), true) { }
+        emergencyExit.setOnLongClickListener {
+            android.app.AlertDialog.Builder(this@PlayfulLockActivity)
+                .setTitle("结束这次应用限制？")
+                .setMessage("这是你自己的手机。确认后会立即停止本次角色应用锁，不需要角色批准。")
+                .setNegativeButton("再坚持一下", null)
+                .setPositiveButton("确认退出") { _, _ ->
+                    PlayfulAppLockService.stop(this@PlayfulLockActivity)
+                    Toast.makeText(this@PlayfulLockActivity, "已由你本人结束限制。", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                .show()
+            true
+        }
+        root.addView(emergencyExit, matchWrap().apply { topMargin = dp(8) })
         root.addView(TextView(this).apply {
             text = "本次限制会在倒计时结束后自动解除；想提前结束，可以回到聊天和 ${charName} 商量。"
             setTextColor(0xFF9BA6BA.toInt()); textSize = 10f; gravity = Gravity.CENTER
