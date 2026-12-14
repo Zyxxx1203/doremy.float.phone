@@ -40,6 +40,7 @@ export default function MusicApp({ onClose }: Props) {
     const [tracks, setTracks] = useState<MusicTrack[]>([]);
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<TabId>("overview");
+    const [worksReturnTab, setWorksReturnTab] = useState<"overview" | "recommend">("recommend");
     const [hasNetease, setHasNetease] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const [showCssEditor, setShowCssEditor] = useState(false);
@@ -300,6 +301,7 @@ export default function MusicApp({ onClose }: Props) {
             <div className="music-header">
                 <div className="music-header-left">
                     <button className="music-header-action" onClick={() => {
+                        if (tab === "search") { setTab(worksReturnTab); return; }
                         if (dailyView) { setDailyView(null); }
                         else if (activePlaylist) { setActivePlaylist(null); }
                         else { onClose(); }
@@ -367,7 +369,7 @@ export default function MusicApp({ onClose }: Props) {
                         <div className="mo-section-head"><strong>音乐空间</strong><span>EXPLORE</span></div>
                         <div className="mo-grid">
                             {hasNetease && <button className="mo-card" onClick={() => { setTab("recommend"); setActivePlaylist(null); setDailyView(null); }}><span className="mo-icon">✦</span><b>为你推荐</b><small>每日推荐、精选歌单与排行榜</small></button>}
-                            <button className="mo-card" onClick={() => setTab("search")}><span className="mo-icon">⌕</span><b>TA 的作品</b><small>搜索角色创作和演唱的作品</small></button>
+                            <button className="mo-card" onClick={() => { setWorksReturnTab("overview"); setTab("search"); }}><span className="mo-icon">⌕</span><b>TA 的作品</b><small>搜索角色创作和演唱的作品</small></button>
                             <button className="mo-card" onClick={() => setTab("local")}><span className="mo-icon">▤</span><b>本地曲库</b><small>导入音频、播放和管理自己的音乐</small></button>
                             <button className="mo-card" onClick={() => hasNetease ? setTab("mine") : setShowSettings(true)}><span className="mo-icon">♡</span><b>我的收藏</b><small>歌单、收藏与个人音乐记录</small></button>
                             <button className="mo-card" onClick={() => setTab("studio")}><span className="mo-icon">♫</span><b>创作工作室</b><small>五种乐器、多轨录制与歌曲创作</small></button>
@@ -404,7 +406,7 @@ export default function MusicApp({ onClose }: Props) {
                     formatTime={formatTime}
                     onPlayNetease={handlePlayNetease}
                     onPlayAll={handlePlayAllNetease}
-                    onGoSearch={() => setTab("search")}
+                    onGoSearch={() => { setWorksReturnTab("recommend"); setTab("search"); }}
                     onOpenDaily={setDailyView}
                     onOpenPlaylist={setActivePlaylist}
                 />
@@ -525,9 +527,6 @@ export default function MusicApp({ onClose }: Props) {
                 {hasNetease && <button className="music-tabbar-item" {...(tab === "recommend" ? { "data-active": "" } : {})} onClick={() => { setTab("recommend"); setActivePlaylist(null); setDailyView(null); }}>
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m12 2 2.7 6.1L21 11l-6.3 2.9L12 20l-2.7-6.1L3 11l6.3-2.9z" /></svg><span>发现</span>
                 </button>}
-                <button className="music-tabbar-item" {...(tab === "search" ? { "data-active": "" } : {})} onClick={() => setTab("search")}>
-                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><span>作品</span>
-                </button>
                 <button className="music-tabbar-item" {...(tab === "studio" ? { "data-active": "" } : {})} onClick={() => { setTab("studio"); setActivePlaylist(null); setDailyView(null); }}>
                     <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 18V6l12-2v12" /><circle cx="7" cy="18" r="3" /><circle cx="19" cy="16" r="3" /><path d="M4 10l12-2" /></svg><span>创作</span>
                 </button>
