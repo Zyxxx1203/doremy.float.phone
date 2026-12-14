@@ -181,6 +181,7 @@ export default function MusicApp({ onClose }: Props) {
         e.stopPropagation();
         await deleteTrack(trackId);
         setTracks(prev => prev.filter(t => t.id !== trackId));
+        player.removeFromQueue(trackId);
         if (player.currentTrack?.id === trackId) player.stop();
     };
 
