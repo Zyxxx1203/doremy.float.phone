@@ -9,6 +9,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -1407,6 +1408,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             )
         }
         pruneCachedSharedVideos()
+        runCatching { AutoBackupScheduler.ensureScheduled(this) }
         installNativeCrashRecorder()
 
         // If the previous launch never reached a successful main-page load, start in
@@ -3928,6 +3930,47 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
             runCatching { synchronized(session) { session.stream.close() } }
             session.uri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
             session.file?.delete()
+        }
+
+        /** 只清理自动备份文件（ai-phone-backup-auto-*），保留最近 keep 份；手动备份不碰。 */
+        @JavascriptInterface
+        fun pruneAutoBackups(keep: Int): Int {
+            if (!isTrustedShellPage()) return 0
+            val keepCount = keep.coerceIn(1, 10)
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    val projection = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
+                    val selection = "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+                    val args = arrayOf("ai-phone-backup-auto-%")
+                    val order = "${MediaStore.Downloads.DATE_ADDED} ASC"
+                    val entries = mutableListOf<Pair<Long, String>>()
+                    contentResolver.query(collection, projection, selection, args, order)?.use { cursor ->
+                        val idIndex = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                        val nameIndex = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                        while (cursor.moveToNext()) entries.add(cursor.getLong(idIndex) to cursor.getString(nameIndex))
+                    }
+                    if (entries.size <= keepCount) return@runCatching 0
+                    var deleted = 0
+                    for ((id, _) in entries.dropLast(keepCount)) {
+                        val uri = ContentUris.withAppendedId(collection, id)
+                        if (contentResolver.delete(uri, null, null) > 0) deleted += 1
+                    }
+                    deleted
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val files = (dir.listFiles() ?: emptyArray())
+                        .filter { it.isFile && it.name.startsWith("ai-phone-backup-auto-") && it.name.endsWith(".zip") }
+                        .sortedBy { it.lastModified() }
+                    if (files.size <= keepCount) return@runCatching 0
+                    var deleted = 0
+                    for (file in files.dropLast(keepCount)) {
+                        if (file.delete()) deleted += 1
+                    }
+                    deleted
+                }
+            }.getOrDefault(0)
         }
 
         /**
