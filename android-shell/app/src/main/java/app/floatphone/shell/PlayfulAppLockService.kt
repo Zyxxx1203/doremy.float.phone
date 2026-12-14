@@ -280,7 +280,11 @@ class PlayfulAppLockService : Service() {
             if (!prefs.getBoolean("running", false)) return
             val expiresAt = prefs.getLong("expiresAt", 0L)
             if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) {
-                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).apply()
+                val charId = prefs.getString("charId", "") ?: ""
+                val completedKey = "history.completed.$charId"
+                val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L)
+                if (charId.isNotBlank()) edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                edit.remove("startedAt").apply()
                 return
             }
             if (instance != null) return
