@@ -3332,11 +3332,6 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "角色协商处理失败").toString() }
 
         @JavascriptInterface
-        fun appLockTemporaryPass(minutes: Int): String =
-            if (isTrustedShellPage()) PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
-            else JSONObject().put("ok", false).put("reason", "untrusted").toString()
-
-        @JavascriptInterface
         fun appLockStatus(): String =
             if (isTrustedShellPage()) PlayfulAppLockService.status(this@MainActivity).toString()
             else JSONObject().put("ok", false).put("reason", "untrusted").toString()
