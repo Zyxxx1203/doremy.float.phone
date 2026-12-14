@@ -40,6 +40,7 @@ type DeviceActionBridgeLike = {
   appLockScheduleCancel?: (id: string) => boolean;
   appLockStop?: () => string;
   appLockTemporaryPass?: (minutes: number) => string;
+  appLockDecision?: (json: string) => string;
   appLockStatus?: () => string;
   appLockReveal?: () => string;
   scheduleFocusPassCheckIn?: (json: string) => string;
@@ -222,6 +223,14 @@ export function appLockStop(): DeviceActionResult {
   }
 }
 
+export function appLockDecision(payload: { characterId: string; decision: "refuse" | "negotiate" | "challenge" | "pass" | "unlock"; minutes?: number; note?: string; challenge?: string }): DeviceActionResult {
+  try {
+    const raw = bridge()?.appLockDecision?.(JSON.stringify(payload));
+    if (raw === undefined) return { ok: false, reason: "当前 App 版本不支持角色协商解锁" };
+    return parseResult(raw, "角色协商处理失败");
+  } catch { return { ok: false, reason: "角色协商处理失败" }; }
+}
+
 export function appLockTemporaryPass(minutes: number): DeviceActionResult {
   try {
     const raw = bridge()?.appLockTemporaryPass?.(Math.max(1, Math.min(5, Math.round(minutes))));
@@ -232,11 +241,11 @@ export function appLockTemporaryPass(minutes: number): DeviceActionResult {
   }
 }
 
-export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
+export function appLockStatus(): { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean } {
   try {
     const raw = bridge()?.appLockStatus?.();
     if (!raw) return { ok: false, running: false };
-    return JSON.parse(raw) as { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean };
+    return JSON.parse(raw) as { ok: boolean; running: boolean; target?: string; label?: string; charId?: string; expiresAt?: number; startedAt?: number; commitment?: string; taskGoal?: string; strictness?: string; earlyReleaseCount?: number; completedSessionCount?: number; passCount?: number; lastDecision?: string; lastDecisionNote?: string; challenge?: string; decisionAt?: number; usageStatsAccess?: boolean; accessibilityFallbackAvailable?: boolean; monitoringAvailable?: boolean };
   } catch {
     return { ok: false, running: false };
   }
