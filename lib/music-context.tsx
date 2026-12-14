@@ -95,6 +95,8 @@ function persistQueue(q: MusicTrack[]): void {
 export function MusicProvider({ children }: { children: ReactNode }) {
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const blobUrlRef = useRef<string | null>(null);
+    const currentTrackRef = useRef<MusicTrack | null>(null);
+    const countedTrackRef = useRef<string | null>(null);
 
     const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -124,6 +126,17 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
         audio.addEventListener("timeupdate", () => {
             setCurrentTime(audio.currentTime);
+            const track = currentTrackRef.current;
+            if (!track || countedTrackRef.current === track.id || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+            // Count a real listen once per playback session: half the track, capped at 30s.
+            const threshold = Math.min(30, Math.max(3, audio.duration * 0.5));
+            if (audio.currentTime < threshold) return;
+            countedTrackRef.current = track.id;
+            const playedAt = new Date().toISOString();
+            void markTrackPlayed(track.id, playedAt).catch(() => undefined);
+            const updated = { ...track, lastPlayedAt: playedAt, playCount: Math.max(0, Number(track.playCount) || 0) + 1 };
+            currentTrackRef.current = updated;
+            setCurrentTrack(updated);
         });
         audio.addEventListener("loadedmetadata", () => {
             setDuration(audio.duration || 0);
@@ -207,11 +220,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             const url = URL.createObjectURL(blob);
             blobUrlRef.current = url;
             audio.src = url;
-            const playedAt = new Date().toISOString();
-            void markTrackPlayed(track.id, playedAt).catch(() => undefined);
-            track = { ...track, lastPlayedAt: playedAt };
         }
 
+        currentTrackRef.current = track;
+        countedTrackRef.current = null;
+        currentTrackRef.current = track;
+        countedTrackRef.current = null;
         setCurrentTrack(track);
         setCurrentTime(0);
 
@@ -308,6 +322,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             audio.currentTime = 0;
         }
         cleanupBlobUrl();
+        currentTrackRef.current = null;
+        countedTrackRef.current = null;
         setCurrentTrack(null);
         setIsPlaying(false);
         setCurrentTime(0);
