@@ -114,6 +114,7 @@ import {
   runCustomAppDeviceLockScheduleCancel,
   runCustomAppScheduledFocusConsume,
   runCustomAppAppLockStart,
+  runCustomAppAppLockDecision,
   runCustomAppAppLockStop,
   runCustomAppAppLockStatus,
   runCustomAppFocusOverlayUpdate,
@@ -2029,6 +2030,10 @@ export function CustomAppRunner({
     if (action === "device.appLock.start") {
       requirePermission("device.assist");
       return runCustomAppAppLockStart(app, record);
+    }
+    if (action === "device.appLock.decision") {
+      requirePermission("device.assist");
+      return runCustomAppAppLockDecision(app, record);
     }
     if (action === "device.appLock.stop") {
       requirePermission("device.assist");
