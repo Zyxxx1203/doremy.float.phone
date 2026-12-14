@@ -109,6 +109,7 @@ export function listStudioWorks(): StudioWork[] {
 
 function writeWorks(works: StudioWork[]): void {
     writeJson(WORKS_KEY, works);
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("music-studio-works-updated"));
 }
 
 /** 成品的扩展名：优先看响应头，其次看链接后缀；默认 mp3。 */
@@ -195,6 +196,20 @@ export async function loadStudioWorkCover(work: StudioWork): Promise<Blob | null
     if (!work.coverRef) return null;
     const stored = await loadMediaBlob(work.coverRef);
     return stored?.blob ?? null;
+}
+
+/** 删除作品封面但保留作品音频与作品记录。 */
+export async function removeStudioWorkCover(workId: string): Promise<void> {
+    const works = listStudioWorks();
+    const target = works.find((work) => work.id === workId);
+    if (!target?.coverRef) return;
+    writeWorks(works.map((work) => {
+        if (work.id !== workId) return work;
+        return { ...work, coverRef: undefined, coverMime: undefined, coverPrompt: undefined };
+    }));
+    const owner = `${WORK_MEDIA_OWNER}:${workId}`;
+    await releaseMediaRef(target.coverRef, owner);
+    await deleteMediaRef(target.coverRef);
 }
 
 /**

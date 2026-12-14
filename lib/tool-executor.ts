@@ -2800,17 +2800,17 @@ function isAppLockToolName(name: string): boolean {
     return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证";
 }
 
-/** 好感度阈值优先读专注 APP 的角色应用限制设置；没装/没设置时用默认 60。 */
+/** 角色主动解锁/透露密码的好感度门槛：沿用专注 APP 配置，但最低提高到 80。 */
 function focusAppLockThreshold(): number {
     try {
         const rows = readCustomAppCollection(FOCUS_COMPANION_APP_ID, "settings");
         const row = rows[rows.length - 1];
         const data = row && typeof row.data === "object" && row.data ? row.data as Record<string, unknown> : {};
         const rule = data.appLock && typeof data.appLock === "object" ? data.appLock as Record<string, unknown> : {};
-        const value = Number(rule.threshold ?? data.appLockThreshold ?? 60);
-        return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 60;
+        const value = Number(rule.threshold ?? data.appLockThreshold ?? 80);
+        return Number.isFinite(value) ? Math.max(80, Math.min(100, value)) : 80;
     } catch {
-        return 60;
+        return 80;
     }
 }
 
@@ -2882,6 +2882,9 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             const status = appLockStatus();
             if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
             if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人发通行证");
+            const threshold = focusAppLockThreshold();
+            const score = latestCharacterAffinity(characterId);
+            if (score < threshold) return { name: call.name, success: true, data: `当前好感度 ${score}，低于给予临时通行需要的 ${threshold}，暂时不能放行。`, userNotice: "TA 觉得还没到放你出去的时候" };
             const minutes = Math.max(1, Math.min(5, Number(call.args?.minutes) || 1));
             const result = appLockTemporaryPass(minutes);
             if (!result.ok) throw new Error(result.reason || "临时通行证发放失败");
@@ -2891,6 +2894,9 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             const status = appLockStatus();
             if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
             if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人解除");
+            const threshold = focusAppLockThreshold();
+            const score = latestCharacterAffinity(characterId);
+            if (score < threshold) return { name: call.name, success: true, data: `当前好感度 ${score}，低于主动解锁需要的 ${threshold}，暂时不能解除应用锁。`, userNotice: "TA 还不愿意主动给你解锁" };
             const result = appLockStop();
             if (!result.ok) throw new Error(result.reason || "解锁失败");
             return { name: call.name, success: true, data: "已解除当前应用锁", userNotice: "把应用锁解除了" };
@@ -4414,6 +4420,8 @@ function formatMusicTrackForTool(track: MusicTrack): Record<string, unknown> {
         album: track.album,
         duration: Math.round(track.duration || 0),
         liked: track.liked,
+        playCount: Math.max(0, Number(track.playCount) || 0),
+        lastPlayedAt: track.lastPlayedAt || null,
     };
 }
 

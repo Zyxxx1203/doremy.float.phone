@@ -7,6 +7,7 @@ import { getAudioBlob, markTrackPlayed } from "./music-storage";
 import { findPlayableMatch, getNeteaseLyrics, getNeteasePlayUrl, getNeteasePlayInfo, getNeteaseSongDetail } from "./music-service";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 import { registerMusicControlBridge } from "./music-control-bridge";
+import { clearWebMusicSession, updateWebMusicSession } from "./shell-music";
 
 // ── Types ──
 
@@ -95,6 +96,10 @@ function persistQueue(q: MusicTrack[]): void {
 export function MusicProvider({ children }: { children: ReactNode }) {
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const blobUrlRef = useRef<string | null>(null);
+    const currentTrackRef = useRef<MusicTrack | null>(null);
+    const countedTrackRef = useRef<string | null>(null);
+    const listenedSecondsRef = useRef(0);
+    const lastObservedTimeRef = useRef(0);
 
     const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -124,6 +129,25 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
         audio.addEventListener("timeupdate", () => {
             setCurrentTime(audio.currentTime);
+            const observedTime = audio.currentTime;
+            const delta = observedTime - lastObservedTimeRef.current;
+            if (delta > 0 && delta <= 3.5) listenedSecondsRef.current += delta;
+            lastObservedTimeRef.current = observedTime;
+            const track = currentTrackRef.current;
+            if (!track || countedTrackRef.current === track.id || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+            // Count once after genuinely listening to half the song, capped at 30 seconds.
+            // Large jumps caused by seeking do not add to listened time.
+            const threshold = Math.min(30, Math.max(3, audio.duration * 0.5));
+            if (listenedSecondsRef.current < threshold) return;
+            countedTrackRef.current = track.id;
+            const playedAt = new Date().toISOString();
+            void markTrackPlayed(track.id, playedAt).catch(() => undefined);
+            const updated = { ...track, lastPlayedAt: playedAt, playCount: Math.max(0, Number(track.playCount) || 0) + 1 };
+            currentTrackRef.current = updated;
+            setCurrentTrack(updated);
+            setQueueRaw((previous) => previous.map((item) => item.id === updated.id
+                ? { ...item, lastPlayedAt: playedAt, playCount: updated.playCount }
+                : item));
         });
         audio.addEventListener("loadedmetadata", () => {
             setDuration(audio.duration || 0);
@@ -131,8 +155,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         audio.addEventListener("ended", () => {
             handleTrackEnd();
         });
-        audio.addEventListener("pause", () => setIsPlaying(false));
-        audio.addEventListener("play", () => setIsPlaying(true));
+        audio.addEventListener("pause", () => { lastObservedTimeRef.current = audio.currentTime; setIsPlaying(false); });
+        audio.addEventListener("play", () => { lastObservedTimeRef.current = audio.currentTime; setIsPlaying(true); });
 
         return () => {
             audio.pause();
@@ -207,11 +231,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             const url = URL.createObjectURL(blob);
             blobUrlRef.current = url;
             audio.src = url;
-            const playedAt = new Date().toISOString();
-            void markTrackPlayed(track.id, playedAt).catch(() => undefined);
-            track = { ...track, lastPlayedAt: playedAt };
         }
 
+        currentTrackRef.current = track;
+        countedTrackRef.current = null;
+        listenedSecondsRef.current = 0;
+        lastObservedTimeRef.current = 0;
         setCurrentTrack(track);
         setCurrentTime(0);
 
@@ -235,6 +260,10 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         cleanupBlobUrl();
         audio.pause();
         audio.src = url;
+        currentTrackRef.current = track;
+        countedTrackRef.current = null;
+        listenedSecondsRef.current = 0;
+        lastObservedTimeRef.current = 0;
         setCurrentTrack(track);
         setCurrentTime(0);
         audio.play().catch(() => {});
@@ -308,6 +337,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             audio.currentTime = 0;
         }
         cleanupBlobUrl();
+        currentTrackRef.current = null;
+        countedTrackRef.current = null;
         setCurrentTrack(null);
         setIsPlaying(false);
         setCurrentTime(0);
@@ -418,6 +449,44 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             queue: nextQueue.length > 0 ? nextQueue : cleanTracks,
         };
     }, [playResolvedTrack, queue]);
+
+    // Keep Android's native MediaSession in sync with the actual WebView player.
+    // Position updates are sent once per second, not on every audio timeupdate event.
+    const mediaPositionSecond = Math.floor(currentTime);
+    useEffect(() => {
+        if (!currentTrack) {
+            clearWebMusicSession();
+            return;
+        }
+        updateWebMusicSession({
+            title: currentTrack.title,
+            artist: currentTrack.artist,
+            album: currentTrack.album || "",
+            durationMs: duration * 1000,
+            positionMs: mediaPositionSecond * 1000,
+            playing: isPlaying,
+        });
+    }, [currentTrack?.id, currentTrack?.title, currentTrack?.artist, currentTrack?.album, isPlaying, duration, mediaPositionSecond]);
+
+    useEffect(() => {
+        const onNativeMediaControl = (event: Event) => {
+            const detail = (event as CustomEvent<{ action?: string; positionMs?: number }>).detail;
+            switch (detail?.action) {
+                case "play": resume(); break;
+                case "pause": pause(); break;
+                case "stop": stop(); break;
+                case "next": next(); break;
+                case "previous": prev(); break;
+                case "seek": seek(Math.max(0, Number(detail.positionMs) || 0) / 1000); break;
+                case "duck": if (audioRef.current) audioRef.current.volume = volume * 0.25; break;
+                case "unduck": if (audioRef.current) audioRef.current.volume = volume; break;
+            }
+        };
+        window.addEventListener("float-native-media-control", onNativeMediaControl);
+        return () => window.removeEventListener("float-native-media-control", onNativeMediaControl);
+    }, [resume, pause, stop, next, prev, seek, volume]);
+
+    useEffect(() => () => clearWebMusicSession(), []);
 
     useEffect(() => {
         registerMusicControlBridge({
