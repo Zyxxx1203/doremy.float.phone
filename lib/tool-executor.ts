@@ -41,7 +41,7 @@ import {
     loadPerceptionStatus,
     markQueryPerformed,
 } from "./perception";
-import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStop, appLockTemporaryPass, appLockStatus, appLockReveal } from "./device-action";
+import { notifyDeviceAction, runDeviceAction, listInstalledApps, appLockStart, appLockSchedule, appLockStatus, appLockDecision } from "./device-action";
 import { renderWidgetHtml, injectWidgetCss } from "./widget/template";
 import { canGenerateAvatar, generateWidgetAvatar } from "./widget/avatar";
 import { loadWidgetConfig, saveWidgetData, loadWidgetData, loadWidgetProfiles, loadWidgetProfileData, saveWidgetProfileData } from "./widget/storage";
@@ -72,7 +72,6 @@ import { depositToJointFund, loadJointFundTransactions, loadJointFunds, setJoint
 import { recordWalletBookkeeping } from "./wallet-storage";
 import { createOrGetSession, loadChatMessages, loadChatSessions, pushChatMessage, resolveSessionCharacterId, updateChatMessage } from "./chat-storage";
 import { readCustomAppCollection } from "./custom-app-storage";
-import { FOCUS_COMPANION_APP_ID } from "./builtin-apps/focus-companion-meta";
 import { makeNativeToolName } from "./native-tool-name";
 import { ensureLocalMusicPermission, getLocalMusicState, listLocalMusic, listLocalMusicPage, pauseLocalMusic, playFromMusicSearch, playLocalMusic, resumeLocalMusic, setLocalMusicQueue } from "./shell-music";
 import {
@@ -2797,58 +2796,7 @@ async function executeToolboxManagementTool(call: ToolCall): Promise<ToolResult>
 }
 
 function isAppLockToolName(name: string): boolean {
-    return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证";
-}
-
-/** 角色主动解锁/透露密码的好感度门槛：沿用专注 APP 配置，但最低提高到 80。 */
-function focusAppLockThreshold(): number {
-    try {
-        const rows = readCustomAppCollection(FOCUS_COMPANION_APP_ID, "settings");
-        const row = rows[rows.length - 1];
-        const data = row && typeof row.data === "object" && row.data ? row.data as Record<string, unknown> : {};
-        const rule = data.appLock && typeof data.appLock === "object" ? data.appLock as Record<string, unknown> : {};
-        const value = Number(rule.threshold ?? data.appLockThreshold ?? 80);
-        return Number.isFinite(value) ? Math.max(80, Math.min(100, value)) : 80;
-    } catch {
-        return 80;
-    }
-}
-
-/** 锁屏返回时始终定位到发起角色的私聊，不把群聊当作角色的求情入口。 */
-function resolveAppLockChatSessionId(characterId: string): string {
-    try {
-        const existing = loadChatSessions()
-            .filter(session => !session.isGroup && (session.characterId === characterId || session.contactId === characterId))
-            .slice()
-            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
-        return existing?.id || createOrGetSession(characterId).id;
-    } catch {
-        return "";
-    }
-}
-
-/** 从该角色最近的私聊消息里读 [好感度:N]；专注 APP 的应用限制使用同一套判定。 */
-function latestCharacterAffinity(characterId: string): number {
-    try {
-        const sessions = loadChatSessions()
-            .filter(session => !session.isGroup && (session.characterId === characterId || session.contactId === characterId))
-            .slice()
-            .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-        for (const session of sessions) {
-            const messages = loadChatMessages(session.id).slice(-80);
-            for (let index = messages.length - 1; index >= 0; index -= 1) {
-                const message = messages[index];
-                if (message.role !== "assistant") continue;
-                const stateValue = (message.stateValues || []).find(item => String(item.name || "").includes("好感度"));
-                if (stateValue && Number.isFinite(Number(stateValue.value))) {
-                    return Math.max(0, Math.min(100, Number(stateValue.value)));
-                }
-                const match = String(message.content || "").match(/\[好感度[:：]\s*(\d{1,3})\]/);
-                if (match) return Math.max(0, Math.min(100, Number(match[1]) || 0));
-            }
-        }
-    } catch { /* 读不到就按 0 处理，宁可不给密码 */ }
-    return 0;
+    return name === "查看可锁应用" || name === "锁应用" || name === "解锁应用" || name === "查看应用锁" || name === "告诉应用锁密码" || name === "给临时通行证" || name === "处理应用锁申请";
 }
 
 /** App-lock schedule times: ISO strings, local date-time strings, and epoch ms
@@ -2878,28 +2826,21 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             if (!result.ok) throw new Error(result.reason || "读不到应用列表");
             return { name: call.name, success: true, data: result.apps.slice(0, 100).map(a => `${a.label} (${a.package})`).join("\n"), userNotice: "看了看可以锁的应用" };
         }
-        if (call.name === "给临时通行证") {
+        if (call.name === "处理应用锁申请" || call.name === "给临时通行证" || call.name === "解锁应用") {
             const status = appLockStatus();
             if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
-            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人发通行证");
-            const threshold = focusAppLockThreshold();
-            const score = latestCharacterAffinity(characterId);
-            if (score < threshold) return { name: call.name, success: true, data: `当前好感度 ${score}，低于给予临时通行需要的 ${threshold}，暂时不能放行。`, userNotice: "TA 觉得还没到放你出去的时候" };
+            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人处理");
+            const legacyDecision = call.name === "给临时通行证" ? "pass" : call.name === "解锁应用" ? "unlock" : "";
+            const decision = legacyDecision || String(call.args?.decision || "");
+            if (!["refuse", "negotiate", "challenge", "pass", "unlock"].includes(decision)) throw new Error("decision 必须是 refuse、negotiate、challenge、pass 或 unlock");
             const minutes = Math.max(1, Math.min(5, Number(call.args?.minutes) || 1));
-            const result = appLockTemporaryPass(minutes);
-            if (!result.ok) throw new Error(result.reason || "临时通行证发放失败");
-            return { name: call.name, success: true, data: `已给用户 ${minutes} 分钟临时通行时间，到期后会自动恢复拦截。`, userNotice: `${character?.name || "TA"} 给了你 ${minutes} 分钟通行时间` };
-        }
-        if (call.name === "解锁应用") {
-            const status = appLockStatus();
-            if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
-            if (status.charId !== characterId) throw new Error("这不是你发起的应用锁，不能替别人解除");
-            const threshold = focusAppLockThreshold();
-            const score = latestCharacterAffinity(characterId);
-            if (score < threshold) return { name: call.name, success: true, data: `当前好感度 ${score}，低于主动解锁需要的 ${threshold}，暂时不能解除应用锁。`, userNotice: "TA 还不愿意主动给你解锁" };
-            const result = appLockStop();
-            if (!result.ok) throw new Error(result.reason || "解锁失败");
-            return { name: call.name, success: true, data: "已解除当前应用锁", userNotice: "把应用锁解除了" };
+            const note = String(call.args?.note || "").trim().slice(0, 240);
+            const challenge = String(call.args?.challenge || "").trim().slice(0, 240);
+            if (decision === "challenge" && !challenge) throw new Error("提出挑战时必须写明具体任务");
+            const result = appLockDecision({ characterId, decision: decision as "refuse" | "negotiate" | "challenge" | "pass" | "unlock", minutes, note, challenge });
+            if (!result.ok) throw new Error(result.reason || "应用锁申请处理失败");
+            const labels: Record<string, string> = { refuse: "拒绝了这次申请", negotiate: "提出了新的协商条件", challenge: "提出了一个小挑战；完成后还要根据实际结果再次判断", pass: `给了 ${minutes} 分钟临时通行`, unlock: "决定结束这次应用限制" };
+            return { name: call.name, success: true, data: `${labels[decision]}。${note}${decision === "challenge" ? `\n挑战：${challenge}\n注意：系统没有自动验证挑战结果；用户后续提交结果后，你需要根据对话中的实际证据再次判断。` : ""}`, userNotice: decision === "pass" ? `${character?.name || "TA"} 给了你 ${minutes} 分钟通行时间` : decision === "unlock" ? "角色解除了应用锁" : undefined };
         }
         if (call.name === "查看应用锁") {
             const status = appLockStatus();
@@ -2908,31 +2849,10 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             const monitorNote = status.monitoringAvailable === false
                 ? "；但前台应用监测权限不可用，自动拦截可能失效，请检查使用情况访问或无障碍服务"
                 : "";
-            return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}`, userNotice: "看了一眼应用锁" };
+            return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}\n专注约定：${status.commitment || "未填写"}\n任务目标：${status.taskGoal || "未填写"}\n监督风格：${status.strictness || "balanced"}\n历史记录：提前结束 ${status.earlyReleaseCount || 0} 次，自然完成 ${status.completedSessionCount || 0} 次，临时通行 ${status.passCount || 0} 次。\n最近决定：${status.lastDecision || "暂无"} ${status.lastDecisionNote || ""}${status.challenge ? `\n当前挑战：${status.challenge}` : ""}`, userNotice: "看了一眼应用锁" };
         }
         if (call.name === "告诉应用锁密码") {
-            const status = appLockStatus();
-            if (!status.ok || !status.running) throw new Error("现在没有应用锁在生效");
-            if (status.charId !== characterId) throw new Error("这个应用锁不是你下的");
-            const threshold = focusAppLockThreshold();
-            const score = latestCharacterAffinity(characterId);
-            if (score < threshold) {
-                return {
-                    name: call.name,
-                    success: true,
-                    data: `当前好感度 ${score}，低于告诉密码需要的 ${threshold}，暂时不能告知密码。`,
-                    userNotice: "TA 现在还不肯告诉你密码",
-                };
-            }
-            const revealed = appLockReveal();
-            if (!revealed.ok || !revealed.password) throw new Error(revealed.reason || "密码读取失败");
-            return {
-                name: call.name,
-                success: true,
-                data: `密码是 ${revealed.password}。只在私聊里告诉用户，不要公开，也不要在锁页/设置里展示。`,
-                userNotice: "TA 把密码悄悄告诉你了",
-                persistToHistory: false,
-            };
+            return { name: call.name, success: true, data: "角色不再通过聊天透露真实密码。请使用「处理应用锁申请」进行拒绝、协商、挑战、临时通行或主动解锁。", userNotice: "角色会通过协商处理申请，不再直接透露密码" };
         }
         // 使用时长规则在原生层按触发应用锁定；显式多应用工具仍走 appLockStart 的多目标路径。
         const requested = (Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app])
@@ -2963,7 +2883,13 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
         const uniqueApps = [...new Map(selected.filter(Boolean).map(app => [app!.package, app!])).values()];
         const targets = uniqueApps.map(app => app.package);
         const labels = Object.fromEntries(uniqueApps.map(app => [app.package, app.label]));
-        const style = call.args?.style && typeof call.args.style === "object" ? call.args.style : {};
+        const rawStyle = call.args?.style && typeof call.args.style === "object" ? call.args.style as Record<string, unknown> : {};
+        const style = {
+            ...rawStyle,
+            commitment: String(call.args?.commitment || rawStyle.commitment || "").trim().slice(0, 160),
+            taskGoal: String(call.args?.taskGoal || rawStyle.taskGoal || "").trim().slice(0, 160),
+            strictness: ["gentle", "balanced", "strict"].includes(String(call.args?.strictness || rawStyle.strictness)) ? String(call.args?.strictness || rawStyle.strictness) : "balanced",
+        };
         const sessionId = resolveAppLockChatSessionId(characterId);
         const durationMinutes = Math.max(1, Math.min(360, Number(call.args?.durationMinutes) || 30));
         const startAtRaw = call.args?.startAt, endAtRaw = call.args?.endAt;
@@ -2990,7 +2916,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
         });
         if (!result.ok) throw new Error(result.reason || "锁应用失败");
         const names = uniqueApps.map(app => app.label).join("、");
-        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。密码由系统生成；用户可以返回与你的私聊，申请临时通行或询问解锁密码。`, userNotice: `已为「${names}」开启使用限制` };
+        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。系统生成的密码不会通过角色聊天透露；用户可以返回与你的私聊协商处理。`, userNotice: `已为「${names}」开启使用限制` };
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }
