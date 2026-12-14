@@ -509,22 +509,34 @@ class PlayfulAppLockService : Service() {
                 .put("targets", JSONArray(normalized))
         }
 
-        fun stop(context: Context): JSONObject {
+        fun stop(context: Context, source: String = "user"): JSONObject {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
             val wasRunning = prefs.getBoolean("running", false)
             val expiresAt = prefs.getLong("expiresAt", 0L)
             val charId = prefs.getString("charId", "") ?: ""
             val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
-            val earlyKey = "history.early.$charId"
+            val userEarlyKey = "history.user_early.$charId"
+            val roleUnlockKey = "history.role_unlock.$charId"
+            val emergencyKey = "history.emergency.$charId"
             val completedKey = "history.completed.$charId"
             if (wasRunning && charId.isNotBlank()) {
-                if (expiresAt > now) edit.putInt(earlyKey, prefs.getInt(earlyKey, 0) + 1)
-                else if (expiresAt > 0L) edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                if (expiresAt > now) {
+                    when (source) {
+                        "role" -> edit.putInt(roleUnlockKey, prefs.getInt(roleUnlockKey, 0) + 1)
+                        "emergency" -> edit.putInt(emergencyKey, prefs.getInt(emergencyKey, 0) + 1)
+                        else -> edit.putInt(userEarlyKey, prefs.getInt(userEarlyKey, 0) + 1)
+                    }
+                } else if (expiresAt > 0L) {
+                    edit.putInt(completedKey, prefs.getInt(completedKey, 0) + 1)
+                }
             }
             edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
-            return JSONObject().put("ok", true).put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(earlyKey, 0))
+            return JSONObject().put("ok", true)
+                .put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(userEarlyKey, 0))
+                .put("roleUnlockCount", if (charId.isBlank()) 0 else prefs.getInt(roleUnlockKey, 0))
+                .put("emergencyExitCount", if (charId.isBlank()) 0 else prefs.getInt(emergencyKey, 0))
         }
 
         private fun temporaryPass(context: Context, minutes: Int): JSONObject {
@@ -549,7 +561,7 @@ class PlayfulAppLockService : Service() {
                 .putString("challenge", if (decision == "challenge") challenge.take(240) else "").putLong("decisionAt", now).apply()
             return when (decision) {
                 "pass" -> temporaryPass(context, minutes).put("decision", decision)
-                "unlock" -> stop(context).put("decision", decision)
+                "unlock" -> stop(context, "role").put("decision", decision)
                 else -> JSONObject().put("ok", true).put("decision", decision).put("note", note.take(240))
                     .put("challenge", if (decision == "challenge") challenge.take(240) else "")
             }
@@ -577,7 +589,9 @@ class PlayfulAppLockService : Service() {
                 .put("commitment", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("commitment") }.getOrDefault(""))
                 .put("taskGoal", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("taskGoal") }.getOrDefault(""))
                 .put("strictness", runCatching { JSONObject(p.getString("style", "{}") ?: "{}").optString("strictness", "balanced") }.getOrDefault("balanced"))
-                .put("earlyReleaseCount", p.getInt("history.early.$charId", 0))
+                .put("earlyReleaseCount", p.getInt("history.user_early.$charId", 0))
+                .put("roleUnlockCount", p.getInt("history.role_unlock.$charId", 0))
+                .put("emergencyExitCount", p.getInt("history.emergency.$charId", 0))
                 .put("completedSessionCount", p.getInt("history.completed.$charId", 0))
                 .put("passCount", p.getInt("history.pass.$charId", 0))
                 .put("lastDecision", p.getString("lastDecision", "") ?: "")
