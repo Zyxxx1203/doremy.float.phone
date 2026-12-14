@@ -39,7 +39,6 @@ type DeviceActionBridgeLike = {
   appLockSchedule?: (json: string) => string;
   appLockScheduleCancel?: (id: string) => boolean;
   appLockStop?: () => string;
-  appLockTemporaryPass?: (minutes: number) => string;
   appLockDecision?: (json: string) => string;
   appLockStatus?: () => string;
 
