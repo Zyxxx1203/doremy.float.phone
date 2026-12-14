@@ -934,6 +934,10 @@ async function loadSettings() {
   }
   if (row) { S.settingId = row.id; S.settings = Object.assign(defaults(), row.data || {}); }
   else { S.settings = defaults(); const r = await DB.create(T.SET, { data: S.settings }); if (r) S.settingId = r.id; }
+  /* 迁移旧版应用锁设置：好感度阈值已不再参与解锁判断。 */
+  delete S.settings.appLockAffection;
+  delete S.settings.appLockThreshold;
+  if (S.settings.appLock && typeof S.settings.appLock === 'object') delete S.settings.appLock.threshold;
   ['punishLib', 'whitelist', 'punishTexts', 'charIds', 'rewardKinds', 'sleepStreakMiles', 'goals', 'periodReports', 'wishes'].forEach(k => {
     if (!Array.isArray(S.settings[k])) S.settings[k] = defaults()[k];
   });
