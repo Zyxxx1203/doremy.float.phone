@@ -107,6 +107,11 @@ class MainActivity : AppCompatActivity() {
         const val ACTION_LOCAL_MUSIC_NEXT = "app.floatphone.shell.local_music_next"
         const val ACTION_LOCAL_MUSIC_PREV = "app.floatphone.shell.local_music_prev"
         const val ACTION_LOCAL_MUSIC_STOP = "app.floatphone.shell.local_music_stop"
+        const val WEB_MUSIC_NOTIF_ID = 10
+        const val ACTION_WEB_MUSIC_TOGGLE = "app.floatphone.shell.web_music_toggle"
+        const val ACTION_WEB_MUSIC_NEXT = "app.floatphone.shell.web_music_next"
+        const val ACTION_WEB_MUSIC_PREV = "app.floatphone.shell.web_music_prev"
+        const val ACTION_WEB_MUSIC_STOP = "app.floatphone.shell.web_music_stop"
         @Volatile var isForeground: Boolean = false
     private var lastSignaledPending = ""
             private set
@@ -253,6 +258,38 @@ class MainActivity : AppCompatActivity() {
     private var localMusicFocusRequest: android.media.AudioFocusRequest? = null
     private var legacyLocalMusicFocusHeld = false
     private var localMusicResumeAfterFocus = false
+    private var webMusicSession: MediaSession? = null
+    private var webMusicTitle = ""
+    private var webMusicArtist = ""
+    private var webMusicAlbum = ""
+    private var webMusicDuration = 0L
+    private var webMusicPosition = 0L
+    private var webMusicPlaying = false
+    private var webMusicFocusRequest: android.media.AudioFocusRequest? = null
+    private var legacyWebMusicFocusHeld = false
+    private var webMusicResumeAfterFocus = false
+    private val webMusicFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                webMusicResumeAfterFocus = false
+                dispatchWebMusicControl("pause")
+                abandonWebMusicAudioFocus()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                webMusicResumeAfterFocus = webMusicPlaying
+                dispatchWebMusicControl("pause")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> dispatchWebMusicControl("duck")
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                dispatchWebMusicControl("unduck")
+                if (webMusicResumeAfterFocus) {
+                    webMusicResumeAfterFocus = false
+                    dispatchWebMusicControl("play")
+                }
+            }
+            else -> Unit
+        }
+    }
     private val localMusicFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         val player = localMusicPlayer
         when (change) {
@@ -328,6 +365,10 @@ class MainActivity : AppCompatActivity() {
                 ACTION_LOCAL_MUSIC_NEXT -> playNextLocalMusicInternal()
                 ACTION_LOCAL_MUSIC_PREV -> playPreviousLocalMusicInternal()
                 ACTION_LOCAL_MUSIC_STOP -> stopLocalMusicInternal()
+                ACTION_WEB_MUSIC_TOGGLE -> dispatchWebMusicControl(if (webMusicPlaying) "pause" else "play")
+                ACTION_WEB_MUSIC_NEXT -> dispatchWebMusicControl("next")
+                ACTION_WEB_MUSIC_PREV -> dispatchWebMusicControl("previous")
+                ACTION_WEB_MUSIC_STOP -> dispatchWebMusicControl("stop")
             }
         }
     }
@@ -1477,6 +1518,10 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
                     addAction(ACTION_LOCAL_MUSIC_NEXT)
                     addAction(ACTION_LOCAL_MUSIC_PREV)
                     addAction(ACTION_LOCAL_MUSIC_STOP)
+                    addAction(ACTION_WEB_MUSIC_TOGGLE)
+                    addAction(ACTION_WEB_MUSIC_NEXT)
+                    addAction(ACTION_WEB_MUSIC_PREV)
+                    addAction(ACTION_WEB_MUSIC_STOP)
                 },
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
