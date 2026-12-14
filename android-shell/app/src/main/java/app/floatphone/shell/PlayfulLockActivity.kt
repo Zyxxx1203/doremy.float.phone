@@ -155,6 +155,36 @@ class PlayfulLockActivity : Activity() {
         appCard.addView(expiryText)
         root.addView(appCard, matchWrap().apply { bottomMargin = dp(18) })
 
+        val commitment = styleObj.optString("commitment").trim()
+        val taskGoal = styleObj.optString("taskGoal").trim()
+        val strictnessLabel = when (styleObj.optString("strictness", "balanced")) {
+            "gentle" -> "温柔提醒"
+            "strict" -> "严格监督"
+            else -> "平衡协商"
+        }
+        if (commitment.isNotBlank() || taskGoal.isNotBlank()) {
+            val agreementCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(0x332C3852, 0x335B6A83, 16)
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+            }
+            agreementCard.addView(TextView(this).apply {
+                text = "本次专注约定 · $strictnessLabel"
+                setTextColor(0xFFE5DDFB.toInt()); textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            if (commitment.isNotBlank()) agreementCard.addView(TextView(this).apply {
+                text = "约定：$commitment"
+                setTextColor(0xFFE5EAF4.toInt()); textSize = 13f
+                setPadding(0, dp(8), 0, 0)
+            })
+            if (taskGoal.isNotBlank()) agreementCard.addView(TextView(this).apply {
+                text = "目标：$taskGoal"
+                setTextColor(0xFFB7C0D3.toInt()); textSize = 12f
+                setPadding(0, dp(5), 0, 0)
+            })
+            root.addView(agreementCard, matchWrap().apply { bottomMargin = dp(14) })
+        }
+
         root.addView(TextView(this).apply {
             text = "这次限制由 ${charName} 监督。你可以回到聊天协商；如果确实需要立即退出，也可以长按下方的紧急退出并再次确认。"
             setTextColor(0xFFB7C0D3.toInt()); textSize = 13f; gravity = Gravity.CENTER
