@@ -41,6 +41,8 @@ class PlayfulAppLockService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Clear the legacy password key left by earlier builds; this version has no password flow.
+        prefs.edit().remove("password").apply()
         when (intent?.getStringExtra("action")) {
             "stop" -> {
                 stopLock()
@@ -229,6 +231,7 @@ class PlayfulAppLockService : Service() {
         }
         prefs.edit()
             .putBoolean("running", false)
+            .remove("password")
             .putLong("passUntil", 0L)
             .putLong("expiresAt", 0L)
             
@@ -274,6 +277,7 @@ class PlayfulAppLockService : Service() {
          *  无障碍服务重连时把锁服务拉起来，否则锁记录看着在、实际没人弹锁页。 */
         fun ensureRunning(context: Context) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            prefs.edit().remove("password").apply()
             if (!prefs.getBoolean("running", false)) return
             val expiresAt = prefs.getLong("expiresAt", 0L)
             if (expiresAt > 0L && expiresAt <= System.currentTimeMillis()) {
@@ -505,7 +509,7 @@ class PlayfulAppLockService : Service() {
             val wasRunning = prefs.getBoolean("running", false)
             val expiresAt = prefs.getLong("expiresAt", 0L)
             val charId = prefs.getString("charId", "") ?: ""
-            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L)
+            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
             val earlyKey = "history.early.$charId"
             val completedKey = "history.completed.$charId"
             if (wasRunning && charId.isNotBlank()) {
