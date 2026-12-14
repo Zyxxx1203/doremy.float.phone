@@ -3322,6 +3322,16 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
 
         @JavascriptInterface
+        fun appLockDecision(json: String): String = runCatching {
+            if (!isTrustedShellPage()) return JSONObject().put("ok", false).put("reason", "untrusted").toString()
+            val o = JSONObject(json)
+            PlayfulAppLockService.decide(
+                this@MainActivity, o.optString("characterId"), o.optString("decision"),
+                o.optInt("minutes", 1), o.optString("note"), o.optString("challenge"),
+            ).toString()
+        }.getOrElse { JSONObject().put("ok", false).put("reason", it.message ?: "角色协商处理失败").toString() }
+
+        @JavascriptInterface
         fun appLockTemporaryPass(minutes: Int): String =
             if (isTrustedShellPage()) PlayfulAppLockService.temporaryPass(this@MainActivity, minutes).toString()
             else JSONObject().put("ok", false).put("reason", "untrusted").toString()
