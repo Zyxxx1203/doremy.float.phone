@@ -2810,7 +2810,7 @@ function focusAppLockThreshold(): number {
         const value = Number(rule.threshold ?? data.appLockThreshold ?? 80);
         return Number.isFinite(value) ? Math.max(80, Math.min(100, value)) : 80;
     } catch {
-        return 60;
+        return 80;
     }
 }
 
