@@ -564,7 +564,9 @@ class DualPetOverlayService : Service() {
         syncApologyPrompt(config)
         // Coming together is a movement; everything else stays exactly where it is.
         if (!wasInContact && interacting) {
-            main.postDelayed({ animatePetsTogether() }, 60L)
+            // If the pair is already close, or follow mode is enabled, interact where
+            // the user left them instead of pulling them to the screen's default spot.
+            main.postDelayed({ animatePetsTogether(keepPlace = shouldKeepInteractionPlace()) }, 60L)
         } else if (interacting && contactOverlap(config) != oldOverlap) {
             // Still together, but the pose changed: a hug ends in holding hands. The
             // spacing follows the new pose, as it does in the page, instead of
@@ -1057,6 +1059,13 @@ class DualPetOverlayService : Service() {
             }
             start()
         }
+    }
+
+    private fun shouldKeepInteractionPlace(): Boolean {
+        val config = readConfig()
+        if (config.optBoolean("followWhileHolding", false)) return true
+        if (roleParams == null || userParams == null) return false
+        return abs(petX("role") - petX("user")) <= dp(200f * scale)
     }
 
     /** Slides both pets to where they should be; the link follows while they move. */
