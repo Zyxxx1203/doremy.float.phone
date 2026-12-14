@@ -560,6 +560,7 @@ class PlayfulAppLockService : Service() {
             if (!prefs.getBoolean("running", false) || prefs.getLong("expiresAt", 0L) <= now) return JSONObject().put("ok", false).put("reason", "当前没有仍在生效的应用锁")
             if (characterId.isBlank() || prefs.getString("charId", "") != characterId) return JSONObject().put("ok", false).put("reason", "这不是你发起的应用锁，不能替别人处理")
             if (decision !in setOf("refuse", "negotiate", "challenge", "pass", "unlock")) return JSONObject().put("ok", false).put("reason", "未知的处理方式")
+            if (decision == "negotiate" && note.isBlank()) return JSONObject().put("ok", false).put("reason", "协商时请写明新的条件")
             if (decision == "challenge" && challenge.isBlank()) return JSONObject().put("ok", false).put("reason", "挑战内容不能为空")
             prefs.edit().putString("lastDecision", decision).putString("lastDecisionNote", note.take(240))
                 .putString("challenge", if (decision == "challenge") challenge.take(240) else "").putLong("decisionAt", now).apply()
