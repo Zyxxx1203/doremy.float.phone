@@ -61,8 +61,6 @@ export type DeviceSnapshot = {
   network: { type: string; metered: boolean };
   /** 当天步数；-1 = 原生不支持或未授权（老 APK / 未开活动识别权限） */
   steps: number;
-  /** Usage Access 可用时读到的当前前台应用；未授权/老壳为空 */
-  foregroundApp?: string;
 };
 
 /** 取设备快照。失败返回 null（调用方按「本轮跳过」处理）。 */
@@ -82,7 +80,6 @@ export function readPerceptionSnapshot(): DeviceSnapshot | null {
         metered: parsed.network?.metered !== false,
       },
       steps: Number.isFinite(Number(parsed.steps)) ? Number(parsed.steps) : -1,
-      foregroundApp: typeof parsed.foregroundApp === "string" ? parsed.foregroundApp : "",
     };
   } catch {
     return null;
