@@ -18,7 +18,6 @@ import android.os.Looper
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
 import org.json.JSONArray
-import java.security.SecureRandom
 
 /**
  * 角色应用限制：可同时限制一组指定应用。
@@ -80,7 +79,6 @@ class PlayfulAppLockService : Service() {
             .putString("targets", incomingTargets)
             .putString("labels", intent?.getStringExtra("labels") ?: prefs.getString("labels", "{}") ?: "{}")
             .putString("label", intent?.getStringExtra("label") ?: prefs.getString("label", "") ?: "")
-            .putString("password", intent?.getStringExtra("password") ?: prefs.getString("password", "") ?: "")
             .putString("charId", intent?.getStringExtra("charId") ?: prefs.getString("charId", "") ?: "")
             .putString("sessionId", intent?.getStringExtra("sessionId") ?: prefs.getString("sessionId", "") ?: "")
             .putString("charName", intent?.getStringExtra("charName") ?: prefs.getString("charName", "") ?: "")
@@ -233,7 +231,7 @@ class PlayfulAppLockService : Service() {
             .putBoolean("running", false)
             .putLong("passUntil", 0L)
             .putLong("expiresAt", 0L)
-            .remove("password")
+            
             .remove("sessionId")
             .remove("charId")
             .remove("charName")
@@ -261,7 +259,6 @@ class PlayfulAppLockService : Service() {
         private const val PREFS = "playful_app_lock_v1"
         private const val CHANNEL = "playful_app_lock"
         private const val NOTIFICATION_ID = 4621
-        private val random = SecureRandom()
 
         @Volatile
         private var instance: PlayfulAppLockService? = null
@@ -299,7 +296,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charId", prefs.getString("charId", "") ?: "")
                 .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
                 .putExtra("avatar", prefs.getString("avatar", "") ?: "")
-                .putExtra("password", prefs.getString("password", "") ?: "")
                 .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
                 .putExtra("style", prefs.getString("style", "{}") ?: "{}")
                 .putExtra("expiresAt", expiresAt)
@@ -307,14 +303,14 @@ class PlayfulAppLockService : Service() {
             else context.startService(intent)
         }
 
-        /** Restore an active lock after reboot without changing its password or expiry. */
+        /** Restore an active lock after reboot without changing its expiry. */
         fun restore(context: Context) {
             val app = context.applicationContext
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (!prefs.getBoolean("running", false)) return
             val expiresAt = prefs.getLong("expiresAt", 0L)
             if (expiresAt <= System.currentTimeMillis()) {
-                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).remove("password").apply()
+                prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).apply()
                 return
             }
             val target = prefs.getString("target", "").orEmpty()
@@ -328,7 +324,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charName", prefs.getString("charName", "").orEmpty())
                 .putExtra("avatar", prefs.getString("avatar", "").orEmpty())
                 .putExtra("style", prefs.getString("style", "{}").orEmpty())
-                .putExtra("password", prefs.getString("password", "").orEmpty())
                 .putExtra("sessionId", prefs.getString("sessionId", "").orEmpty())
                 .putExtra("expiresAt", expiresAt)
             runCatching {
@@ -471,7 +466,6 @@ class PlayfulAppLockService : Service() {
                     .putExtra("charId", existingCharId)
                     .putExtra("charName", prefs.getString("charName", "角色") ?: "角色")
                     .putExtra("avatar", prefs.getString("avatar", "") ?: "")
-                    .putExtra("password", prefs.getString("password", "") ?: "")
                     .putExtra("sessionId", prefs.getString("sessionId", "") ?: "")
                     .putExtra("style", prefs.getString("style", "{}") ?: "{}")
                     .putExtra("expiresAt", mergedExpiresAt)
@@ -480,7 +474,6 @@ class PlayfulAppLockService : Service() {
                 return JSONObject().put("ok", true).put("merged", true)
                 }
             }
-            val password = (100000 + random.nextInt(900000)).toString()
             val expiresAt = expiresAtEpochMs.takeIf { it > System.currentTimeMillis() }
                 ?: (System.currentTimeMillis() + boundedMinutes * 60_000L)
             val first = normalized.first()
@@ -496,7 +489,6 @@ class PlayfulAppLockService : Service() {
                 .putExtra("charId", charId)
                 .putExtra("charName", charName)
                 .putExtra("avatar", avatar)
-                .putExtra("password", password)
                 .putExtra("style", styleJson)
                 .putExtra("expiresAt", expiresAt)
                 .putExtra("sessionId", sessionId)
@@ -513,7 +505,7 @@ class PlayfulAppLockService : Service() {
             val wasRunning = prefs.getBoolean("running", false)
             val expiresAt = prefs.getLong("expiresAt", 0L)
             val charId = prefs.getString("charId", "") ?: ""
-            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L).remove("password")
+            val edit = prefs.edit().putBoolean("running", false).putLong("expiresAt", 0L).putLong("passUntil", 0L)
             val earlyKey = "history.early.$charId"
             val completedKey = "history.completed.$charId"
             if (wasRunning && charId.isNotBlank()) {
