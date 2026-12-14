@@ -86,7 +86,7 @@ export const PERCEPTION_CAPABILITY_LABEL: Record<PerceptionCapability, string> =
 export const PERCEPTION_CAPABILITY_DESC: Record<PerceptionCapability, string> = {
   battery: "电量跌破阈值、开始或结束充电时告诉角色。",
   network: "在 WiFi 与移动网络之间切换时告诉角色（可作为「出门了」「到家了」的粗线索）。",
-  foregroundApp: "某个应用连续使用超过设定时长时告诉角色。需要开启无障碍服务。",
+  foregroundApp: "角色查岗时可读取当前正在使用的应用；连续使用提醒可通过无障碍服务实现，也可用「使用情况访问」读取当前应用。",
   location: "到达或离开某个位置时告诉角色。需要位置权限。",
   calendar: "日程开始前提醒。需要读取系统日历。",
   contacts: "来电或消息可识别为具体的人。需要读取联系人。",
