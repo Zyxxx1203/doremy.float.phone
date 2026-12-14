@@ -16,7 +16,8 @@ const internal = read("lib/internal-capability-storage.ts");
 const builtin = read("lib/builtin-apps/focus-companion-meta.ts");
 const manifest = read("custom-apps/focus-companion/manifest.json");
 
-assert.match(service, /SecureRandom\(\)/, "app-lock password must use SecureRandom");
+assert.doesNotMatch(service, /SecureRandom|putString\("password"|getString\("password"/, "the new app-lock flow must not generate or persist passwords");
+assert.match(service, /remove\("password"\)/, "native service must clear legacy password data from older builds");
 assert.match(service, /durationMinutes\.coerceIn\(1, 360\)/, "lock duration must be capped at six hours");
 assert.match(service, /durationMinutes: Int = 30/, "character app lock should default to a 30-minute session");
 assert.match(service, /expiresAt/, "native lock must persist and enforce expiry");
