@@ -525,7 +525,7 @@ class PlayfulAppLockService : Service() {
             return JSONObject().put("ok", true).put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(earlyKey, 0))
         }
 
-        fun temporaryPass(context: Context, minutes: Int): JSONObject {
+        private fun temporaryPass(context: Context, minutes: Int): JSONObject {
             val bounded = minutes.coerceIn(1, 5)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val charId = prefs.getString("charId", "") ?: ""
