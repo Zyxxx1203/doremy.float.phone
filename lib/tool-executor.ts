@@ -2850,7 +2850,8 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
                 : "";
             const elapsedMinutes = Math.max(0, Math.floor((Date.now() - (status.startedAt || Date.now())) / 60_000));
             const remainingMinutes = Math.max(0, Math.ceil(((status.expiresAt || Date.now()) - Date.now()) / 60_000));
-            return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}\n已进行：${elapsedMinutes} 分钟，预计剩余：${remainingMinutes} 分钟\n专注约定：${status.commitment || "未填写"}\n任务目标：${status.taskGoal || "未填写"}\n监督风格：${status.strictness || "balanced"}\n历史记录：提前结束 ${status.earlyReleaseCount || 0} 次，自然完成 ${status.completedSessionCount || 0} 次，临时通行 ${status.passCount || 0} 次。\n最近决定：${status.lastDecision || "暂无"} ${status.lastDecisionNote || ""}${status.challenge ? `\n当前挑战：${status.challenge}` : ""}`, userNotice: "看了一眼应用锁" };
+            const passRemainingMinutes = Math.max(0, Math.ceil(((status.passUntil || 0) - Date.now()) / 60_000));
+            return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}\n已进行：${elapsedMinutes} 分钟，预计剩余：${remainingMinutes} 分钟\n当前临时通行：${passRemainingMinutes > 0 ? `剩余 ${passRemainingMinutes} 分钟` : "无"}\n专注约定：${status.commitment || "未填写"}\n任务目标：${status.taskGoal || "未填写"}\n监督风格：${status.strictness || "balanced"}\n历史记录：提前结束 ${status.earlyReleaseCount || 0} 次，自然完成 ${status.completedSessionCount || 0} 次，临时通行 ${status.passCount || 0} 次。\n最近决定：${status.lastDecision || "暂无"} ${status.lastDecisionNote || ""}${status.challenge ? `\n当前挑战：${status.challenge}` : ""}`, userNotice: "看了一眼应用锁" };
         }
         if (call.name === "告诉应用锁密码") {
             return { name: call.name, success: true, data: "角色不再通过聊天透露真实密码。请使用「处理应用锁申请」进行拒绝、协商、挑战、临时通行或主动解锁。", userNotice: "角色会通过协商处理申请，不再直接透露密码" };
