@@ -514,7 +514,7 @@ class PlayfulAppLockService : Service() {
             if (wasRunning && expiresAt > now && charId.isNotBlank()) edit.putInt(earlyKey, prefs.getInt(earlyKey, 0) + 1)
             edit.apply()
             context.startService(Intent(context, PlayfulAppLockService::class.java).putExtra("action", "stop"))
-            return JSONObject().put("ok", true).put("earlyReleaseCount", prefs.getInt("earlyReleaseCount", 0))
+            return JSONObject().put("ok", true).put("earlyReleaseCount", if (charId.isBlank()) 0 else prefs.getInt(earlyKey, 0))
         }
 
         fun temporaryPass(context: Context, minutes: Int): JSONObject {
