@@ -2867,7 +2867,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
             return { name: call.name, success: true, data: `正在锁：${status.label || status.target}${monitorNote}\n已进行：${elapsedMinutes} 分钟，预计剩余：${remainingMinutes} 分钟\n当前临时通行：${passRemainingMinutes > 0 ? `剩余 ${passRemainingMinutes} 分钟` : "无"}\n专注约定：${status.commitment || "未填写"}\n任务目标：${status.taskGoal || "未填写"}\n监督风格：${status.strictness || "balanced"}\n履约记录：用户主动提前结束 ${status.earlyReleaseCount || 0} 次，角色主动解锁 ${status.roleUnlockCount || 0} 次，用户紧急退出 ${status.emergencyExitCount || 0} 次，自然完成 ${status.completedSessionCount || 0} 次，临时通行 ${status.passCount || 0} 次。紧急退出单独记录，不要自动视为违约。\n最近决定：${status.lastDecision || "暂无"} ${status.lastDecisionNote || ""}${status.challenge ? `\n当前挑战：${status.challenge}` : ""}`, userNotice: "看了一眼应用锁" };
         }
         if (call.name === "告诉应用锁密码") {
-            return { name: call.name, success: true, data: "角色不再通过聊天透露真实密码。请使用「处理应用锁申请」进行拒绝、协商、挑战、临时通行或主动解锁。", userNotice: "角色会通过协商处理申请，不再直接透露密码" };
+            return { name: call.name, success: true, data: "当前版本不再生成或使用应用锁密码。请使用「处理应用锁申请」进行拒绝、协商、挑战、临时通行或主动解锁。", userNotice: "角色会通过协商处理申请，不再直接透露密码" };
         }
         // 使用时长规则在原生层按触发应用锁定；显式多应用工具仍走 appLockStart 的多目标路径。
         const requested = (Array.isArray(call.args?.apps) ? call.args.apps as unknown[] : [call.args?.app])
@@ -2931,7 +2931,7 @@ async function executeAppLockTool(call: ToolCall, context?: ToolExecutionContext
         });
         if (!result.ok) throw new Error(result.reason || "锁应用失败");
         const names = uniqueApps.map(app => app.label).join("、");
-        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。系统生成的密码不会通过角色聊天透露；用户可以返回与你的私聊协商处理。`, userNotice: `已为「${names}」开启使用限制` };
+        return { name: call.name, success: true, data: `已同时限制「${names}」，最长 ${durationMinutes} 分钟后自动解除。本次限制采用专注约定与角色协商，不再生成或使用解锁密码；用户可以返回与你的私聊协商处理。`, userNotice: `已为「${names}」开启使用限制` };
     } catch (error) {
         return { name: call.name, success: false, error: error instanceof Error ? error.message : String(error), continueConversation: false, persistToHistory: false, userNotice: "应用锁操作失败" };
     }
