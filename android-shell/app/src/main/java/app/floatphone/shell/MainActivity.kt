@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity() {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 localMusicResumeAfterFocus = false
                 runCatching { if (player?.isPlaying == true) player.pause() }
+                abandonLocalMusicAudioFocus()
                 runCatching { updateLocalMusicMediaState() }
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -2132,12 +2133,14 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
     private fun pauseLocalMusicInternal(): Boolean {
         val player = localMusicPlayer ?: return false
         runCatching { if (player.isPlaying) player.pause() }
+        abandonLocalMusicAudioFocus()
         updateLocalMusicMediaState()
         return true
     }
 
     private fun resumeLocalMusicInternal(): Boolean {
         val player = localMusicPlayer ?: return false
+        if (!requestLocalMusicAudioFocus()) return false
         runCatching { if (!player.isPlaying) player.start() }
         updateLocalMusicMediaState()
         return true
