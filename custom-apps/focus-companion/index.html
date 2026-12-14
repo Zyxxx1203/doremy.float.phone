@@ -5125,7 +5125,7 @@ function initDraft() {
 /* ---------- 角色小手段：专注约定与角色监督 ---------- */
 function appLockRule() { return S.settings && S.settings.appLock ? S.settings.appLock : null; }
 function appLockTarget() { return S.draft.appLockApp || (appLockRule() ? { label: appLockRule().label, pkg: appLockRule().target } : null); }
-async function startPlayfulAppLock(appArg, charArg, durationArg) {
+async function startPlayfulAppLock(appArg, charArg, durationArg, sessionIdArg) {
   const app = appArg || appLockTarget();
   const rule = appLockRule();
   const cid = charArg || ((rule && rule.charId) || anyCharId());
@@ -5137,7 +5137,7 @@ async function startPlayfulAppLock(appArg, charArg, durationArg) {
   const taskGoal = String(cfg('appLockTaskGoal') || '').trim().slice(0, 160);
   const strictness = ['gentle', 'balanced', 'strict'].includes(String(cfg('appLockStrictness') || 'balanced')) ? String(cfg('appLockStrictness') || 'balanced') : 'balanced';
   const r = await sdk(() => API.device.appLockStart({
-    target: app.pkg, label: app.label, charId: cid, durationMinutes: Math.max(1, Math.min(360, Number(durationArg) || 30)),
+    target: app.pkg, label: app.label, charId: cid, sessionId: String(sessionIdArg || ''), durationMinutes: Math.max(1, Math.min(360, Number(durationArg) || 30)),
     charName: c ? c.name : 'TA', avatar: (c && c.avatar) || '',
     style: {
       title: String(cfg('appLockTitle') || '').slice(0, 40),
@@ -18829,7 +18829,7 @@ function registerTools() {
     S.settings.appLockCommitment = commitment;
     S.settings.appLockTaskGoal = taskGoal;
     S.settings.appLockStrictness = strictness;
-    await startPlayfulAppLock({ label: app.label, pkg: app.package }, cid, args && args.durationMinutes);
+    await startPlayfulAppLock({ label: app.label, pkg: app.package }, cid, args && args.durationMinutes, ctx && ctx.sessionId);
     const after = appLockRule();
     if (!after || !after.active || (before && after.startedAt === before.startedAt)) {
       return { success: false, error: '锁应用失败', userNotice: '小手段没启动' };
