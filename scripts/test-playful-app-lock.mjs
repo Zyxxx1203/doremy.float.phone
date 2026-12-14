@@ -27,12 +27,15 @@ assert.doesNotMatch(internal, /好感度达到设定阈值才会返回密码/, "
 assert.doesNotMatch(executor, /focusAppLockThreshold|latestCharacterAffinity/, "affinity must not gate app-lock decisions");
 assert.match(service, /earlyReleaseCount/, "native service must retain early-release history");
 assert.match(service, /completedSessionCount/, "native service must retain completed-session history");
+assert.match(service, /history\.early\.\$charId/, "early-release history must be scoped to the lock-owning character");
+assert.match(service, /history\.completed\.\$charId/, "completion history must be scoped to the lock-owning character");
+assert.match(service, /history\.pass\.\$charId/, "temporary-pass history must be scoped to the lock-owning character");
 assert.match(service, /decision == "challenge"/, "challenge decisions must be persisted without auto-unlocking");
 assert.doesNotMatch(service, /fun reveal\(context: Context\)/, "native service must not expose a password reveal function");
 assert.doesNotMatch(executor, /密码是 \$\{revealed\.password\}/, "character tools must not disclose the native lock password");
 assert.match(internal, /"给临时通行证"/, "temporary-pass tool name must be reserved in the internal tool registry");
 assert.match(executor, /这不是你发起的应用锁/, "a character must not grant a pass for another character's lock");
-assert.match(executor, /这不是你发起的应用锁，不能替别人解除/, "a character must not unlock another character's lock");
+assert.match(executor, /这不是你发起的应用锁，不能替别人处理/, "a character must not process another character's lock");
 assert.doesNotMatch(executor, /可以继续逗他/, "the password-threshold response must not nudge characters into awkward teasing");
 assert.match(executor, /appLockDecision\(/, "the role tool must route decisions through the native decision gate");
 assert.match(read("lib/device-action/bridge.ts"), /export function appLockTemporaryPass\(minutes: number\)/, "the trusted device bridge must expose the temporary-pass action");
@@ -67,7 +70,6 @@ assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must
 assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
 assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
 assert.doesNotMatch(main, /fun appLockReveal\(/, "native password reveal must be removed");
-assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
 assert.match(executor, /const sessionId = resolveAppLockChatSessionId\(characterId\)/, "the role tool must resolve the character's private chat session");
 assert.match(executor, /style, sessionId,/, "the role tool must pass the resolved private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
@@ -82,6 +84,8 @@ assert.doesNotMatch(read("custom-apps/focus-companion/index.html"), /appLockThre
 assert.match(read("lib/custom-app-host-api.ts"), /device\.appLock\.decision/, "custom app host must route contextual decisions to the native bridge");
 assert.match(read("components/app-market/custom-app-runner.tsx"), /appLockDecision: function/, "custom app SDK must expose the app-lock decision action");
 assert.doesNotMatch(manifest, /reveal-app-lock-password|问应用锁密码/, "focus companion manifest must remove the password reveal tool");
+assert.doesNotMatch(builtin, /reveal-app-lock-password|问应用锁密码/, "built-in focus companion metadata must remove the password reveal tool");
+assert.match(manifest, /process-app-lock-request/, "focus companion manifest must expose contextual decisions");
 assert.match(internal, /strictness: \{ type: "string"/, "the lock tool must accept a role supervision style");
 assert.match(internal, /不要写成训话/, "lock-screen dialogue guidance must discourage canned scolding");
 assert.match(internal, /表现好就奖励你/, "lock-screen dialogue guidance must discourage awkward reward bargaining");
