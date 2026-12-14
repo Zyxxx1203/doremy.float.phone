@@ -97,6 +97,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const blobUrlRef = useRef<string | null>(null);
     const currentTrackRef = useRef<MusicTrack | null>(null);
     const countedTrackRef = useRef<string | null>(null);
+    const listenedSecondsRef = useRef(0);
+    const lastObservedTimeRef = useRef(0);
 
     const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
@@ -126,11 +128,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
         audio.addEventListener("timeupdate", () => {
             setCurrentTime(audio.currentTime);
+            const observedTime = audio.currentTime;
+            const delta = observedTime - lastObservedTimeRef.current;
+            if (delta > 0 && delta <= 3.5) listenedSecondsRef.current += delta;
+            lastObservedTimeRef.current = observedTime;
             const track = currentTrackRef.current;
             if (!track || countedTrackRef.current === track.id || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
-            // Count a real listen once per playback session: half the track, capped at 30s.
+            // Count once after genuinely listening to half the song, capped at 30 seconds.
+            // Large jumps caused by seeking do not add to listened time.
             const threshold = Math.min(30, Math.max(3, audio.duration * 0.5));
-            if (audio.currentTime < threshold) return;
+            if (listenedSecondsRef.current < threshold) return;
             countedTrackRef.current = track.id;
             const playedAt = new Date().toISOString();
             void markTrackPlayed(track.id, playedAt).catch(() => undefined);
@@ -144,8 +151,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         audio.addEventListener("ended", () => {
             handleTrackEnd();
         });
-        audio.addEventListener("pause", () => setIsPlaying(false));
-        audio.addEventListener("play", () => setIsPlaying(true));
+        audio.addEventListener("pause", () => { lastObservedTimeRef.current = audio.currentTime; setIsPlaying(false); });
+        audio.addEventListener("play", () => { lastObservedTimeRef.current = audio.currentTime; setIsPlaying(true); });
 
         return () => {
             audio.pause();
@@ -224,6 +231,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
 
         currentTrackRef.current = track;
         countedTrackRef.current = null;
+        listenedSecondsRef.current = 0;
+        lastObservedTimeRef.current = 0;
         setCurrentTrack(track);
         setCurrentTime(0);
 
@@ -249,6 +258,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         audio.src = url;
         currentTrackRef.current = track;
         countedTrackRef.current = null;
+        listenedSecondsRef.current = 0;
+        lastObservedTimeRef.current = 0;
         setCurrentTrack(track);
         setCurrentTime(0);
         audio.play().catch(() => {});
