@@ -424,7 +424,7 @@ export default function MusicApp({ onClose }: Props) {
                 />
             )}
 
-            {tab === "studio" && <MusicStudio />}
+            <div style={{ display: tab === "studio" ? "block" : "none" }}><MusicStudio /></div>
 
             {tab === "local" && (
                 <>
