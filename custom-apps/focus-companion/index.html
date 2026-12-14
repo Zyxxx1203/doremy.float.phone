@@ -908,7 +908,7 @@ function defaults() {
     noteLimit: 3, noteRestMin: 5, noteRewardKinds: ['rest', 'wall', 'voice'], noteLullaby: true,
     noteLinkFocus: true, noteLinkSleep: true,
     lastMorningFired: '', periodReports: [], reportKeep: 20,
-    appLock: null, appLockAffection: 0
+    appLock: null, appLockCommitment: '', appLockTaskGoal: '', appLockStrictness: 'balanced'
   };
 }
 function cfg(k) { return (S.settings || {})[k]; }
@@ -5122,32 +5122,10 @@ function initDraft() {
     fpSel: (S.draft && S.draft.fpSel) || ''
   };
 }
-/* ---------- 角色小手段：单应用密码锁 ---------- */
+/* ---------- 角色小手段：专注约定与角色监督 ---------- */
 function appLockRule() { return S.settings && S.settings.appLock ? S.settings.appLock : null; }
-function appLockScore() { return clamp(Number(cfg('appLockAffection') || 0), 0, 100); }
-async function appLockChatAffinity(cid) {
-  try {
-    const h = await sdk(() => API.chat.readHistory({ characterId: cid, limit: 40 }), null);
-    const list = Array.isArray(h) ? h : ((h && h.messages) || []);
-    for (let i = list.length - 1; i >= 0; i--) {
-      const row = list[i] || {};
-      /* 宿主会把解析后的状态值一起返回；好感度标签本身已从正文剥离，
-         只看 content 会永远是 0。先读 stateValues，再兼容旧版 content/raw。 */
-      const sv = Array.isArray(row.stateValues) ? row.stateValues : [];
-      for (const item of sv) {
-        if (!item || String(item.name || '').indexOf('好感度') < 0) continue;
-        const n = Number(item.value);
-        if (Number.isFinite(n)) return clamp(n, 0, 100);
-      }
-      const text = String(row.content || row.text || row.rawResponseText || '');
-      const m = text.match(/\[好感度[:：]\s*(\d{1,3})\]/);
-      if (m) return clamp(Number(m[1]) || 0, 0, 100);
-    }
-  } catch (e) { }
-  return 0;
-}
 function appLockTarget() { return S.draft.appLockApp || (appLockRule() ? { label: appLockRule().label, pkg: appLockRule().target } : null); }
-async function startPlayfulAppLock(appArg, charArg, thresholdArg) {
+async function startPlayfulAppLock(appArg, charArg) {
   const app = appArg || appLockTarget();
   const rule = appLockRule();
   const cid = charArg || ((rule && rule.charId) || anyCharId());
@@ -5155,7 +5133,9 @@ async function startPlayfulAppLock(appArg, charArg, thresholdArg) {
   if (!cid) { toast('还没有角色'); return; }
   if (!API || !API.device || typeof API.device.appLockStart !== 'function') { toast('当前壳版本不支持角色小手段'); return; }
   const c = charById(cid);
-  const threshold = clamp(Number(thresholdArg || cfg('appLockThreshold') || 60), 0, 100);
+  const commitment = String(cfg('appLockCommitment') || '').trim().slice(0, 160);
+  const taskGoal = String(cfg('appLockTaskGoal') || '').trim().slice(0, 160);
+  const strictness = ['gentle', 'balanced', 'strict'].includes(String(cfg('appLockStrictness') || 'balanced')) ? String(cfg('appLockStrictness') || 'balanced') : 'balanced';
   const r = await sdk(() => API.device.appLockStart({
     target: app.pkg, label: app.label, charId: cid,
     charName: c ? c.name : 'TA', avatar: (c && c.avatar) || '',
@@ -5167,14 +5147,14 @@ async function startPlayfulAppLock(appArg, charArg, thresholdArg) {
       showAvatar: cfg('appLockShowAvatar') !== false,
       showTitle: cfg('appLockShowTitle') !== false,
       showSubtitle: cfg('appLockShowSubtitle') !== false,
-      showFloatButton: cfg('appLockShowFloat') !== false
+      showFloatButton: cfg('appLockShowFloat') !== false,
+      commitment, taskGoal, strictness
     }
   }), null);
   if (!r || r.ok !== true) { toast('小手段没启动：' + ((r && r.reason) || '壳不支持')); return; }
-  S.settings.appLock = { target: app.pkg, label: app.label, charId: cid, threshold, active: true, startedAt: Date.now() };
-  S.settings.appLockAffection = 0;
+  S.settings.appLock = { target: app.pkg, label: app.label, charId: cid, active: true, startedAt: Date.now(), commitment, taskGoal, strictness };
   await saveSettings(true);
-  toast('🎭 已锁住「' + app.label + '」：只有 TA 知道密码');
+  toast('已锁住「' + app.label + '」，本次专注约定已交给 TA 监督');
   render();
 }
 async function stopPlayfulAppLock() {
@@ -5189,26 +5169,32 @@ VIEWS.applock = function () {
   const target = appLockTarget();
   const cid = (rule && rule.charId) || anyCharId();
   const c = charById(cid);
-  const threshold = clamp(Number(cfg('appLockThreshold') || (rule && rule.threshold) || 60), 0, 100);
-  const score = appLockScore();
+  const strictness = String(cfg('appLockStrictness') || 'balanced');
   return `<div class="card" style="background:linear-gradient(160deg,rgba(255,180,200,.12),rgba(255,255,255,.03));border-color:rgba(255,180,200,.3)">
-    <div class="row between"><div class="grow"><h3>🎭 角色小手段</h3>
-      <div class="tiny mt6">让 TA 单独锁住一个应用。锁页只有密码框，不在锁页聊天；聊天、求情、好感度都在 Float 聊天室里。</div></div>
+    <div class="row between"><div class="grow"><h3>🎭 角色专注监督</h3>
+      <div class="tiny mt6">先和 TA 约定目标与时长。用户申请提前离开时，TA 会结合约定、进度、当前理由和近期履约情况决定是否放行；好感度不参与判断。</div></div>
       <div style="font-size:30px">🔐</div></div>
-    ${rule && rule.active ? `<div class="tiny mt10" style="color:var(--gold)">正在锁住：${esc(rule.label || rule.target)} · 密码只有 ${esc(c ? c.name : 'TA')} 知道</div>` : ''}
+    ${rule && rule.active ? `<div class="tiny mt10" style="color:var(--gold)">正在锁住：${esc(rule.label || rule.target)} · 监督角色：${esc(c ? c.name : 'TA')}</div>` : ''}
   </div>
   <div class="card"><h3>锁哪个应用</h3>
     <div class="row mt8" style="gap:8px">
       <button class="btn ghost grow" data-act="appLockPick">${target ? '换一个应用' : '选择应用'}</button>
       <div class="grow" style="min-width:0"><div class="tiny">${target ? esc(target.label) + ' · ' + esc(target.pkg) : '还没选应用'}</div></div>
     </div>
-    <label class="fl">告诉 TA 密码所需好感度（0-100）</label>
-    <input class="input" type="number" inputmode="numeric" data-in="setting.appLockThreshold" data-num="1" value="${threshold}">
-    <div class="tiny mt8">当前好感度：<b>${score}</b> / ${threshold}。你在 Float 聊天室和 TA 说话会慢慢涨；到阈值后，TA 可以选择告诉你密码，也可能继续逗你。</div>
+    <label class="fl">本次专注约定</label>
+    <input class="input" data-in="setting.appLockCommitment" value="${esc(cfg('appLockCommitment') || '')}" placeholder="例如：先学习 45 分钟，再休息 10 分钟">
+    <label class="fl">可观察的任务目标</label>
+    <input class="input" data-in="setting.appLockTaskGoal" value="${esc(cfg('appLockTaskGoal') || '')}" placeholder="例如：完成两页笔记或做完 10 道题">
+    <label class="fl">监督风格</label>
+    <div class="chips mt6">
+      <button class="chip ${strictness === 'gentle' ? 'on' : ''}" data-act="setSetting" data-k="appLockStrictness" data-v="gentle">温柔提醒</button>
+      <button class="chip ${strictness === 'balanced' ? 'on' : ''}" data-act="setSetting" data-k="appLockStrictness" data-v="balanced">平衡协商</button>
+      <button class="chip ${strictness === 'strict' ? 'on' : ''}" data-act="setSetting" data-k="appLockStrictness" data-v="strict">严格监督</button>
+    </div>
     <label class="fl">锁页标题（留空用默认）</label>
-    <input class="input" data-in="setting.appLockTitle" value="${esc(cfg('appLockTitle') || '')}" placeholder="例如：今天这个门，我说了算">
+    <input class="input" data-in="setting.appLockTitle" value="${esc(cfg('appLockTitle') || '')}" placeholder="例如：今天先把目标完成">
     <label class="fl">锁页副标题</label>
-    <input class="input" data-in="setting.appLockSubtitle" value="${esc(cfg('appLockSubtitle') || '')}" placeholder="例如：想开门？先来跟我说说好话。">
+    <input class="input" data-in="setting.appLockSubtitle" value="${esc(cfg('appLockSubtitle') || '')}" placeholder="例如：先完成约定，再来找我">
     <div class="chips mt10">
       <button class="chip ${cfg('appLockShowAvatar') !== false ? 'on' : ''}" data-act="toggleSetting" data-k="appLockShowAvatar">显示头像</button>
       <button class="chip ${cfg('appLockShowTitle') !== false ? 'on' : ''}" data-act="toggleSetting" data-k="appLockShowTitle">显示标题</button>
@@ -5225,224 +5211,10 @@ VIEWS.applock = function () {
       <button class="btn ghost grow" data-act="appLockOpenChat">去 Float 找 TA</button>
     </div>
   </div>
-  <div class="card"><h3>怎么开锁</h3>
-    <div class="tiny" style="line-height:1.9">1. 打开被锁应用 → 弹出锁页，只有密码输入框。<br>
-    2. 点「去 Float 找 TA」回聊天室，和 TA 说话/求情。<br>
-    3. 好感度达到阈值后，TA 可能把密码告诉你；密码不会显示在设置页、通知或锁页。<br>
-    4. 回到锁页输入密码。输错没有提示，每次锁应用都会换新密码。</div>
+  <div class="card"><h3>申请提前离开时，TA 会怎么做</h3>
+    <div class="tiny" style="line-height:1.9">TA 可以拒绝、提出新的协商条件、给你一个小挑战、发放 1-5 分钟临时通行，或主动结束限制。挑战不会自动验证，TA 需要查看你后续提交的实际结果再决定。锁页保留你本人长按确认的紧急退出入口；角色不能剥夺你对自己手机的最终控制权。</div>
   </div>`;
 };
-VIEWS.setup = function () {
-  const d = S.draft.plan ? S.draft : (initDraft(), S.draft);
-  const sel = d.charIds || [], wl = cfg('whitelist') || [], lib = cfg('punishLib') || [], fps = fpList();
-  const fpSel = fps.filter(p => String(p.id) === String(S.draft.fpSel))[0] || null;
-  return `
-  <div class="card">
-    <div class="row between"><h3>陪伴角色</h3><span class="row" style="gap:6px">
-      <button class="btn sm ghost" data-act="reloadChars">🔄</button>
-      <button class="btn sm" data-act="randomChar">🎲 随机抽取</button><button class="btn sm ghost" data-act="reloadChars">🔄 刷新头像</button></span></div>
-    <div class="sub">可多选。多选时角色会轮流鼓励你、各自汇报自己的任务进度。选完当场保存，首页跟着更新。</div>
-    <div class="chips mt10">${S.chars.length ? S.chars.map(c => `<button class="chip ${sel.indexOf(c.id) >= 0 ? 'on' : ''}" data-act="toggleChar" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('')
-      : `<div class="empty" style="padding:8px">还没有角色可用</div>`}</div>
-    ${sel.length ? `<div class="row wrap mt10" style="gap:8px">${sel.map(id => { const c = charById(id); return c ? charAvatar(c) : ''; }).join('')}</div>` : ''}
-  </div>
-  <div class="card"><div class="row between"><h3>🔒 锁机挡位（本次专注）</h3><span class="tiny">默认：${({off:'关闭',L1:'L1 提醒',L2:'L2 看守',L3:'L3 死锁'})[cfg('focusLevel') || 'off']}</span></div>
-    <div class="sub">给这一场专注单独选一个挡位；不选就用「我的 → 锁机」的全局挡。</div>
-    <div class="chips mt8">
-      <button class="chip ${S.draft.assistForSession == null ? 'on' : ''}" data-act="assistSessionPick" data-v="">默认（${({off:'关',L1:'L1',L2:'L2',L3:'L3'})[cfg('focusLevel') || 'off']}）</button>
-      <button class="chip ${S.draft.assistForSession === 'off' ? 'on' : ''}" data-act="assistSessionPick" data-v="off">⛔ 关</button>
-      <button class="chip ${S.draft.assistForSession === 'L1' ? 'on' : ''}" data-act="assistSessionPick" data-v="L1">🛡 L1</button>
-      <button class="chip ${S.draft.assistForSession === 'L2' ? 'on' : ''}" data-act="assistSessionPick" data-v="L2">🛰 L2</button>
-      <button class="chip ${S.draft.assistForSession === 'L3' ? 'on' : ''}" data-act="assistSessionPick" data-v="L3">⚑ L3</button>
-    </div>
-    <div class="tiny mt8">L1 勿扰+离开通知 · L2 看守锁（白名单外应用带回）· L3 在 L2 上加承诺（离开/失约自动开罚）。L2/L3 需新版 APK。</div></div>
-  <div class="card">
-    <h3>番茄设置（数字都可以自己填）</h3>
-    <div class="row between mt8"><span class="tiny">🍅 我的模板 · 点一下就套用</span>
-      <button class="btn sm ghost" data-act="fpSave">💾 存成模板</button></div>
-    <div class="chips mt6">
-      ${fps.length ? fps.map(p => `<button class="chip ${String(fpSel && fpSel.id) === String(p.id) ? 'on' : ''}" data-act="fpUse" data-id="${esc(p.id)}">${esc(p.name)}</button>`).join('')
-      : `<span class="tiny">还没有模板 —— 把下面的数字调好，点「存成模板」，下次一键套回来。</span>`}
-      ${fps.length ? `<button class="chip" data-act="fpManage">⚙️ 管理</button>` : ''}
-    </div>
-    ${fpSel ? `<div class="tiny mt8" style="background:var(--card2);border-radius:10px;padding:10px;line-height:1.7">
-      已套用「${esc(fpSel.name)}」：${esc(fpText(fpSel))}
-      ${(fpSel.plan || []).length ? `<button class="btn sm ghost block mt6" data-act="fpUsePlan" data-id="${esc(fpSel.id)}">把模板里的 ${fpSel.plan.length} 条任务也套上</button>` : ''}
-      <button class="btn sm ghost block mt6" data-act="fpDel" data-id="${esc(fpSel.id)}">删除这个模板</button></div>` : ''}
-    <div class="hr"></div>
-    <div class="row" style="gap:10px">
-      <div class="grow"><label class="fl">专注时长（分钟）</label><input class="input" type="number" inputmode="numeric" data-in="focusMin" data-num="1" value="${d.focusMin}"></div>
-      <div class="grow"><label class="fl">休息时长（分钟）</label><input class="input" type="number" inputmode="numeric" data-in="breakMin" data-num="1" value="${d.breakMin}"></div>
-      <div class="grow"><label class="fl">循环轮数</label><input class="input" type="number" inputmode="numeric" data-in="cycles" data-num="1" value="${d.cycles}"></div>
-    </div>
-    <label class="fl">校验时机</label>
-    <div class="chips">
-      <button class="chip ${d.reviewEvery === 'focus' ? 'on' : ''}" data-act="setDraft" data-k="reviewEvery" data-v="focus">每轮校验</button>
-      <button class="chip ${d.reviewEvery === 'session' ? 'on' : ''}" data-act="setDraft" data-k="reviewEvery" data-v="session">整段结束校验</button>
-    </div>
-    <label class="fl">角色提醒的语音形式</label>
-    <div class="chips">${VOICE_MODES.map(([k, n]) => `<button class="chip ${(cfg('voiceMode') || 'cue') === k ? 'on' : ''}" data-act="setVoiceMode" data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="tiny mt6">语音需要在小手机「设置 → 语音」里配好语音服务。</div>
-  </div>
-  <div class="card">
-    <h3>壁纸样式</h3>
-    <div class="sub">专注中「先攒一张、完成一个任务解锁一张」的壁纸，按哪种画法生成。</div>
-    <div class="chips mt8">${WALL_STYLES.map(([k, n]) => `<button class="chip ${(cfg('wallStyle') || 'gaze') === k ? 'on' : ''}" data-act="setSetting" data-k="wallStyle" data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="tiny mt6">${esc((WALL_STYLES.filter(x => x[0] === (cfg('wallStyle') || 'gaze'))[0] || WALL_STYLES[0])[2])}</div>
-    <div class="tiny mt6">三套提示词都能在「我的 → 提示词与台词 → 生图」里逐条改；选「三种轮换」则每张换一种。</div>
-  </div>
-  <div class="card">
-    <div class="row between"><h3>任务预设</h3><span class="tiny">内容 + 预估完成时间</span></div>
-    <div class="mt10">${(d.plan || []).map((t, i) => `<div class="row" style="gap:7px;margin-bottom:8px">
-      <input class="input grow" data-in="plan.${i}.content" value="${esc(t.content)}" placeholder="任务内容，如：资料分析 30 题">
-      <input class="input" style="width:70px;flex:0 0 70px" type="number" inputmode="numeric" data-in="plan.${i}.est" data-num="1" value="${t.est || ''}" placeholder="分钟">
-      <button class="btn sm ghost" style="flex:0 0 auto" data-act="planDel" data-i="${i}">✕</button></div>`).join('')}</div>
-    <button class="btn block ghost sm" data-act="planAdd">＋ 添加一条任务</button>
-    <button class="btn block ghost sm mt6" data-act="planFromTodos">📝 从 TA 记的待办里选</button>
-  </div>
-  <div class="card">
-    <div class="row between"><h3>监督与惩罚</h3>
-      <button class="btn sm ${cfg('punishEnabled') ? 'warn' : 'ghost'}" data-act="toggleSetting" data-k="punishEnabled">${cfg('punishEnabled') ? '惩罚模式已开 · 点此只记录' : '仅记录不罚 · 点此开启'}</button></div>
-    <button class="btn sm block mt10" data-act="quizMixOpen">⚙️ 出题配比与题库分类（惩罚 / 校验共用）</button>
-    <div class="sub">违规场景：中途离开专注页、任务超时未完成、未开倒计时直接开始任务、考核未通过、预约专注没开始。</div>
-    <div class="chips mt8">
-      <button class="chip ${cfg('punishTrigger').leave ? 'on' : ''}" data-act="toggleTrigger" data-k="leave">中途离开触发</button>
-      <button class="chip ${cfg('punishTrigger').timeout ? 'on' : ''}" data-act="toggleTrigger" data-k="timeout">超时未完成触发</button>
-      <button class="chip ${cfg('punishTrigger').untimed ? 'on' : ''}" data-act="toggleTrigger" data-k="untimed">未计时开始触发</button>
-    </div>
-    <div class="row" style="gap:10px">
-      <div class="grow"><label class="fl">超时多少秒没确认就自动扣款（0 = 立刻执行）</label>
-        <input class="input" type="number" inputmode="numeric" data-in="setting.punishAutoSec" data-num="1" value="${Number(cfg('punishAutoSec') != null ? cfg('punishAutoSec') : 300)}"></div>
-    </div>
-    <div class="tiny mt6">抽到「转账」或「购买礼物」的惩罚会先进锁定页，让你自己选：<b>直接扣款</b> / <b>用完成一件事补救</b> / <b>再约一段专注补救</b>（后两条都免掉扣款）。<br>
-    超过上面设定的秒数你还没确认，才会自动扣款 —— 不会不打招呼就划走你的钱。答题 / 抄写 / 反思 / 打卡这几类必须你自己做，无法自动。</div>
-    <div class="hr"></div>
-    <div class="row between"><span class="tiny">惩罚库（触发时从启用项里抽一项）</span>
-      <button class="btn sm ghost" data-act="editPunishItem">＋ 添加</button></div>
-    <div class="mt6">${lib.length ? lib.map(p => `<div class="item" style="padding:8px 0">
-      <div class="ic">${PUNISH_ICON[p.kind] || '⚙️'}</div>
-      <div class="grow"><div style="font-size:12.8px">${esc(p.title)} <span class="tiny">${esc(punKindLabel(p.kind))}${p.enabled ? '' : ' · 已停用'}</span></div>
-      <div class="tiny">${punSummary(p)}</div></div>
-      <button class="btn sm ghost" data-act="togglePunishItem" data-id="${esc(p.id)}">${p.enabled ? '停用' : '启用'}</button>
-      <button class="btn sm ghost" data-act="editPunishItem" data-id="${esc(p.id)}">改</button></div>`).join('')
-      : `<div class="tiny">惩罚库是空的 —— 加一项，否则违规只会被记录。</div>`}</div>
-    <div class="tiny mt6">任务完成度低会加量 ×1.5、全清减量 ×0.5；每项的金额 / 题量 / 字数 / 间隔都能在弹窗里改。</div>
-    <div class="hr"></div>
-    <div class="row between"><span class="tiny">白名单应用（专注中离开去看它，可申诉豁免，每次最多 3 次）</span>
-      <button class="btn sm ghost" data-act="addWhite">＋ 添加</button></div>
-    <div class="chips mt6">${wl.length ? wl.map((x, i) => `<button class="chip" data-act="delWhiteAsk" data-i="${i}">${esc(x.name)} ✕</button>`).join('')
-      : `<span class="tiny">未设置白名单 —— 专注中离开一律按违规处理。</span>`}</div>
-  </div>
-  <button class="btn primary block" style="min-height:52px;font-size:15px" data-act="startFocus">开始专注</button>
-  <div class="tiny center mt10">开启后请留在本页：切后台、划掉 APP 都会按离开计时。</div>`;
-};
-VIEWS.roles = function () {
-  const sel = cfg('charIds') || [];
-  return `<div class="card"><h3>选择陪伴角色</h3>
-    <div class="sub">可多选，也可以随机。选择会保存为默认陪伴阵容。</div>
-    <div class="row mt10" style="gap:8px"><button class="btn sm grow" data-act="randomCharSaved">🎲 随机抽一位</button>
-    <button class="btn sm grow" data-act="clearChars">清空</button></div></div>
-  ${S.chars.length ? S.chars.map(c => `<div class="card tight">
-    <div class="row">${charAvatar(c, 'avatar lg')}
-      <div class="grow" style="min-width:0"><div class="row between"><b>${esc(c.name)}</b>
-        <span class="pill ${sel.indexOf(c.id) >= 0 ? 'ok' : ''}">${sel.indexOf(c.id) >= 0 ? '陪伴中' : '未选'}</span></div>
-        <div class="tiny ellip">${esc(String(c.persona || c.description || c.prompt || '暂无简介').slice(0, 60))}</div></div></div>
-    <div class="row mt10" style="gap:8px">
-      <button class="btn sm grow ${sel.indexOf(c.id) >= 0 ? '' : 'primary'}" data-act="toggleSavedChar" data-id="${esc(c.id)}">${sel.indexOf(c.id) >= 0 ? '取消陪伴' : '选为陪伴'}</button>
-      <button class="btn sm ghost" data-act="testVoice" data-id="${esc(c.id)}">试听声音</button></div></div>`).join('')
-      : `<div class="empty">还没有角色。请先在小手机聊天 APP 里创建角色。</div>`}`;
-};
-/* ==========================================================
-   视图 · 专注中
-   ========================================================== */
-function currentTaskIdx(s) { return (s.plan || []).findIndex(t => !t.done); }
-function trackTaskTimer(s) {
-  const i = currentTaskIdx(s);
-  if (i !== s.curTaskIdx) { s.curTaskIdx = i; s.curTaskSince = Date.now(); s.taskAsked = false; }
-  if (!s.curTaskSince) s.curTaskSince = Date.now();
-}
-function checkTaskDue(s) {
-  const i = s.curTaskIdx;
-  if (i == null || i < 0 || s.taskAsked) return;
-  const t = s.plan[i];
-  if (!t || !Number(t.est)) return;
-  if (Date.now() - (s.curTaskSince || s.startAt) >= Number(t.est) * 60000) { s.taskAsked = true; askTaskOnTime(i); }
-}
-function askTaskOnTime(i) {
-  const s = S.session; if (!s || !s.plan[i]) return;
-  const t = s.plan[i];
-  const w = openSheet(`<h3>⏱ 预估时间到了</h3>
-    <div class="sub">「${esc(t.content)}」预估 ${t.est} 分钟，现在按时完成了吗？</div>
-    <div class="row mt14" style="gap:10px"><button class="btn ghost grow" data-td="no">还没完成</button>
-    <button class="btn primary grow" data-td="yes">按时完成了</button></div>`);
-  w.addEventListener('click', async e => {
-    const b = e.target.closest('[data-td]'); if (!b) return;
-    closeSheet(w);
-    if (b.dataset.td === 'yes') {
-      s.plan[i].done = true; s.plan[i].onTime = true;
-      pushMsg(s, 'sys', `✓ 按时完成：${s.plan[i].content}`);
-      await saveSession(true); render();
-      onTaskDone(s, s.plan[i].content);      // 完成一个任务 → 解锁一张 + 生成下一张
-      roleSay(s, 'cheer');
-    } else askDelay(i);
-  });
-}
-function askDelay(i) {
-  const s = S.session; if (!s || !s.plan[i]) return;
-  const w = openSheet(`<h3>还没完成</h3><div class="sub">给自己补一点时间，还是按规则记为「超时未完成」？</div>
-    <div class="chips mt10">${[5, 10, 20, 30].map(m => `<button class="chip" data-dl="${m}">再给 ${m} 分钟</button>`).join('')}</div>
-    <button class="btn warn block mt14" data-dl="fail">记为超时未完成</button>`);
-  w.addEventListener('click', async e => {
-    const b = e.target.closest('[data-dl]'); if (!b) return;
-    closeSheet(w);
-    const v = b.dataset.dl;
-    if (v === 'fail') {
-      s.violations = s.violations || [];
-      s.violations.push({ type: 'timeout', at: Date.now(), detail: `任务「${s.plan[i].content}」超时未完成`, excused: false });
-      s.taskAsked = false;
-      bumpSelfTasks(s, -10, '「' + s.plan[i].content + '」超时没完成');
-      await saveSession(true); render();
-      await coinDeductFor('任务超时未完成', 'timeout');
-      if (cfg('punishEnabled') && cfg('punishTrigger').timeout) await triggerPunish('任务超时未完成', {});
-      else pushMsg(s, 'sys', '⚠️ 已记录：任务超时未完成');
-    } else {
-      s.plan[i].est = Number(s.plan[i].est || 0) + Number(v);
-      s.curTaskSince = Date.now(); s.taskAsked = false;
-      pushMsg(s, 'sys', `⌛ 任务延长 ${v} 分钟（现预估 ${s.plan[i].est} 分钟）`);
-      await saveSession(true); render();
-    }
-  });
-}
-/* 延长任务预估之后：问一句「本次专注的倒计时要不要也一起延长」
-   · 选延长 → focusMin 与 phaseEndsAt 同步 +N 分钟（两者一起动，进度环与时长结算才都对）
-   · 选不延长 → 倒计时照原样走，只是这个任务的时间会更紧
-   注意：必须放在顶层。早前它被插进了别的函数体里，调用时就会报 askExtendFocus is not defined */
-async function askExtendFocus(s, minutes) {
-  if (!s || s.status !== 'running' || s.phase !== 'focus') return;
-  if (typeof confirmBox !== 'function') return;   // 宿主没有弹窗组件就不问，不影响「延长任务」主流程
-  minutes = Math.round(Number(minutes) || 0);
-  if (minutes <= 0) return;                        // 只问「延长」；减时无需问总时长
-  const idx = (typeof currentTaskIdx === 'function') ? currentTaskIdx(s) : -1;
-  const name = (idx >= 0 && s.plan && s.plan[idx] && s.plan[idx].content) || '这个任务';
-  const left = Math.max(0, Math.round(remainSec() / 60));
-  const total = Number(s.focusMin || 25);
-  const ok = await confirmBox('专注总时长也延长吗？',
-    '「' + name + '」的时间已经往后加了 ' + minutes + ' 分钟。\n\n'
-    + '要不要把本次专注的倒计时也一起延长 ' + minutes + ' 分钟？\n'
-    + '· 延长：总时长 ' + total + ' → ' + (total + minutes) + ' 分钟，还剩约 ' + (left + minutes) + ' 分钟\n'
-    + '· 不延长：倒计时照原样走，只是这个任务的时间会更紧',
-    '延长 ' + minutes + ' 分钟');
-  if (!ok) { toast('总时长不变，倒计时照原样走'); return; }
-  s.focusMin = total + minutes;
-  s.lockUntil = sessionEndAt(s);
-  syncLockNow();
-  s.phaseEndsAt = Number(s.phaseEndsAt || Date.now()) + minutes * 60000;
-  pushMsg(s, 'sys', `本次专注总时长延长 ${minutes} 分钟（现 ${s.focusMin} 分钟，还剩约 ${Math.round(remainSec() / 60)} 分钟）`);
-  S.lastTick = Date.now();
-  await saveSession(true);
-  toast('已把总时长延长 ' + minutes + ' 分钟');
-  render();
-}
 /* ---------- 聊天框里的语音：直接复听 / 循环 ----------
    角色说过的每一句都连音频一起留档了（见 voiceSay）。这里做的是把它挂回聊天气泡：
    · 优先用消息自己带的 ref（刚说完就被记下的那种）
@@ -17884,15 +17656,6 @@ async function boot() {
     await loadSettings();
     await loadChars();
     await loadAll();
-    /* 小手段的好感度缓存可能停在 0：用户关掉专注 APP 后仍在聊天，监听器不在。
-       打开时从最近私聊的状态值同步一次，避免设置页永远显示 0。 */
-    try {
-      const affinity = await appLockChatAffinity((appLockRule() && appLockRule().charId) || anyCharId());
-      if (affinity > appLockScore()) {
-        S.settings.appLockAffection = affinity;
-        await saveSettings(true);
-      }
-    } catch (e) { }
     await consumeScheduledFocus();
     clearBadge();
     S.lastSleepWallRef = cfg('lastSleepWallRef') || '';
@@ -19043,23 +18806,7 @@ function registerTools() {
       userNotice: running ? '专注已结束，看守锁和勿扰都解除了' : '看守锁已解除',
     };
   });
-  /* 角色小手段：只有好感度达到用户设定阈值，才允许把密码告诉用户。
-     密码不在设置页/锁页/通知里展示；这里返回给角色，由角色决定说或继续逗。 */
-  API.tools.handle('revealAppLockPassword', async (args, ctx) => {
-    await ensureBasics();
-    const rule = appLockRule();
-    if (!rule || !rule.active) return { success: false, error: '现在没有角色小手段在生效', userNotice: '现在没有锁住的应用' };
-    const threshold = clamp(Number(rule.threshold || cfg('appLockThreshold') || 60), 0, 100);
-    const cid = (ctx && ctx.characterId) || rule.charId || anyCharId();
-    const score = Math.max(appLockScore(), await appLockChatAffinity(cid));
-    if (score < threshold) {
-      return { success: false, error: '好感度不够，还不能告诉他密码', userNotice: 'TA 现在还不肯告诉你' };
-    }
-    const r = await sdk(() => API.device.appLockReveal(), null);
-    if (!r || r.ok !== true || !r.password) return { success: false, error: '密码读取失败', userNotice: 'TA 现在拿不出密码' };
-    return { success: true, data: { password: String(r.password), app: rule.label || rule.target }, userNotice: 'TA 把密码告诉你了' };
-  });
-  /* 角色/现实桥主动锁应用：app 可以是显示名或包名；密码仍由原生生成。 */
+  /* 角色主动锁应用：专注约定、目标与监督风格由原生锁状态持久保存。 */
   API.tools.handle('startAppLock', async (args, ctx) => {
     await ensureBasics();
     const wanted = String((args && (args.app || args.package || args.label)) || '').trim();
@@ -19075,14 +18822,39 @@ function registerTools() {
       || apps.find(x => norm(x.label).indexOf(norm(wanted)) >= 0 || norm(wanted).indexOf(norm(x.label)) >= 0);
     if (!app) return { success: false, error: '找不到应用：' + wanted, userNotice: '找不到「' + wanted + '」' };
     const cid = (ctx && ctx.characterId) || anyCharId();
-    const threshold = clamp(Number((args && args.threshold) || cfg('appLockThreshold') || 60), 0, 100);
     const before = appLockRule();
-    await startPlayfulAppLock({ label: app.label, pkg: app.package }, cid, threshold);
+    const commitment = String((args && args.commitment) || cfg('appLockCommitment') || '').trim().slice(0, 160);
+    const taskGoal = String((args && args.taskGoal) || cfg('appLockTaskGoal') || '').trim().slice(0, 160);
+    const strictness = ['gentle', 'balanced', 'strict'].includes(String((args && args.strictness) || cfg('appLockStrictness') || 'balanced')) ? String((args && args.strictness) || cfg('appLockStrictness') || 'balanced') : 'balanced';
+    S.settings.appLockCommitment = commitment;
+    S.settings.appLockTaskGoal = taskGoal;
+    S.settings.appLockStrictness = strictness;
+    await startPlayfulAppLock({ label: app.label, pkg: app.package }, cid);
     const after = appLockRule();
     if (!after || !after.active || (before && after.startedAt === before.startedAt)) {
       return { success: false, error: '锁应用失败', userNotice: '小手段没启动' };
     }
-    return { success: true, data: { app: app.label, package: app.package, threshold }, userNotice: '把「' + app.label + '」锁上了，密码只有你知道' };
+    return { success: true, data: { app: app.label, package: app.package, commitment, taskGoal, strictness }, userNotice: '已锁定「' + app.label + '」，并记录了专注约定' };
+  });
+  API.tools.handle('processAppLockRequest', async (args, ctx) => {
+    await ensureBasics();
+    const cid = (ctx && ctx.characterId) || '';
+    if (!cid) return { success: false, error: '缺少角色上下文', userNotice: '无法确认申请角色' };
+    const decision = String((args && args.decision) || '');
+    if (!['refuse', 'negotiate', 'challenge', 'pass', 'unlock'].includes(decision)) {
+      return { success: false, error: 'decision 必须是 refuse、negotiate、challenge、pass 或 unlock' };
+    }
+    const note = String((args && args.note) || '').trim().slice(0, 240);
+    const challenge = String((args && args.challenge) || '').trim().slice(0, 240);
+    if (decision === 'challenge' && !challenge) return { success: false, error: '提出挑战时必须写明具体任务' };
+    const minutes = Math.max(1, Math.min(5, Number((args && args.minutes) || 1)));
+    const status = await sdk(() => API.device.appLockStatus(), null);
+    if (!status || status.ok !== true || status.running !== true) return { success: false, error: '当前没有仍在生效的应用锁' };
+    if (String(status.charId || '') !== String(cid)) return { success: false, error: '这不是你发起的应用锁，不能替别人处理' };
+    const result = await sdk(() => API.device.appLockDecision({ characterId: cid, decision, minutes, note, challenge }), null);
+    if (!result || result.ok !== true) return { success: false, error: (result && result.reason) || '应用锁申请处理失败' };
+    const labels = { refuse: '拒绝了这次申请', negotiate: '提出了新的协商条件', challenge: '提出了一个小挑战；完成后还要根据实际结果再次判断', pass: '给了 ' + minutes + ' 分钟临时通行', unlock: '决定结束这次应用限制' };
+    return { success: true, data: { decision, note, challenge: decision === 'challenge' ? challenge : '' , message: labels[decision] }, userNotice: decision === 'pass' ? '给了 ' + minutes + ' 分钟临时通行' : decision === 'unlock' ? '解除了应用锁' : undefined };
   });
   /* 7) 角色判定通行证查岗结果：pass +2；violation 收回通行证并 -10 */
   API.tools.handle('passVerdict', async (args, ctx) => {
@@ -19141,13 +18913,6 @@ function startInviteListener() {
         const msg = (payload && payload.message) || null;
         if (!msg) return;
         if (msg.role !== 'assistant') {
-          /* 角色小手段：用户每次在 Float 聊天室说话，好感度涨一点；
-             达到用户设的阈值后，角色工具才允许揭示密码。 */
-          if (msg.role === 'user' && appLockRule() && appLockRule().active) {
-            S.settings.appLockAffection = Math.min(100, appLockScore() + 1);
-            await saveSettings(true);
-            if (S.view === 'applock') render();
-          }
           return;
         }
         const text = String(msg.content || msg.text || '');
