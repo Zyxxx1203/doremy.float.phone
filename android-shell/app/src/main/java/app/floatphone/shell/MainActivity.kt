@@ -2192,6 +2192,8 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         }
         val session = ensureWebMusicSession()
         session.isActive = true
+        runCatching { localMusicSession?.isActive = false }
+        runCatching { getSystemService(NotificationManager::class.java).cancel(LOCAL_MUSIC_NOTIF_ID) }
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, webMusicTitle)
@@ -2253,6 +2255,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         runCatching { webMusicSession?.release() }
         webMusicSession = null
         runCatching { getSystemService(NotificationManager::class.java).cancel(WEB_MUSIC_NOTIF_ID) }
+        if (localMusicTitle.isNotBlank()) runCatching { updateLocalMusicMediaState() }
     }
 
     private fun releaseLocalMusicPlayer(keepMetadata: Boolean = false) {
@@ -2356,6 +2359,7 @@ private fun deleteCachedSharedVideoInternal(cacheId: String): Boolean {
         runCatching { abandonCallAudioFocusInternal() }
         localMusicProgressHandler.removeCallbacks(localMusicProgressTicker)
         runCatching { unregisterReceiver(localMusicActionReceiver) }
+        runCatching { clearWebMusicSessionInternal() }
         runCatching { releaseLocalMusicPlayer() }
         runCatching { abandonLocalMusicAudioFocus() }
         runCatching { localMusicSession?.release(); localMusicSession = null }
