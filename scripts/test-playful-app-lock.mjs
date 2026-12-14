@@ -23,10 +23,12 @@ assert.match(service, /expiresAt/, "native lock must persist and enforce expiry"
 assert.match(service, /passUntil/, "temporary pass must be tracked natively");
 assert.match(internal, /给临时通行证/, "characters must have a dedicated temporary-pass tool");
 assert.match(internal, /处理应用锁申请/, "characters must have a structured negotiation tool");
+assert.doesNotMatch(internal, /好感度达到设定阈值才会返回密码/, "affinity must not gate app-lock decisions");
 assert.doesNotMatch(executor, /focusAppLockThreshold|latestCharacterAffinity/, "affinity must not gate app-lock decisions");
 assert.match(service, /earlyReleaseCount/, "native service must retain early-release history");
 assert.match(service, /completedSessionCount/, "native service must retain completed-session history");
 assert.match(service, /decision == "challenge"/, "challenge decisions must be persisted without auto-unlocking");
+assert.doesNotMatch(service, /fun reveal\(context: Context\)/, "native service must not expose a password reveal function");
 assert.doesNotMatch(executor, /密码是 \$\{revealed\.password\}/, "character tools must not disclose the native lock password");
 assert.match(internal, /"给临时通行证"/, "temporary-pass tool name must be reserved in the internal tool registry");
 assert.match(executor, /这不是你发起的应用锁/, "a character must not grant a pass for another character's lock");
@@ -47,12 +49,12 @@ assert.doesNotMatch(activity, /temporaryPass\(this@PlayfulLockActivity, 1\)/, "t
 assert.doesNotMatch(activity, /紧急解除/, "the app-lock screen must not expose an emergency unlock button");
 assert.match(activity, /去找TA求情/, "the lock page must offer a natural plea-for-mercy route back to the character");
 assert.match(activity, /TA 的专属小手段/, "the lock page keeps the character-flavored label");
-assert.match(activity, /actionButton\("确认解锁"/, "password unlock remains available when the character shares the password");
+assert.match(activity, /紧急退出（长按后确认）/, "the owner must retain a deliberate emergency exit");
 assert.doesNotMatch(service, /紧急解除/, "native app-lock notifications must not advertise an emergency exit");
 assert.match(internal, /name: "锁应用"/, "the character-facing lock tool must retain its clear Chinese display name");
 assert.match(internal, /name: "解锁应用"/, "the character-facing unlock tool must retain its clear Chinese display name");
 assert.match(activity, /updateCountdown\(\)/, "the lock screen must show remaining lock time");
-assert.match(activity, /TYPE_CLASS_NUMBER or InputType\.TYPE_NUMBER_VARIATION_PASSWORD/, "six-digit native password should use a numeric keypad");
+assert.doesNotMatch(activity, /输入解锁密码|tryUnlock\(\)/, "the lock page must not present an unusable password field after role password disclosure is removed");
 assert.match(main, /o\.optString\("sessionId"\)/, "the native bridge must receive the originating session id");
 assert.match(service, /fun startTargets\(/, "native lock service must support several blocked apps at once");
 assert.match(service, /pkg !in targets/, "foreground monitor must intercept every selected app");
@@ -64,6 +66,8 @@ assert.match(executor, /appLockSchedule\(\{/, "character app-lock tool must call
 assert.match(internal, /apps: \{ type: "array"/, "character app-lock schema must accept multiple apps");
 assert.match(main, /fun appLockTemporaryPass\(minutes: Int\)/, "the native bridge must expose temporary passes to the role tool");
 assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
+assert.doesNotMatch(main, /fun appLockReveal\(/, "native password reveal must be removed");
+assert.match(main, /fun appLockDecision\(json: String\)/, "the native bridge must expose contextual app-lock decisions");
 assert.match(executor, /const sessionId = resolveAppLockChatSessionId\(characterId\)/, "the role tool must resolve the character's private chat session");
 assert.match(executor, /style, sessionId,/, "the role tool must pass the resolved private chat session to native");
 assert.match(executor, /filter\(session => !session\.isGroup/, "the lock screen must never route negotiation to a group chat");
@@ -73,6 +77,11 @@ assert.doesNotMatch(runner, /appLockReveal: function/, "custom-app SDK must not 
 assert.doesNotMatch(host, /password: String\(record\.password/, "custom apps must not provide their own native lock password");
 assert.match(internal, /durationMinutes: \{ type: "number"/, "internal role tool schema must expose bounded duration");
 assert.match(internal, /taskGoal: \{ type: "string"/, "the lock tool must accept an explicit task goal");
+assert.match(read("custom-apps/focus-companion/index.html"), /appLockCommitment/, "focus companion must persist the focus commitment");
+assert.doesNotMatch(read("custom-apps/focus-companion/index.html"), /appLockThreshold|appLockAffection|revealAppLockPassword/, "focus companion must remove its old affinity/password workflow");
+assert.match(read("lib/custom-app-host-api.ts"), /device\.appLock\.decision/, "custom app host must route contextual decisions to the native bridge");
+assert.match(read("components/app-market/custom-app-runner.tsx"), /appLockDecision: function/, "custom app SDK must expose the app-lock decision action");
+assert.doesNotMatch(manifest, /reveal-app-lock-password|问应用锁密码/, "focus companion manifest must remove the password reveal tool");
 assert.match(internal, /strictness: \{ type: "string"/, "the lock tool must accept a role supervision style");
 assert.match(internal, /不要写成训话/, "lock-screen dialogue guidance must discourage canned scolding");
 assert.match(internal, /表现好就奖励你/, "lock-screen dialogue guidance must discourage awkward reward bargaining");
