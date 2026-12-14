@@ -81,7 +81,8 @@ assert.doesNotMatch(host, /password: String\(record\.password/, "custom apps mus
 assert.match(internal, /durationMinutes: \{ type: "number"/, "internal role tool schema must expose bounded duration");
 assert.match(internal, /taskGoal: \{ type: "string"/, "the lock tool must accept an explicit task goal");
 assert.match(read("custom-apps/focus-companion/index.html"), /appLockCommitment/, "focus companion must persist the focus commitment");
-assert.doesNotMatch(read("custom-apps/focus-companion/index.html"), /appLockThreshold|appLockAffection|revealAppLockPassword/, "focus companion must remove its old affinity/password workflow");
+assert.doesNotMatch(read("custom-apps/focus-companion/index.html"), /thresholdArg|appLockAffection\s*\+|revealAppLockPassword/, "focus companion must remove active affinity/password decision logic");
+assert.match(read("custom-apps/focus-companion/index.html"), /delete S\.settings\.appLockAffection/, "focus companion must migrate away old affection settings");
 assert.match(read("lib/custom-app-host-api.ts"), /device\.appLock\.decision/, "custom app host must route contextual decisions to the native bridge");
 assert.match(read("components/app-market/custom-app-runner.tsx"), /appLockDecision: function/, "custom app SDK must expose the app-lock decision action");
 assert.match(read("components/app-market/custom-app-runner.tsx"), /action === "device\.appLock\.decision"/, "custom app runner must dispatch the app-lock decision action");
