@@ -206,7 +206,7 @@ class PlayfulLockActivity : Activity() {
                 .setMessage("这是你自己的手机。确认后会立即停止本次角色应用锁，不需要角色批准。")
                 .setNegativeButton("再坚持一下", null)
                 .setPositiveButton("确认退出") { _, _ ->
-                    PlayfulAppLockService.stop(this@PlayfulLockActivity)
+                    PlayfulAppLockService.stop(this@PlayfulLockActivity, "emergency")
                     Toast.makeText(this@PlayfulLockActivity, "已由你本人结束限制。", Toast.LENGTH_SHORT).show()
                     finish()
                 }
