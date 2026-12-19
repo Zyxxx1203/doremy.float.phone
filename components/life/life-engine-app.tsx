@@ -2080,12 +2080,14 @@ export function LifeEngineApp({ onClose, initialCharacterId }: { onClose?: () =>
 
   /** 场景图实际发给生图服务的请求；生成前预览和真正生成共用，保证看到的就是发出去的。 */
   const buildSceneImageRequest = (participantIds: string[], imageText: string, count = 1, index = 0) => {
-    const characterIds = participantIds.filter(pid => pid !== "__user__" && characters.some(character => character.id === pid));
+    // Explicit participants only: never fall back to a global group collage.
+    const explicitParticipants = participantIds;
+    const characterIds = explicitParticipants.filter(pid => pid !== "__user__" && characters.some(character => character.id === pid));
     return {
-      description: buildSceneImagePrompt(participantIds, imageText)+(count>1?"\n画面方案："+(index+1)+"，请在同一场景和角色外观基础上尝试不同自然构图。":""),
+      description: buildSceneImagePrompt(explicitParticipants, imageText)+(count>1?"\n画面方案："+(index+1)+"，请在同一场景和角色外观基础上尝试不同自然构图。":""),
       characterId: characterIds[0],
       characterIds,
-      participantIds,
+      participantIds: explicitParticipants,
       appId: "life" as const,
     };
   };
