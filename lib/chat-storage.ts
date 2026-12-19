@@ -10,6 +10,7 @@ import {
 import { resolveUserIdentity } from "./settings-storage";
 import { loadCharacters, saveCharacters } from "./character-storage";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
+import { noteAutoBackupActivity } from "./auto-backup";
 import { emitChatPluginEvent, runChatPluginTransformSync } from "./chat-plugin-hooks";
 import { extractPetBubble, parseAIResponse } from "./rich-message-parser";
 import { extractTextToolDirectiveText } from "./text-tool-protocol";
@@ -1444,6 +1445,36 @@ export function isChatStorageHydrated(): boolean {
     return _hydrated;
 }
 
+/**
+ * 导入备份直接写了 IndexedDB，内存里的会话/联系人/消息缓存还是导入前的旧数据。
+ * 导入完成后立刻重新从库里读一遍，否则任何一次聊天写入（例如通知写入）
+ * 都会拿旧缓存把刚导入的会话表盖掉。
+ */
+export async function rehydrateChatStorageFromDb(): Promise<void> {
+    if (typeof window === "undefined") return;
+    try {
+        const data = await initChatDb();
+        const normalizedToolHistory = normalizeLegacyTextToolHistory(data.messages);
+        _messagesCache = normalizedToolHistory.items;
+        if (normalizedToolHistory.changedMessages.length > 0) {
+            dbPutMessages(normalizedToolHistory.changedMessages);
+        }
+        let normalizedContacts = normalizeChatContacts(data.contacts);
+        _contactsCache = normalizedContacts.items;
+        const normalizedSessions = normalizeChatSessions(data.sessions);
+        const redirectedMessages = redirectMessagesToPreferredSessions(normalizedSessions.redirects);
+        const refreshedSessions = refreshSessionPreviewMetadata(normalizedSessions.items);
+        normalizedContacts = restoreContactsForPrivateSessions(normalizedContacts.items, normalizedSessions.items);
+        _contactsCache = normalizedContacts.items;
+        _sessionsCache = refreshedSessions.items;
+        if (normalizedContacts.changed) dbReplaceContacts(normalizedContacts.items);
+        if (normalizedSessions.changed || redirectedMessages > 0 || refreshedSessions.changed) dbReplaceSessions(refreshedSessions.items);
+        _hydrated = true;
+    } catch (error) {
+        console.warn("[ChatStorage] rehydrate after import failed:", error);
+    }
+}
+
 function _loadAllMessages(): ChatMessage[] {
     return _messagesCache;
 }
@@ -1741,6 +1772,10 @@ export function pushChatMessage(msg: Omit<ChatMessage, "id" | "createdAt" | "sta
 
     if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent(CHAT_MESSAGE_PUSHED_EVENT, { detail: { message: newMsg } }));
+    }
+    // 聊天消息也计入自动备份的「活动次数」（工具调用占位/系统条目不算，只算真实消息和图片卡片）。
+    if (newMsg.role === "user" || (newMsg.role === "assistant" && (Boolean(String(newMsg.content || "").trim()) || Boolean(newMsg.mediaType)))) {
+        noteAutoBackupActivity("message");
     }
     emitChatPluginEvent("message.persisted", { message: newMsg });
 

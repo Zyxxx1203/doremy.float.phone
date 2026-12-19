@@ -3087,7 +3087,14 @@ async function executeDualPetTool(call: ToolCall, context?: ToolExecutionContext
     const characterId = context.characterId;
     const action = DUAL_PET_TOOL_ACTIONS[call.name];
     const line = typeof call.args?.line === "string" ? call.args.line : "";
-    const result = requestPetToolAction({ action, characterId, line });
+    // 连击次数：亲亲/抱抱可填 count（兼容 times / repeat），1-20，其余动作固定 1。
+    const rawCount = call.args?.count ?? call.args?.times ?? call.args?.repeat;
+    const parsedCount = typeof rawCount === "number" ? rawCount : typeof rawCount === "string" ? Number(rawCount) : 1;
+    const repeatable = action === "kiss" || action === "hug";
+    const count = repeatable && Number.isFinite(parsedCount)
+        ? Math.max(1, Math.min(20, Math.round(parsedCount)))
+        : 1;
+    const result = requestPetToolAction({ action, characterId, line, count });
     const userName = petUserName(characterId);
     const status = result.status;
     const moodNote = `你的心情值现在是 ${status.moodValue}（${DUAL_PET_BAND_TEXT[status.moodBand] ?? status.moodBand}）`;
@@ -3100,8 +3107,8 @@ async function executeDualPetTool(call: ToolCall, context?: ToolExecutionContext
     const data = action === "status"
         ? `桌面上的小人此刻${status.holdingHands ? `正和${userName}牵着手` : "没有牵着手"}；${moodNote}。`
         : action === "release" ? `你松开了${userName}的手。`
-        : action === "hug" ? `你走过去抱住了${userName}的小人。${said}`
-        : action === "kiss" ? `你凑过去亲了${userName}的小人一下。${said}`
+        : action === "hug" ? (count > 1 ? `你走过去连着抱了${userName}的小人 ${count} 下。${said}` : `你走过去抱住了${userName}的小人。${said}`)
+        : action === "kiss" ? (count > 1 ? `你凑过去连着亲了${userName}的小人 ${count} 口。${said}` : `你凑过去亲了${userName}的小人一下。${said}`)
         : `你牵起了${userName}的手，现在一直牵着。${said}`;
     // The interaction already wrote its own line into the chat, so a success
     // adds no "在桌面上亲了你一下" notice on top of it.

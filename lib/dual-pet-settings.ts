@@ -14,6 +14,8 @@ export type DualPetSettings = {
   userAppearance: PetAppearance; roleAppearance: PetAppearance; userAvatarRef?: string; roleAvatarRef?: string;
   userParts: PetParts; roleParts: PetParts; userPalette: PetPalette; rolePalette: PetPalette;
   userColors: PetColors; roleColors: PetColors;
+  /** 衣服的四个颜色跟着互动衣橱里的今日穿搭换；没有穿搭的日子用手动设的颜色。 */
+  followWardrobeOutfit: boolean;
   allowAutonomousInteractions: boolean; interactionFrequency: "low" | "normal" | "high";
   /** Maximum real interactions before an AI chat reaction is guaranteed. */
   interactionAiReplyEvery: 4 | 6 | 8 | 10 | 12 | 16 | 20;
@@ -65,7 +67,7 @@ export const DEFAULT_DUAL_PET_SETTINGS: DualPetSettings = {
   roleAppearance: { ...DEFAULT_PET_APPEARANCE, hair: "long", hairColor: "#2f3548", top: "shirt", topColor: "#8da88b" },
   userParts: { ...DEFAULT_USER_PARTS }, roleParts: { ...DEFAULT_ROLE_PARTS },
   userPalette: "a", rolePalette: "a",
-  userColors: { ...DEFAULT_USER_COLORS }, roleColors: { ...DEFAULT_ROLE_COLORS },
+  userColors: { ...DEFAULT_USER_COLORS }, roleColors: { ...DEFAULT_ROLE_COLORS }, followWardrobeOutfit: true,
   allowAutonomousInteractions: true, interactionFrequency: "normal", interactionAiReplyEvery: 8, followWhileHolding: false,
   kissRoleVariant: "03", kissUserVariant: "02",
   roleCharacterId: "", moodStateNames: "心情值,心情,好感度",
@@ -169,6 +171,7 @@ export function loadDualPetSettings(): DualPetSettings {
       collapseActionEnabled: value.collapseActionEnabled !== false,
       userColors: normalizeColors(value.userColors, DEFAULT_DUAL_PET_SETTINGS.userColors, (value as Record<string, unknown>).userHairColor),
       roleColors: normalizeColors(value.roleColors, DEFAULT_DUAL_PET_SETTINGS.roleColors, (value as Record<string, unknown>).roleHairColor),
+      followWardrobeOutfit: value.followWardrobeOutfit !== false,
       interactionPosition: ["auto","top","bottom"].includes(String(value.interactionPosition)) ? value.interactionPosition as DualPetSettings["interactionPosition"] : "auto",
       userTapAction: ["float","message","screenshot"].includes(String(value.userTapAction)) ? value.userTapAction as DualPetSettings["userTapAction"] : "message",
       scale: Math.max(.75,Math.min(1.35,Number(value.scale)||1)), opacity: Math.max(.35,Math.min(1,Number(value.opacity)||1)),
@@ -234,6 +237,7 @@ export function saveDualPetSettings(settings: DualPetSettings): DualPetSettings 
     rolePalette: "a",
     userColors: normalizeColors(settings.userColors, DEFAULT_DUAL_PET_SETTINGS.userColors),
     roleColors: normalizeColors(settings.roleColors, DEFAULT_DUAL_PET_SETTINGS.roleColors),
+    followWardrobeOutfit: settings.followWardrobeOutfit !== false,
     kissRoleVariant: ["01","02","03"].includes(settings.kissRoleVariant) ? settings.kissRoleVariant : "03",
     kissUserVariant: ["01","02","03"].includes(settings.kissUserVariant) ? settings.kissUserVariant : "02",
     roleCharacterId: typeof settings.roleCharacterId === "string" ? settings.roleCharacterId.slice(0, 80) : "",

@@ -2,9 +2,10 @@
 
 /* Sprites are canvas data URLs; next/image cannot optimise them. */
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Toggle } from "@/components/ui/form";
 import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, PET_PART_LIMITS, type DualPetSettings, type PetParts, type PetColors } from "@/lib/dual-pet-settings";
+import { useWardrobeOutfitReader, withPetOutfitColors, type PetOutfitColors } from "@/lib/wardrobe/pet-outfit-sync";
 import { loadCustomActionCgs, saveCustomActionCgs, subscribeCustomActionCgs, fileToActionCg, type CustomActionCgs, type CustomActionKey } from "@/lib/dual-pet-custom";
 import { CHARACTERS_UPDATED_EVENT, loadCharacters } from "@/lib/character-storage";
 import { MOOD_IDLE_DECAY, resolvePetCharacterId, settlePetMood } from "@/lib/dual-pet-mood";
@@ -34,8 +35,14 @@ const OUTFIT_RECOMMENDATIONS = [
  {name:"黑白红",colors:{outfitMain:"#34343B",outfitSecondary:"#F4F1EC",outfitAccent:"#B84F59",outfitExtra:"#B9A6A0"}},
  {name:"薄荷汽水",colors:{outfitMain:"#9BCFC1",outfitSecondary:"#F2F5E9",outfitAccent:"#4E8D83",outfitExtra:"#F0C77C"}}
 ] as const;
+const OUTFIT_SLOT_OF:Partial<Record<keyof PetColors,keyof PetOutfitColors>>={outfitMain:"main",outfitSecondary:"secondary",outfitAccent:"accent",outfitExtra:"extra"};
 function PersonParts({target,settings,update}:{target:"user"|"role";settings:DualPetSettings;update:(p:Partial<DualPetSettings>)=>void}){
  const parts=target==="user"?settings.userParts:settings.roleParts,colors=target==="user"?settings.userColors:settings.roleColors;
+ const readOutfitColors=useWardrobeOutfitReader();
+ const worn=useMemo<PetOutfitColors|null>(()=>settings.followWardrobeOutfit?readOutfitColors(target==="user"?"__user__":resolvePetCharacterId(settings.roleCharacterId)):null,[settings.followWardrobeOutfit,settings.roleCharacterId,target,readOutfitColors]);
+ const wornColor=(k:keyof PetColors)=>{const slot=OUTFIT_SLOT_OF[k];return slot?worn?.[slot]:undefined;};
+ const shownColors=useMemo(()=>withPetOutfitColors(colors,worn),[colors,worn]);
+ const shown=(k:keyof PetColors)=>shownColors[k];
  const [activeColor,setActiveColor]=useState<keyof PetColors|null>(null);
  const [hexDraft,setHexDraft]=useState("#76566D");
  const patch=(k:PartKey,v:string)=>update(target==="user"?{userParts:{...settings.userParts,[k]:v}}:{roleParts:{...settings.roleParts,[k]:v}});
@@ -44,15 +51,16 @@ function PersonParts({target,settings,update}:{target:"user"|"role";settings:Dua
  const saveSwatch=()=>{const value=hexDraft.trim();if(/^#[0-9a-f]{6}$/i.test(value)){update({customColorSwatches:[...new Set([...settings.customColorSwatches,value.toLowerCase()])].slice(-48)});patchColor(activeColor!,value.toLowerCase());}};
  return <div style={{display:"grid",gap:10,padding:12,border:"1px solid var(--c-border,#e5dce6)",borderRadius:16}}>
   <div className="card-featured-label">{target==="user"?"我的小人":"角色小人"}</div>
+  {worn&&<div className="card-featured-desc">衣服的四个颜色今天跟着衣橱里的穿搭。想手动定色，先关掉「衣服颜色跟随衣橱穿搭」。</div>}
   {(Object.keys(LABELS) as PartKey[]).map(k=><label key={k} style={{display:"grid",gap:4}}><span className="card-featured-label">{LABELS[k]}</span><select className="input" value={parts[k]} onChange={e=>patch(k,e.target.value)}>{k==="accessory"&&<option value="00">无</option>}{Array.from({length:PET_PART_LIMITS[k]},(_,i)=>String(i+1).padStart(2,"0")).map(id=><option key={id} value={id}>{LABELS[k]} {id}</option>)}</select></label>)}
   <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
    {(Object.keys(COLOR_LABELS) as (keyof PetColors)[]).map(k=><div key={k} style={{display:"grid",gap:5,position:"relative",gridColumn:activeColor===k?"1 / -1":undefined,minWidth:0}}>
-    <span className="card-featured-label">{COLOR_LABELS[k]}</span>
-    <button type="button" aria-label={`选择${COLOR_LABELS[k]}颜色`} aria-expanded={activeColor===k} onClick={()=>openColor(k)} style={{width:"100%",height:36,border:"1px solid #ded3df",borderRadius:10,background:colors[k],cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 9px",color:["#29252B","#332B29","#39465F","#49352F"].includes(colors[k].toUpperCase())?"#fff":"#55485a",fontSize:11,textShadow:"0 1px 2px #ffffff88"}}><span>{colors[k].toUpperCase()}</span><span>▾</span></button>
+    <span className="card-featured-label">{COLOR_LABELS[k]}{wornColor(k)&&<span style={{marginLeft:6,color:"#c2678f"}}>· 今日穿搭</span>}</span>
+    <button type="button" aria-label={`选择${COLOR_LABELS[k]}颜色`} aria-expanded={activeColor===k} onClick={()=>openColor(k)} style={{width:"100%",height:36,border:"1px solid #ded3df",borderRadius:10,background:shown(k),cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 9px",color:["#29252B","#332B29","#39465F","#49352F"].includes(shown(k).toUpperCase())?"#fff":"#55485a",fontSize:11,textShadow:"0 1px 2px #ffffff88"}}><span>{shown(k).toUpperCase()}</span><span>▾</span></button>
     {activeColor===k&&<div style={{gridColumn:"1 / -1",display:"grid",gap:8,padding:10,border:"1px solid #e5d9e6",borderRadius:12,background:"#fffafd",boxShadow:"0 8px 24px #34213a18",zIndex:3}}>
      <div className="card-featured-label">{COLOR_LABELS[k]} · 推荐色卡</div>
      <div style={{display:"grid",gridTemplateColumns:"repeat(6,minmax(0,1fr))",gap:6}}>
-      {COLOR_RECOMMENDATIONS[k].map(color=><button key={color} type="button" aria-label={color} title={color} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} style={{height:28,borderRadius:8,border:colors[k].toLowerCase()===color.toLowerCase()?"2px solid #6d5576":"1px solid #d9ced9",background:color}}/>)}
+      {COLOR_RECOMMENDATIONS[k].map(color=><button key={color} type="button" aria-label={color} title={color} onClick={()=>{patchColor(k,color);setHexDraft(color);setActiveColor(null);}} style={{height:28,borderRadius:8,border:shown(k).toLowerCase()===color.toLowerCase()?"2px solid #6d5576":"1px solid #d9ced9",background:color}}/>)}
      </div>
      {(k==="outfitMain"||k==="outfitSecondary"||k==="outfitAccent"||k==="outfitExtra")&&<div style={{display:"grid",gap:7}}>
       <div className="card-featured-label">服装推荐配色 · 一键搭配</div>
@@ -195,7 +203,9 @@ export function DualPetSettingsPanel(){
     <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">互动后 AI 聊天回应</div></div><select value={settings.interactionAiReplyEvery} onChange={e=>update({interactionAiReplyEvery:Number(e.target.value) as DualPetSettings["interactionAiReplyEvery"]})} className="input"><option value={4}>每 4 次内</option><option value={6}>每 6 次内</option><option value={8}>每 8 次内</option><option value={10}>每 10 次内</option><option value={12}>每 12 次内</option><option value={16}>每 16 次内</option><option value={20}>每 20 次内</option></select></div>
     {/* AI replies are triggered by actual interaction actions, never by taps; no tap-frequency control. */}
   </section>
-  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><div><div className="card-featured-label">自由组合</div></div><button type="button" onClick={swapLooks} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4",whiteSpace:"nowrap"}}>交换两人外观</button></div><div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
+  <section className="app-card" style={{padding:16,display:"grid",gap:12}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><div><div className="card-featured-label">自由组合</div></div><button type="button" onClick={swapLooks} style={{border:0,borderRadius:10,padding:"6px 9px",fontSize:11,color:"#7a5b70",background:"#f6edf4",whiteSpace:"nowrap"}}>交换两人外观</button></div>
+   <div className="flex items-center justify-between gap-3"><div><div className="card-featured-label">衣服颜色跟随衣橱穿搭</div><div className="card-featured-desc">两个小人的衣服跟着互动衣橱里的今日穿搭换色：主色是上衣，副色是裤子或裙子，点缀是鞋包配饰，第四色是内搭。今天没有穿搭时用下面手动设的颜色。</div></div><Toggle checked={settings.followWardrobeOutfit} onChange={followWardrobeOutfit=>update({followWardrobeOutfit})}/></div>
+   <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:12}}><PersonParts target="user" settings={settings} update={update}/><PersonParts target="role" settings={settings} update={update}/></div></section>
   <MoodCard settings={settings} update={update}/>
   <LineLibrary settings={settings} update={update}/>
   <section className="app-card" style={{padding:16,display:"grid",gap:12}}>

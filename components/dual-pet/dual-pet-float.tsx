@@ -3,13 +3,14 @@
 /* Sprite layers are canvas data URLs; next/image cannot optimise them. */
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Heart, Hand, Angry, Smile, Sparkles } from "lucide-react";
 import { kvGet, kvSet } from "@/lib/kv-db";
 import { loadCharacters } from "@/lib/character-storage";
 import { CHAT_MESSAGE_PUSHED_EVENT, CHAT_REQUEST_REPLY_EVENT, createOrGetSession, findChatSessionById, getActiveChatSessionId, loadChatSessions, pushChatMessage, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
 import { storeMediaBase64 } from "@/lib/media-cache-storage";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings, type PetColors } from "@/lib/dual-pet-settings";
+import { withPetOutfitColors, useWardrobeOutfitReader, type PetOutfitColors } from "@/lib/wardrobe/pet-outfit-sync";
 import { composeHugSprites, composeKissSprites, composePet, type HugLayer, type SpriteBox } from "@/lib/dual-pet-compositor";
 import { holdingGeometry } from "@/lib/dual-pet-fit";
 import { loadCustomActionCgs, subscribeCustomActionCgs, type CustomActionCgs } from "@/lib/dual-pet-custom";
@@ -47,6 +48,10 @@ const HOLD_REACTION_MS = 5000;
 const SEPARATE_MS = 10000;
 const TAP_MS = 5000;
 const APOLOGY_MS = 60_000;
+/** 角色工具连击（小鸡啄米式）：保持亲亲/抱抱舞台，拉开一点距离再贴回去的周期。 */
+const PECK_CYCLE_MS = 600;
+const PECK_GAP_PX = 6;
+const MAX_COMBO_COUNT = 20;
 const INITIAL: PetState = { userBase: "neutral", userMood: "neutral", userMoodUntil: 0, roleMood: "neutral", roleMoodUntil: 0, roleChat: null, roleChatAt: 0, phase: "idle", phaseAt: 0, action: null, showApology: false, apologyUntil: 0, lastInteractionAt: 0 };
 const ACTIONS: { id: MenuAction; label: string; icon: typeof Heart; delta: number }[] = [
   { id: "hand", label: "牵手", icon: Hand, delta: 2 }, { id: "kiss", label: "亲亲", icon: Heart, delta: 3 },
@@ -259,6 +264,8 @@ export function DualPetFloat() {
   const moodRef = useRef(mood);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{x:number;y:number;below:boolean}>({x:180,y:300,below:false});
+  // 小鸡啄米连击进行中：原生舞台按这个时间起点自己做“拉开一点→亲上去”的动画。
+  const [peck, setPeck] = useState<{ active: boolean; startedAt: number } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [roleBubble, setRoleBubble] = useState("");
   const [speechRequest, setSpeechRequest] = useState<{ id: string; text: string } | null>(null);
@@ -282,6 +289,15 @@ export function DualPetFloat() {
   const longPressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   const timers = useRef<number[]>([]);
+  // Timers that advance the current pet action (approach → interaction → holding,
+  // or bonk → argument → apology). A new action cancels the previous action's timers
+  // so consecutive kisses/bonks restart cleanly instead of being cut short by them.
+  const actionTimers = useRef<number[]>([]);
+  // 角色工具连击：下一次连击的调度器与当前连击令牌（新动作会作废旧连击）。
+  const comboTimers = useRef<number[]>([]);
+  const comboToken = useRef(0);
+  const stageLongPress = useRef<number | null>(null);
+  const cgDown = useRef<{ x: number; y: number } | null>(null);
   const speechSeq = useRef(0);
   const bubbleRef = useRef<HTMLDivElement | null>(null);
   const jellyInput = useRef<JellyInput>({ visible: false, broken: false, ax: 0, ay: 0, bx: 0, by: 0, width: viewportWidth });
@@ -293,7 +309,19 @@ export function DualPetFloat() {
   const recentPetMessageAt = useRef(new Map<string, number>());
   const saveState = (next: PetState) => { kvSet(STATE_KEY, JSON.stringify(next)); return next; };
   const commit = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
-  const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); timers.current.push(id); }, []);
+  const clearActionTimers = useCallback(() => {
+    actionTimers.current.forEach(window.clearTimeout);
+    actionTimers.current = [];
+  }, []);
+  const cancelCombo = useCallback(() => {
+    comboToken.current += 1;
+    comboTimers.current.forEach(window.clearTimeout);
+    comboTimers.current = [];
+    setPeck(null);
+    setKissOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
+    setHugOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
+  }, []);
+  const later = useCallback((fn: () => void, delay: number) => { const id = window.setTimeout(fn, delay); actionTimers.current.push(id); }, []);
   const [bubbleWidth, setBubbleWidth] = useState(0);
   useLayoutEffect(() => { setBubbleWidth(bubbleRef.current?.offsetWidth ?? 0); }, [roleBubble]);
   const sayText = useCallback((text: string) => {
@@ -401,22 +429,30 @@ export function DualPetFloat() {
   }, [canHoldHands]);
   const userPartKey = `${settings.userParts.hair}:${settings.userParts.features}:${settings.userParts.clothing}:${settings.userParts.accessory}`;
   const rolePartKey = `${settings.roleParts.hair}:${settings.roleParts.features}:${settings.roleParts.clothing}:${settings.roleParts.accessory}`;
-  const userColorKey = JSON.stringify(settings.userColors);
-  const roleColorKey = JSON.stringify(settings.roleColors);
+  // 衣服颜色跟着衣橱里的今日穿搭：只换衣服的四个色块，肤色、发型、眼睛仍然用手动设的。
+  // 角色小人代表的是当前的角色，所以换聊天对象时它也会换成那个角色今天的颜色。
+  const readOutfitColors = useWardrobeOutfitReader();
+  // 按颜色值缓存：数值没变就不重新合成贴图（衣橱每次写数据都会通知一次，但颜色未必变了）。
+  const userOutfitKey = JSON.stringify(settings.followWardrobeOutfit ? readOutfitColors("__user__") : null);
+  const roleOutfitKey = JSON.stringify(settings.followWardrobeOutfit && characterId ? readOutfitColors(characterId) : null);
+  const userWardrobeColors = useMemo<PetOutfitColors | null>(() => JSON.parse(userOutfitKey), [userOutfitKey]);
+  const roleWardrobeColors = useMemo<PetOutfitColors | null>(() => JSON.parse(roleOutfitKey), [roleOutfitKey]);
+  const userColors = useMemo<PetColors>(() => withPetOutfitColors(settings.userColors, userWardrobeColors), [settings.userColors, userWardrobeColors]);
+  const roleColors = useMemo<PetColors>(() => withPetOutfitColors(settings.roleColors, roleWardrobeColors), [settings.roleColors, roleWardrobeColors]);
   useEffect(() => {
     let cancelled = false;
-    composeKissSprites(settings.roleColors, settings.userColors, settings.kissRoleVariant, settings.kissUserVariant)
+    composeKissSprites(roleColors, userColors, settings.kissRoleVariant, settings.kissUserVariant)
       .then(sprites => { if (!cancelled) setKissSprites(sprites); })
       .catch(() => { if (!cancelled) setKissSprites({ role: "", user: "" }); });
     return () => { cancelled = true; };
-  }, [settings.roleColors, settings.userColors, userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
+  }, [roleColors, userColors, settings.kissRoleVariant, settings.kissUserVariant]);
   useEffect(() => {
     let cancelled = false;
-    composeHugSprites(settings.roleColors, settings.userColors, settings.kissRoleVariant, settings.kissUserVariant)
+    composeHugSprites(roleColors, userColors, settings.kissRoleVariant, settings.kissUserVariant)
       .then(layers => { if (!cancelled) setHugLayers(layers); })
       .catch(() => { if (!cancelled) setHugLayers([]); });
     return () => { cancelled = true; };
-  }, [settings.roleColors, settings.userColors, userColorKey, roleColorKey, settings.kissRoleVariant, settings.kissUserVariant]);
+  }, [roleColors, userColors, settings.kissRoleVariant, settings.kissUserVariant]);
   useEffect(() => {
     type NativePetBridge = { setDualPetConfigJson?: (json: string) => void };
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
@@ -459,8 +495,8 @@ export function DualPetFloat() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      composePet(settings.userPalette, settings.userParts, settings.userColors, userShown),
-      composePet(settings.rolePalette, settings.roleParts, settings.roleColors, roleShown),
+      composePet(settings.userPalette, settings.userParts, userColors, userShown),
+      composePet(settings.rolePalette, settings.roleParts, roleColors, roleShown),
     ]).then(([user, role]) => {
       if (cancelled) return;
       setAvatarData({
@@ -478,7 +514,7 @@ export function DualPetFloat() {
       if (!cancelled) setAvatarData(EMPTY_AVATARS);
     });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey, userColorKey, roleColorKey, userShown, roleShown, settings.roleColors, settings.userColors, settings.userPalette, settings.rolePalette, settings.userParts, settings.roleParts]);
+  }, [userPartKey, rolePartKey, userShown, roleShown, userColors, roleColors, settings.userPalette, settings.rolePalette, settings.userParts, settings.roleParts]);
   useEffect(() => {
     type NativePetBridge = {
       setDualPetEnabled?: (enabled: boolean) => boolean;
@@ -495,7 +531,14 @@ export function DualPetFloat() {
     }, 1200);
     return () => window.clearInterval(timer);
   }, [settings.enabled]);
-  useEffect(() => () => { timers.current.forEach(window.clearTimeout); if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current); if (bubbleTimer.current !== null) window.clearTimeout(bubbleTimer.current); }, []);
+  useEffect(() => () => {
+    timers.current.forEach(window.clearTimeout);
+    actionTimers.current.forEach(window.clearTimeout);
+    comboTimers.current.forEach(window.clearTimeout);
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    if (stageLongPress.current !== null) window.clearTimeout(stageLongPress.current);
+    if (bubbleTimer.current !== null) window.clearTimeout(bubbleTimer.current);
+  }, []);
   const inContact = ["approach", "interaction", "holding", "resisting", "argument", "apology"].includes(pet.phase);
   const kissing = pet.action === "kiss" && (pet.phase === "approach" || pet.phase === "interaction") && Boolean(kissSprites.role && kissSprites.user);
   const hugging = pet.action === "hug" && (pet.phase === "approach" || pet.phase === "interaction") && hugLayers.length > 0;
@@ -549,10 +592,13 @@ export function DualPetFloat() {
       holdingOverlap: Math.max(0, -nativeFit.gap), contactOverlap, handHoldAllowed: canHoldHands,
       propColor: settings.userColors.prop,
       followWhileHolding: settings.followWhileHolding,
+      actionPeck: Boolean(peck?.active),
+      actionPeckAt: peck?.startedAt ?? 0,
+      actionPeckCycleMs: PECK_CYCLE_MS,
       roleHandAnchor: nativeFit.roleHandX !== undefined ? { x: nativeFit.roleHandX, y: nativeFit.handY } : undefined,
       userHandAnchor: nativeFit.userHandX !== undefined ? { x: nativeFit.userHandX, y: nativeFit.handY } : undefined,
     }));
-  }, [settings, userShown, roleShown, pet.userBase, roleRest, userMoodUntil, roleMoodUntil, apologyOpen, pet.phase, pet.phaseAt, pet.action, characterId, mood, lines, canHoldHands, contactOverlap]);
+  }, [settings, userShown, roleShown, pet.userBase, roleRest, userMoodUntil, roleMoodUntil, apologyOpen, pet.phase, pet.phaseAt, pet.action, characterId, mood, lines, canHoldHands, contactOverlap, peck]);
   useEffect(() => {
     // Lets the overlay tell "the page is gone" from "nothing changed", so it
     // only ages the mood by itself while the WebView really is not running.
@@ -685,6 +731,7 @@ export function DualPetFloat() {
    *  heartbroken about it, so only a pulled-apart pair gets the sad reaction. */
   const separate = (current: PetState, event: PetRecordEvent = "separate", voluntary = false) => {
     const stamp = Date.now();
+    cancelCombo();
     if (!voluntary) {
       logEvent(event, say("separate"));
       setSeparatedAt(stamp);
@@ -696,6 +743,8 @@ export function DualPetFloat() {
   /** A bonk ends with the role making up; the user is angry for a moment only. */
   const conflict = (current: PetState) => {
     const stamp = Date.now();
+    cancelCombo();
+    clearActionTimers();
     requestInteractionChatReaction("爆锤");
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA.bonk);
@@ -742,6 +791,8 @@ export function DualPetFloat() {
    *  from, `event` names the chat record (null leaves none). */
   const startAffection = (current: PetState, action: "hand" | "kiss" | "hug", options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null; chatReaction?: boolean } = {}) => {
     const stamp = Date.now();
+    cancelCombo();
+    clearActionTimers();
     setPetOffsets({ user: 0, role: 0 });
     bumpMood(ACTION_DELTA[action]);
     if (options.chatReaction !== false) requestInteractionChatReaction(action === "hand" ? "牵手" : action === "kiss" ? "亲亲" : "抱抱");
@@ -771,18 +822,80 @@ export function DualPetFloat() {
     later(() => setPet(latest => latest.phase !== "interaction" ? latest : saveState(derive(latest, { phase: "holding", action: "hand" }))), 2380);
     return spoken;
   };
+  /** 角色工具连击：小鸡啄米式。整个连击都留在亲亲/抱抱舞台里，
+   *  小人之间拉开一点点距离再贴回去，反复 count 次，最后正常收尾到牵手；
+   *  不退回普通正面站姿。每一下单独记事件，聊天记录自动合并成「连着亲了 N 口」。 */
+  const startAffectionCombo = (action: "kiss" | "hug", count: number, options: { line?: string; category?: PetLineCategory; event?: PetRecordEvent | null; chatReaction?: boolean } = {}) => {
+    cancelCombo();
+    clearActionTimers();
+    setSeparatedAt(0);
+    setPetOffsets({ user: 0, role: 0 });
+    const token = ++comboToken.current;
+    const total = Math.max(1, Math.min(MAX_COMBO_COUNT, Math.round(count)));
+    const category = options.category ?? action;
+    const event = options.event === undefined ? action : options.event;
+    const spoken = options.line || pickPetLine(linesRef.current, category);
+    const setOffsets = action === "kiss" ? setKissOffsets : setHugOffsets;
+    const zero = { role: { x: 0, y: 0 }, user: { x: 0, y: 0 } };
+    const apart = { role: { x: -PECK_GAP_PX, y: 0 }, user: { x: PECK_GAP_PX, y: 0 } };
+    let index = 0;
+    setPeck({ active: true, startedAt: Date.now() });
+    sayText(spoken);
+    const schedule = (fn: () => void, delay: number) => {
+      const id = window.setTimeout(fn, delay);
+      comboTimers.current.push(id);
+    };
+    const finish = () => {
+      if (comboToken.current !== token) return;
+      setPeck(null);
+      setOffsets(zero);
+      commit(derive(petRef.current, { phase: "holding", action: "hand" }));
+    };
+    const peckOnce = () => {
+      if (comboToken.current !== token) return;
+      const stamp = Date.now();
+      bumpMood(ACTION_DELTA[action]);
+      if (event) logEvent(event, spoken);
+      commit(derive(petRef.current, {
+        phase: "approach", action, showApology: false, apologyUntil: 0, lastInteractionAt: stamp,
+        roleMood: action === "kiss" ? "shy" : "happy", roleMoodUntil: stamp + REACTION_MS,
+        userMood: action === "kiss" ? "shy" : "happy", userMoodUntil: stamp + REACTION_MS,
+      }));
+      setOffsets(zero);
+      index += 1;
+      schedule(() => {
+        if (comboToken.current !== token) return;
+        // 拉开一点点距离……
+        setOffsets(apart);
+      }, Math.round(PECK_CYCLE_MS / 2));
+      schedule(() => {
+        if (comboToken.current !== token) return;
+        // ……再贴回去亲上。
+        setOffsets(zero);
+        if (index < total) peckOnce();
+        else finish();
+      }, PECK_CYCLE_MS);
+    };
+    peckOnce();
+    return spoken;
+  };
   const runAction = (action: Action) => {
-    if (!["idle", "holding"].includes(pet.phase)) return;
+    // User-initiated menu actions can interrupt whatever is playing right now,
+    // so 亲亲 → 亲亲 or 爆锤 → 爆锤 works without waiting for the previous one to end.
     setMenu(null);
     setSeparatedAt(0);
-    if (action === "bonk") { conflict(pet); return; }
+    cancelCombo();
+    const current = petRef.current;
+    if (action === "bonk") { conflict(current); return; }
     if (action !== "hand" && action !== "kiss" && action !== "hug") return;
     if (action === "hand" && !canHoldHands) { sayText("这套衣服的手够不到啦…"); return; }
     // A menu click is the user doing it to the pet: the record is the user's move.
-    startAffection(pet, action);
+    startAffection(current, action);
   };
   const applyUserBase = (moodChoice: Mood) => {
     setMenu(null);
+    cancelCombo();
+    clearActionTimers();
     const stamp = Date.now();
     const wasUpset = pet.userBase === "angry" || pet.userBase === "hurt";
     if (moodChoice === "angry") {
@@ -801,6 +914,8 @@ export function DualPetFloat() {
   };
   const acceptMakeup = () => {
     const stamp = Date.now();
+    cancelCombo();
+    clearActionTimers();
     setSeparatedAt(0);
     setPetOffsets({ user: 0, role: 0 });
     commit(derive(pet, { userBase: "happy", userMood: "happy", userMoodUntil: stamp + 8000, phase: "interaction", action: "makeup", roleMood: "happy", roleMoodUntil: stamp + 9000, showApology: false, apologyUntil: 0, lastInteractionAt: stamp }));
@@ -810,6 +925,7 @@ export function DualPetFloat() {
   };
   const declineMakeup = () => {
     const stamp = Date.now();
+    cancelCombo();
     logEvent("decline", say("decline"));
     commit(derive(pet, { phase: "idle", action: null, showApology: false, apologyUntil: 0, roleMood: "sad", roleMoodUntil: stamp + 8000 }));
   };
@@ -892,7 +1008,6 @@ export function DualPetFloat() {
       }
       return;
     }
-    if (!["idle", "holding"].includes(current.phase)) return;
     if (choice === "bonk") conflict(current);
     else if (choice === "hand" || choice === "kiss" || choice === "hug") {
       if (choice === "hand" && !canHoldHands) return;
@@ -985,33 +1100,53 @@ export function DualPetFloat() {
       separate(current, "auto.release", true);
       return { ok: true, status: petStatus() };
     }
-    if (apologyOpenRef.current) return { ok: false, reason: `${petUserName(characterId)}还在生气，不肯让你碰。先好好道歉，等 TA 消气。`, status };
-    // A new affection action may interrupt the previous approach/interaction;
-    // only states the pet cannot leave on its own (argument/apology/resisting)
-    // reject it. There is deliberately no per-tool cooldown: the user does not
-    // want repeated interactions silently blocked as "小人没有动".
-    if (!["idle", "holding", "approach", "interaction"].includes(current.phase)) return { ok: false, reason: "小人正在做别的动作，等一下再试。", status };
+    // No phase / cooldown gate: repeated 亲亲 or 爆锤 may interrupt the previous
+    // action at any stage, just like the user's long-press menu.
     if (request.action === "hand" && !canHoldHands) return { ok: false, reason: "这身衣服的手够不到，牵不了。", status };
     const ownWords = (request.line || "").replace(/\s+/g, " ").trim().slice(0, PET_LINE_MAX_LENGTH);
     // Left unsaid, the pet draws from the "on its own" lists (the plain
     // hand-holding line for 牵手); a character that writes its own line says exactly that.
     const record = request.action === "hand" ? "auto.hand" : `auto.${request.action}` as PetRecordEvent;
-    const said = startAffection(current, request.action, {
+    const options = {
       line: ownWords || undefined,
       category: request.action === "hand" ? "hold" : record as PetLineCategory,
       event: record,
       chatReaction: false,
-    });
-    return { ok: true, status: petStatus(), said };
+    };
+    const rawCount = Number(request.count);
+    const count = request.action !== "hand" && Number.isFinite(rawCount)
+      ? Math.max(1, Math.min(MAX_COMBO_COUNT, Math.round(rawCount)))
+      : 1;
+    const said = count > 1 && (request.action === "kiss" || request.action === "hug")
+      ? startAffectionCombo(request.action, count, options)
+      : startAffection(current, request.action, options);
+    return { ok: true, status: petStatus(), said, count };
   };
   useEffect(() => subscribePetToolActions((request, reply) => reply(toolHandlerRef.current(request))), []);
+  const cancelStageLongPress = () => {
+    if (stageLongPress.current !== null) { window.clearTimeout(stageLongPress.current); stageLongPress.current = null; }
+  };
+  const openMenuAt = (who: "user" | "role", x: number, y: number) => {
+    const below = y < 260;
+    setMenuAnchor({ x: Math.max(150, Math.min(window.innerWidth - 150, x)), y: below ? y + 28 : y - 16, below });
+    setMenu(who);
+  };
   const onKissDown = (side: "role" | "user", event: React.PointerEvent<HTMLButtonElement>) => {
-    kissDrag.current = { side, x: event.clientX, y: event.clientY, ox: kissOffsets[side].x, oy: kissOffsets[side].y };
+    const pressX = event.clientX, pressY = event.clientY;
+    kissDrag.current = { side, x: pressX, y: pressY, ox: kissOffsets[side].x, oy: kissOffsets[side].y };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic/test pointer */ }
+    cancelStageLongPress();
+    stageLongPress.current = window.setTimeout(() => {
+      stageLongPress.current = null;
+      kissDrag.current = null;
+      setKissOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
+      openMenuAt("role", pressX, pressY);
+    }, 520);
   };
   const onKissMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     const start = kissDrag.current;
     if (!start) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancelStageLongPress();
     setKissOffsets(current => ({
       ...current,
       [start.side]: {
@@ -1021,6 +1156,7 @@ export function DualPetFloat() {
     }));
   };
   const onKissUp = () => {
+    cancelStageLongPress();
     const start = kissDrag.current;
     kissDrag.current = null;
     if (!start) return;
@@ -1029,12 +1165,21 @@ export function DualPetFloat() {
     setKissOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
   };
   const onHugDown = (side: "role" | "user", event: React.PointerEvent<HTMLButtonElement>) => {
-    hugDrag.current = { side, x: event.clientX, y: event.clientY, ox: hugOffsets[side].x, oy: hugOffsets[side].y };
+    const pressX = event.clientX, pressY = event.clientY;
+    hugDrag.current = { side, x: pressX, y: pressY, ox: hugOffsets[side].x, oy: hugOffsets[side].y };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic/test pointer */ }
+    cancelStageLongPress();
+    stageLongPress.current = window.setTimeout(() => {
+      stageLongPress.current = null;
+      hugDrag.current = null;
+      setHugOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
+      openMenuAt("role", pressX, pressY);
+    }, 520);
   };
   const onHugMove = (event: React.PointerEvent<HTMLButtonElement>) => {
     const start = hugDrag.current;
     if (!start) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancelStageLongPress();
     setHugOffsets(current => ({
       ...current,
       [start.side]: {
@@ -1044,6 +1189,7 @@ export function DualPetFloat() {
     }));
   };
   const onHugUp = () => {
+    cancelStageLongPress();
     const start = hugDrag.current;
     hugDrag.current = null;
     if (!start) return;
@@ -1051,6 +1197,22 @@ export function DualPetFloat() {
     if (Math.hypot(offset.x, offset.y) > 82) separate(pet);
     setHugOffsets({ role: { x: 0, y: 0 }, user: { x: 0, y: 0 } });
   };
+  const onCgDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const pressX = event.clientX, pressY = event.clientY;
+    cgDown.current = { x: pressX, y: pressY };
+    cancelStageLongPress();
+    stageLongPress.current = window.setTimeout(() => {
+      stageLongPress.current = null;
+      cgDown.current = null;
+      openMenuAt("role", pressX, pressY);
+    }, 520);
+  };
+  const onCgMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = cgDown.current;
+    if (!start) return;
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancelStageLongPress();
+  };
+  const onCgUp = () => { cancelStageLongPress(); cgDown.current = null; };
   const onPetPointerDown = (who: "user" | "role", event: React.PointerEvent<HTMLButtonElement>) => {
     const partner = document.querySelector<HTMLElement>(who === "user" ? ".dual-pet-person.role" : ".dual-pet-person.user");
     const ownRect = event.currentTarget.getBoundingClientRect();
@@ -1215,15 +1377,17 @@ export function DualPetFloat() {
     <div className={`dual-pet-root ${inContact && interactionTop ? "interaction-top" : "interaction-bottom"} ${separated ? "separated" : ""}`} style={{ opacity: settings.opacity, transform: `scale(${settings.scale})` } as React.CSSProperties}>
       <PetJellyLink input={jellyInput} />
       {apologyOpen && <div className="dual-pet-apology"><span>TA 想和你和好</span><button onClick={acceptMakeup}>接受和好</button><button onClick={declineMakeup}>再等等</button></div>}
-      {customActionCg ? <div className="dual-pet-custom-cg" style={stageAnchorStyle} aria-hidden="true"><img src={customActionCg} alt=""/></div> : null}
+      {customActionCg ? <div className="dual-pet-custom-cg" style={stageAnchorStyle} onPointerDown={onCgDown} onPointerMove={onCgMove} onPointerUp={onCgUp} onPointerCancel={onCgUp}><img src={customActionCg} alt="" draggable={false}/></div> : null}
       {kissStage ? <div className="dual-pet-kiss-stage" style={stageAnchorStyle}>
         <img className="dual-pet-kiss-layer" src={kissSprites.role} alt="" style={{ translate: `${kissOffsets.role.x}px ${kissOffsets.role.y}px` }}/>
         <img className="dual-pet-kiss-layer" src={kissSprites.user} alt="" style={{ translate: `${kissOffsets.user.x}px ${kissOffsets.user.y}px` }}/>
+        {peck?.active ? <div className="dual-pet-peck-hearts" aria-hidden="true">{Array.from({ length: 4 }).map((_, index) => <span key={index} style={{ animationDelay: `${index * 0.12}s` }}>♥</span>)}</div> : null}
         <button className="dual-pet-kiss-hit left" aria-label="拖动角色小人" onPointerDown={event => onKissDown("role", event)} onPointerMove={onKissMove} onPointerUp={onKissUp} onPointerCancel={onKissUp}/>
         <button className="dual-pet-kiss-hit right" aria-label="拖动用户小人" onPointerDown={event => onKissDown("user", event)} onPointerMove={onKissMove} onPointerUp={onKissUp} onPointerCancel={onKissUp}/>
       </div> : null}
       {hugStage ? <div className="dual-pet-hug-stage" style={stageAnchorStyle}>
         {hugLayers.map((layer, index) => <img key={`${layer.side}-${index}`} className="dual-pet-hug-layer" src={layer.image} alt="" draggable={false} style={{ translate: `${hugOffsets[layer.side].x}px ${hugOffsets[layer.side].y}px` }}/>)}
+        {peck?.active ? <div className="dual-pet-peck-hearts" aria-hidden="true">{Array.from({ length: 4 }).map((_, index) => <span key={index} style={{ animationDelay: `${index * 0.12}s` }}>♥</span>)}</div> : null}
         <button className="dual-pet-hug-hit left" aria-label="拖动角色小人" onPointerDown={event => onHugDown("role", event)} onPointerMove={onHugMove} onPointerUp={onHugUp} onPointerCancel={onHugUp}/>
         <button className="dual-pet-hug-hit right" aria-label="拖动用户小人" onPointerDown={event => onHugDown("user", event)} onPointerMove={onHugMove} onPointerUp={onHugUp} onPointerCancel={onHugUp}/>
       </div> : null}
@@ -1247,7 +1411,7 @@ export function DualPetFloat() {
         </div>
       </button>}
       {roleBubble && <div ref={bubbleRef} className={apologyOpen ? "dual-pet-speech-bubble raised" : "dual-pet-speech-bubble"} style={{ left: bubbleLeft, "--tail-x": `${Math.max(12, Math.min(bubbleWidth - 12, roleCenterX - bubbleLeft))}px` } as React.CSSProperties}>{roleBubble}<i /></div>}
-      {menu && !customActionCg && !kissStage && !hugStage && <>
+      {menu && <>
         <button className="dual-pet-menu-backdrop" aria-label="关闭菜单" onClick={() => setMenu(null)} />
         <div className={`dual-pet-menu-sheet ${menu}`} style={{ left: menuAnchor.x, top: menuAnchor.y, bottom: "auto", transform: menuAnchor.below ? "translate(-50%, 0)" : "translate(-50%, -100%)" }} onPointerDown={event => event.stopPropagation()}>
           <div className="dual-pet-menu-title">{menu === "role" ? "角色动作" : "我的表情"}<button type="button" aria-label="关闭菜单" onClick={()=>setMenu(null)} style={{position:"absolute",right:10,top:5,border:0,background:"transparent",fontSize:20,lineHeight:1,color:"#9b8499",padding:4}}>×</button></div>
