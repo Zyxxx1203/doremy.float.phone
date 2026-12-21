@@ -88,6 +88,8 @@ export type ChatSession = {
      * 关掉就只调一次 API，那一轮没摘要（不进短期记忆的事件流）。按次计费的接口想省一半调用时关它。
      */
     offlineSummaryRetry?: boolean;
+    /** 线下历史注入方式：raw=保留完整原文（默认），summary=只注入每轮 summary。 */
+    offlineHistoryMode?: "raw" | "summary";
     /**
      * 角色专属提示音（私聊聊天信息里设置）。按种类覆盖全局聊天信息里的同名配置：
      * 会话里显式设置的字段优先，其余（音频来源、子开关等）继承全局；群聊暂无设置入口。
@@ -279,6 +281,7 @@ export type ChatMessage = {
         memoryReason?: string;    // 记忆写入原因
         memoryImportance?: number;// 记忆写入重要性
         memoryRequestStatus?: "pending" | "approved" | "ignored";
+        memoryRequestId?: string;
         /** 角色发起的线下见面邀请。 */
         meetingInviteStatus?: "pending" | "accepted" | "declined";
         meetingInviteCharacterId?: string;

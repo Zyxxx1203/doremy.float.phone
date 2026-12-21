@@ -8,7 +8,7 @@ import { buildGroupAdminBracketText } from "./group-admin";
 import { loadMomentPosts, loadMomentComments } from "./moments-storage";
 import { loadCharacters } from "./character-storage";
 import { resolveUserIdentity } from "./settings-storage";
-import { loadMemoryConfig } from "./memory-storage";
+import { loadMemoryConfig, loadMemoryConfigForCharacters } from "./memory-storage";
 import type { MemoryConfig } from "./memory-types";
 import { estimateTokens } from "./token-counter";
 import { loadStoryProjectionEntries } from "./story-storage";
@@ -1124,6 +1124,8 @@ export function prepareShortTermContext(
         memoryTarget?: "short_term" | "long_term" | "core";
         timeAware?: boolean;
         promptTimestampOptions?: PromptTimestampOptions;
+        /** 仅保留最近 N 条时间线条目；0/未设置=沿用角色/APP 配置。 */
+        timelineEntryLimit?: number;
     },
 ): {
     recentBlocks: RecentBlock[];
@@ -1148,12 +1150,15 @@ export function prepareShortTermContext(
     if (options?.includeStoryPublic === false) {
         timeline = timeline.filter((entry) => entry.sourceApp !== "story");
     }
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfig(characterId);
     timeline = filterTimelineByAllowedSources(timeline, memConfig.shortTermAllowedSources);
     // 生活共同经历摘要不再作为独立 prompt 块；现场消息已经按 visibleTo 进入时间线。
     // 记忆库 UI 仍然通过 loadNativeTimeline 读取这部分数据。
     timeline = timeline.filter(entry => entry.sourceDetail !== "life_shared_event");
     timeline = limitTimelineForApp(timeline, appId, memConfig.shortTermAppLimits as Record<string, unknown> | undefined);
+    if (typeof options?.timelineEntryLimit === "number" && options.timelineEntryLimit > 0) {
+        timeline = timeline.slice(-Math.floor(options.timelineEntryLimit));
+    }
 
     // Activation context: full timeline for keyword matching (not truncated)
     const wbActivationContext = timeline.slice(-10).map(e => e.content).join("\n");
@@ -1425,7 +1430,7 @@ export function prepareGroupShortTermContext(
     const uniqueCharacterIds = [...new Set(characterIds)];
     const timelineByKey = new Map<string, NativeTimelineEntry>();
     const timeAware = resolvePromptTimeAware(options?.timeAware);
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfigForCharacters(uniqueCharacterIds);
     const allowed = memConfig.shortTermAllowedSources ?? {};
 
     for (const characterId of uniqueCharacterIds) {

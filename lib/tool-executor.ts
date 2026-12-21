@@ -118,6 +118,7 @@ import {
 } from "./local-data-fs";
 import { makeTimedWakeId, saveTimedWakeSchedule } from "./timed-wake-storage";
 import { resolveUserIdentity } from "./settings-storage";
+import { addPendingMemoryWrite } from "./memory-write-pending";
 import { attachAbortSignal, isAbortError, throwIfAborted } from "./abort-utils";
 import {
     deleteShortcutCommandMediaUrl,
@@ -133,6 +134,9 @@ export type MemoryWriteRequest = {
     content: string;
     importance: number;
     reason?: string;
+    /** 持久化的待确认申请 ID / 创建时间（刷新后仍可确认）。 */
+    id?: string;
+    createdAt?: string;
 };
 
 export type ToolExecutionContext = {
@@ -4851,6 +4855,7 @@ async function executeMemoryWriteTool(
     };
 
     if (capability.mode === "confirm") {
+        const pending = addPendingMemoryWrite(request);
         return {
             name: "写入记忆",
             success: true,
@@ -4858,7 +4863,7 @@ async function executeMemoryWriteTool(
             continueConversation: false,
             persistToHistory: false,
             pendingApproval: true,
-            pendingRequest: request,
+            pendingRequest: pending,
             userNotice: "对方想记住一件事，等待你确认",
         };
     }

@@ -9,7 +9,7 @@ import { kvGet, kvSet } from "@/lib/kv-db";
 import { loadCharacters } from "@/lib/character-storage";
 import { CHAT_MESSAGE_PUSHED_EVENT, CHAT_REQUEST_REPLY_EVENT, createOrGetSession, findChatSessionById, getActiveChatSessionId, loadChatSessions, pushChatMessage, resolveSessionCharacterId, type ChatMessage } from "@/lib/chat-storage";
 import { storeMediaBase64 } from "@/lib/media-cache-storage";
-import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, type DualPetSettings, type PetColors } from "@/lib/dual-pet-settings";
+import { loadDualPetSettings, saveDualPetSettings, subscribeDualPetSettings, resolveRoleLook, type DualPetSettings, type PetColors } from "@/lib/dual-pet-settings";
 import { withPetOutfitColors, useWardrobeOutfitReader, type PetOutfitColors } from "@/lib/wardrobe/pet-outfit-sync";
 import { composeHugSprites, composeKissSprites, composePet, type HugLayer, type SpriteBox } from "@/lib/dual-pet-compositor";
 import { holdingGeometry } from "@/lib/dual-pet-fit";
@@ -253,13 +253,14 @@ export function DualPetFloat() {
   const [lines, setLines] = useState<PetLines>(loadPetLines);
   const [kissSprites, setKissSprites] = useState({ role: "", user: "" });
   const [hugLayers, setHugLayers] = useState<HugLayer[]>([]);
-  const canHoldHands = settings.roleParts.clothing !== "10" && settings.userParts.clothing !== "10";
   const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
   const nativeEventIds = useRef(new Set<string>());
   const [pet, setPet] = useState<PetState>(readState);
   const [now, setNow] = useState(() => Date.now());
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === "undefined" ? 390 : window.innerWidth));
   const [characterId, setCharacterId] = useState(() => resolvePetCharacterId(settings.roleCharacterId));
+  const roleLook = useMemo(() => resolveRoleLook(settings, characterId), [settings, characterId]);
+  const canHoldHands = roleLook.parts.clothing !== "10" && settings.userParts.clothing !== "10";
   const [mood, setMood] = useState<MoodRecord>(() => settlePetMood(resolvePetCharacterId(settings.roleCharacterId)).record);
   const moodRef = useRef(mood);
   const [menu, setMenu] = useState<"user" | "role" | null>(null);
@@ -306,6 +307,10 @@ export function DualPetFloat() {
   const petRef = useRef(pet); petRef.current = pet;
   const apologyOpenRef = useRef(false);
   const characterRef = useRef(characterId);
+  /** 角色调用桌宠工具时临时切到调用者；用户切换聊天/绑定后清除，回到自动跟随。 */
+  const forcedCharacterRef = useRef<string | null>(null);
+  const baseResolvedCharacterRef = useRef(resolvePetCharacterId(settings.roleCharacterId));
+  const activePetCharacterId = () => forcedCharacterRef.current || resolvePetCharacterId(settingsRef.current.roleCharacterId);
   const recentPetMessageAt = useRef(new Map<string, number>());
   const saveState = (next: PetState) => { kvSet(STATE_KEY, JSON.stringify(next)); return next; };
   const commit = useCallback((next: PetState) => { setPet(next); kvSet(STATE_KEY, JSON.stringify(next)); }, []);
@@ -354,7 +359,9 @@ export function DualPetFloat() {
    *  announces it when the mood just dropped into a lower band. A reply that
    *  arrived while nothing was listening is applied first. */
   const refreshMood = useCallback((announce: boolean) => {
-    const id = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const baseId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    baseResolvedCharacterRef.current = baseId;
+    const id = forcedCharacterRef.current || baseId;
     characterRef.current = id;
     setCharacterId(id);
     const savedAt = readPetMoodRecord(id)?.updatedAt ?? 0;
@@ -414,9 +421,18 @@ export function DualPetFloat() {
   useEffect(() => {
     // Which character the pet stands for can change at any moment: the binding
     // is edited, or the pet follows the chat and another one is opened.
+    forcedCharacterRef.current = null;
     refreshMood(false);
     const timer = window.setInterval(() => {
-      if (resolvePetCharacterId(settingsRef.current.roleCharacterId) !== characterRef.current) refreshMood(false);
+      const baseId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+      if (baseId !== baseResolvedCharacterRef.current) {
+        // A different private chat/binding took over: drop any temporary tool switch.
+        forcedCharacterRef.current = null;
+        baseResolvedCharacterRef.current = baseId;
+        refreshMood(false);
+      } else if ((forcedCharacterRef.current || baseId) !== characterRef.current) {
+        refreshMood(false);
+      }
     }, 5000);
     return () => window.clearInterval(timer);
   }, [settings.roleCharacterId, refreshMood]);
@@ -428,7 +444,7 @@ export function DualPetFloat() {
     });
   }, [canHoldHands]);
   const userPartKey = `${settings.userParts.hair}:${settings.userParts.features}:${settings.userParts.clothing}:${settings.userParts.accessory}`;
-  const rolePartKey = `${settings.roleParts.hair}:${settings.roleParts.features}:${settings.roleParts.clothing}:${settings.roleParts.accessory}`;
+  const rolePartKey = `${roleLook.parts.hair}:${roleLook.parts.features}:${roleLook.parts.clothing}:${roleLook.parts.accessory}`;
   // 衣服颜色跟着衣橱里的今日穿搭：只换衣服的四个色块，肤色、发型、眼睛仍然用手动设的。
   // 角色小人代表的是当前的角色，所以换聊天对象时它也会换成那个角色今天的颜色。
   const readOutfitColors = useWardrobeOutfitReader();
@@ -438,7 +454,7 @@ export function DualPetFloat() {
   const userWardrobeColors = useMemo<PetOutfitColors | null>(() => JSON.parse(userOutfitKey), [userOutfitKey]);
   const roleWardrobeColors = useMemo<PetOutfitColors | null>(() => JSON.parse(roleOutfitKey), [roleOutfitKey]);
   const userColors = useMemo<PetColors>(() => withPetOutfitColors(settings.userColors, userWardrobeColors), [settings.userColors, userWardrobeColors]);
-  const roleColors = useMemo<PetColors>(() => withPetOutfitColors(settings.roleColors, roleWardrobeColors), [settings.roleColors, roleWardrobeColors]);
+  const roleColors = useMemo<PetColors>(() => withPetOutfitColors(roleLook.colors, roleWardrobeColors), [roleLook.colors, roleWardrobeColors]);
   useEffect(() => {
     let cancelled = false;
     composeKissSprites(roleColors, userColors, settings.kissRoleVariant, settings.kissUserVariant)
@@ -496,7 +512,7 @@ export function DualPetFloat() {
     let cancelled = false;
     Promise.all([
       composePet(settings.userPalette, settings.userParts, userColors, userShown),
-      composePet(settings.rolePalette, settings.roleParts, roleColors, roleShown),
+      composePet(settings.rolePalette, roleLook.parts, roleColors, roleShown),
     ]).then(([user, role]) => {
       if (cancelled) return;
       setAvatarData({
@@ -514,7 +530,7 @@ export function DualPetFloat() {
       if (!cancelled) setAvatarData(EMPTY_AVATARS);
     });
     return () => { cancelled = true; };
-  }, [userPartKey, rolePartKey, userShown, roleShown, userColors, roleColors, settings.userPalette, settings.rolePalette, settings.userParts, settings.roleParts]);
+  }, [userPartKey, rolePartKey, userShown, roleShown, userColors, roleColors, settings.userPalette, settings.rolePalette, settings.userParts, roleLook.parts]);
   useEffect(() => {
     type NativePetBridge = {
       setDualPetEnabled?: (enabled: boolean) => boolean;
@@ -543,7 +559,7 @@ export function DualPetFloat() {
   const kissing = pet.action === "kiss" && (pet.phase === "approach" || pet.phase === "interaction") && Boolean(kissSprites.role && kissSprites.user);
   const hugging = pet.action === "hug" && (pet.phase === "approach" || pet.phase === "interaction") && hugLayers.length > 0;
   const handPose = inContact && pet.action === "hand";
-  const fit = holdingGeometry(settings.roleParts.clothing, settings.userParts.clothing);
+  const fit = holdingGeometry(roleLook.parts.clothing, settings.userParts.clothing);
   // The bodies keep their normal size; only the transparent padding inside
   // their sprite boxes slides toward the centre, so the real drawn hands meet
   // at a tangent instead of the two pets covering each other.
@@ -574,7 +590,7 @@ export function DualPetFloat() {
     type NativePetBridge = { setDualPetConfigJson?: (json: string) => void };
     const bridge = (window as Window & { AndroidShell?: NativePetBridge }).AndroidShell;
     if (!settings.enabled || !bridge?.setDualPetConfigJson) return;
-    const nativeFit = holdingGeometry(settings.roleParts.clothing, settings.userParts.clothing);
+    const nativeFit = holdingGeometry(roleLook.parts.clothing, settings.userParts.clothing);
     bridge.setDualPetConfigJson(JSON.stringify({
       userLabel: "", roleLabel: "", collapseActionEnabled: settings.collapseActionEnabled,
       scale: settings.scale, opacity: settings.opacity,
@@ -587,7 +603,7 @@ export function DualPetFloat() {
       characterAvatar: loadCharacters().find(item => item.id === characterId)?.avatar || "",
       moodValue: mood.value, moodUpdatedAt: mood.updatedAt, moodBand: mood.band,
       lines,
-      userAppearance: settings.userAppearance, roleAppearance: settings.roleAppearance,
+      userAppearance: settings.userAppearance, roleAppearance: roleLook.appearance,
       roleBodyShift: nativeFit.roleShift, userBodyShift: nativeFit.userShift,
       holdingOverlap: Math.max(0, -nativeFit.gap), contactOverlap, handHoldAllowed: canHoldHands,
       propColor: settings.userColors.prop,
@@ -598,7 +614,7 @@ export function DualPetFloat() {
       roleHandAnchor: nativeFit.roleHandX !== undefined ? { x: nativeFit.roleHandX, y: nativeFit.handY } : undefined,
       userHandAnchor: nativeFit.userHandX !== undefined ? { x: nativeFit.userHandX, y: nativeFit.handY } : undefined,
     }));
-  }, [settings, userShown, roleShown, pet.userBase, roleRest, userMoodUntil, roleMoodUntil, apologyOpen, pet.phase, pet.phaseAt, pet.action, characterId, mood, lines, canHoldHands, contactOverlap, peck]);
+  }, [settings, userShown, roleShown, pet.userBase, roleRest, userMoodUntil, roleMoodUntil, apologyOpen, pet.phase, pet.phaseAt, pet.action, characterId, mood, lines, canHoldHands, contactOverlap, peck, roleLook.appearance, roleLook.parts.clothing]);
   useEffect(() => {
     // Lets the overlay tell "the page is gone" from "nothing changed", so it
     // only ages the mood by itself while the WebView really is not running.
@@ -671,7 +687,7 @@ export function DualPetFloat() {
         // parser already stripped the tag from the chat body and kept it here.
         // It is optional, so a missing bubble simply means the character chose
         // not to say anything extra on the desktop.
-        if (message.petBubble && character === resolvePetCharacterId(settingsRef.current.roleCharacterId)) {
+        if (message.petBubble && character === activePetCharacterId()) {
           sayText(message.petBubble);
         }
         const raw = String(message.rawResponseText || message.content || "");
@@ -679,14 +695,14 @@ export function DualPetFloat() {
         const match = raw.match(/["'](?:emotion|mood|情绪|心情|表情)["']\s*:\s*["']([^"']{1,24})["']/i)
           || raw.match(/\[(?:emotion|mood|情绪|心情|表情)\s*[:：]\s*([^\]\n]{1,24})\]/i);
         const chatMood = match ? moodFromLabel(match[1]) : null;
-        if (chatMood && character === resolvePetCharacterId(settingsRef.current.roleCharacterId)) {
+        if (chatMood && character === activePetCharacterId()) {
           setPet(current => saveState({ ...current, roleChat: chatMood, roleChatAt: stamp, roleMoodUntil: 0 }));
         }
       } else {
         // A message from the user is attention: it restarts the idle clock.
         applied = touchPetMood(character, stamp);
       }
-      if (character === resolvePetCharacterId(settingsRef.current.roleCharacterId)) {
+      if (character === activePetCharacterId()) {
         refreshMood(false);
         if (applied?.crossedInto) say(`mood.${applied.crossedInto}` as PetLineCategory);
       }
@@ -760,7 +776,7 @@ export function DualPetFloat() {
   /** Send one normal chat turn for a real user-initiated pet interaction.
    * The mood value and the optional [气泡] come back in that same model reply. */
   const requestInteractionChatReaction = (action: string) => {
-    const selectedCharacterId = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const selectedCharacterId = activePetCharacterId();
     const sessions = loadChatSessions().filter(session =>
       !session.isGroup && resolveSessionCharacterId(session) === selectedCharacterId
     );
@@ -933,7 +949,7 @@ export function DualPetFloat() {
    *  same private chat as a normal user message, then the normal reply pipeline
    *  (foreground chat room or background reply) answers it. */
   const sendUserMessageFromPet = useCallback(async (text: string, image?: string) => {
-    const character = resolvePetCharacterId(settingsRef.current.roleCharacterId);
+    const character = activePetCharacterId();
     if (!character) return;
     const session = resolvePetChatSession(character) || createOrGetSession(character);
     if (!session) return;
@@ -1087,22 +1103,36 @@ export function DualPetFloat() {
   }, [logEvent, refreshMood]);
   /** Answers the character's 桌宠互动 tools. Assigned every render so it always
    *  sees the current state; the subscription itself is set up once. */
-  const petStatus = (): PetToolStatus => ({ enabled: settings.enabled, characterId, phase: petRef.current.phase, moodValue: mood.value, moodBand: mood.band, holdingHands: petRef.current.phase === "holding" });
+  const petStatus = (overrideCharacterId?: string): PetToolStatus => ({ enabled: settings.enabled, characterId: overrideCharacterId ?? characterId, phase: petRef.current.phase, moodValue: moodRef.current.value, moodBand: moodRef.current.band, holdingHands: petRef.current.phase === "holding" });
   const toolHandlerRef = useRef<(request: PetToolRequest) => PetToolResult>(() => ({ ok: false, reason: "双人桌宠没有开启", status: { enabled: false, characterId: "", phase: "idle", moodValue: 50, moodBand: "neutral", holdingHands: false } }));
   toolHandlerRef.current = request => {
     const current = petRef.current;
-    const status = petStatus();
-    if (request.action === "status") return { ok: true, status };
-    if (!settings.enabled) return { ok: false, reason: "双人桌宠没有开启，桌面上现在没有你的小人。", status };
-    if (request.characterId !== characterId) return { ok: false, reason: "桌面上的角色小人现在不是你，你不能替别的角色做动作。", status };
+    if (request.action === "status") return { ok: true, status: petStatus() };
+    if (!settings.enabled) return { ok: false, reason: "双人桌宠没有开启，桌面上现在没有你的小人。", status: petStatus() };
+    // 任意角色调用桌宠工具时直接切到该角色，并使用该角色的完整外观预设。
+    let activeCharacterId = characterRef.current || characterId;
+    if (request.characterId) {
+      const requested = loadCharacters().find(character => character.id === request.characterId);
+      if (!requested) return { ok: false, reason: "找不到这个角色，桌宠没有切换。", status: petStatus() };
+      activeCharacterId = request.characterId;
+      if (characterRef.current !== request.characterId) {
+        forcedCharacterRef.current = request.characterId;
+        characterRef.current = request.characterId;
+        setCharacterId(request.characterId);
+        applyMood(settlePetMood(request.characterId).record);
+      }
+    }
+    const status = petStatus(activeCharacterId);
     if (request.action === "release") {
       if (current.phase !== "holding") return { ok: false, reason: "现在没有牵着手，不需要松开。", status };
       separate(current, "auto.release", true);
-      return { ok: true, status: petStatus() };
+      return { ok: true, status: petStatus(activeCharacterId) };
     }
     // No phase / cooldown gate: repeated 亲亲 or 爆锤 may interrupt the previous
     // action at any stage, just like the user's long-press menu.
-    if (request.action === "hand" && !canHoldHands) return { ok: false, reason: "这身衣服的手够不到，牵不了。", status };
+    const targetLook = resolveRoleLook(settingsRef.current, activeCharacterId);
+    const targetCanHoldHands = targetLook.parts.clothing !== "10" && settingsRef.current.userParts.clothing !== "10";
+    if (request.action === "hand" && !targetCanHoldHands) return { ok: false, reason: "这身衣服的手够不到，牵不了。", status };
     const ownWords = (request.line || "").replace(/\s+/g, " ").trim().slice(0, PET_LINE_MAX_LENGTH);
     // Left unsaid, the pet draws from the "on its own" lists (the plain
     // hand-holding line for 牵手); a character that writes its own line says exactly that.
@@ -1120,7 +1150,7 @@ export function DualPetFloat() {
     const said = count > 1 && (request.action === "kiss" || request.action === "hug")
       ? startAffectionCombo(request.action, count, options)
       : startAffection(current, request.action, options);
-    return { ok: true, status: petStatus(), said, count };
+    return { ok: true, status: petStatus(activeCharacterId), said, count };
   };
   useEffect(() => subscribePetToolActions((request, reply) => reply(toolHandlerRef.current(request))), []);
   const cancelStageLongPress = () => {
@@ -1403,11 +1433,11 @@ export function DualPetFloat() {
       </button>}
       {!customActionCg && !kissStage && !hugStage && <button {...sharedProps("role")} className={`dual-pet-person role ${roleShown} ${pet.phase} ${pet.action ?? ""} ${nearPartner && pet.phase === "idle" ? "near" : ""}`} style={{ left: roleLeft, right: "auto", translate: `${(anchorUser ? 0 : petOffsets.role) + (dragging === "role" ? pull : 0)}px 0` }} onClick={event => tapPet("role", event)} aria-label="角色小人">
         <div className="dual-pet-layers" style={{ translate: `${handPose ? fit.roleShift : 0}px 0` }}>
-          {(avatarData.roleHairBack || hairBackSrc("a", settings.roleParts.hair)) ? <img className="dual-pet-layer dual-pet-hair-back-part" src={avatarData.roleHairBack || hairBackSrc("a", settings.roleParts.hair)!} alt="" draggable={false}/> : null}
-            <img className="dual-pet-layer dual-pet-clothing-part" src={avatarData.roleClothing || partSrc("a", "clothing", settings.roleParts.clothing)!} alt="" draggable={false}/>
-            <img className="dual-pet-layer dual-pet-hair-part dual-pet-head-part" src={avatarData.roleHair || partSrc("a", "hair", settings.roleParts.hair)!} alt="" draggable={false}/>
-            <img className="dual-pet-layer dual-pet-features-part dual-pet-head-part" src={avatarData.roleExpression || avatarData.roleFeatures || partSrc("a", "features", settings.roleParts.features)!} alt="" draggable={false}/>
-            {(avatarData.roleAccessory || partSrc("a", "accessory", settings.roleParts.accessory)) ? <img className="dual-pet-layer dual-pet-accessory-part dual-pet-head-part" src={avatarData.roleAccessory || partSrc("a", "accessory", settings.roleParts.accessory)!} alt="" draggable={false}/> : null}
+          {(avatarData.roleHairBack || hairBackSrc("a", roleLook.parts.hair)) ? <img className="dual-pet-layer dual-pet-hair-back-part" src={avatarData.roleHairBack || hairBackSrc("a", roleLook.parts.hair)!} alt="" draggable={false}/> : null}
+            <img className="dual-pet-layer dual-pet-clothing-part" src={avatarData.roleClothing || partSrc("a", "clothing", roleLook.parts.clothing)!} alt="" draggable={false}/>
+            <img className="dual-pet-layer dual-pet-hair-part dual-pet-head-part" src={avatarData.roleHair || partSrc("a", "hair", roleLook.parts.hair)!} alt="" draggable={false}/>
+            <img className="dual-pet-layer dual-pet-features-part dual-pet-head-part" src={avatarData.roleExpression || avatarData.roleFeatures || partSrc("a", "features", roleLook.parts.features)!} alt="" draggable={false}/>
+            {(avatarData.roleAccessory || partSrc("a", "accessory", roleLook.parts.accessory)) ? <img className="dual-pet-layer dual-pet-accessory-part dual-pet-head-part" src={avatarData.roleAccessory || partSrc("a", "accessory", roleLook.parts.accessory)!} alt="" draggable={false}/> : null}
         </div>
       </button>}
       {roleBubble && <div ref={bubbleRef} className={apologyOpen ? "dual-pet-speech-bubble raised" : "dual-pet-speech-bubble"} style={{ left: bubbleLeft, "--tail-x": `${Math.max(12, Math.min(bubbleWidth - 12, roleCenterX - bubbleLeft))}px` } as React.CSSProperties}>{roleBubble}<i /></div>}

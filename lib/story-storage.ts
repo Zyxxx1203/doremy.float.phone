@@ -324,6 +324,21 @@ export type StoryCharacterSettings = {
   floatingPhoneInContext?: boolean;
 };
 
+export type StoryParticipantMemorySettings = {
+  /** 是否注入该角色的公共短期时间线（含剧情摘要投影） */
+  injectShortTerm: boolean;
+  /** 是否注入该角色在线上聊天、朋友圈等其他 APP 的近期事件 */
+  injectOtherApps: boolean;
+  injectLongTerm: boolean;
+  injectCore: boolean;
+  /** 短期时间线条数上限；0 = 不限（仍受角色短期 Token 预算约束） */
+  shortTermLimit: number;
+  /** 长期记忆条数上限；0 = 不限（使用角色长期 Token 预算） */
+  longTermLimit: number;
+  /** 核心记忆条数上限；0 = 不限（使用角色核心 Token 预算） */
+  coreLimit: number;
+};
+
 export type StoryMemorySettings = {
   readCoreMemory: boolean;
   readLongTermMemory: boolean;
@@ -339,6 +354,14 @@ export type StoryMemorySettings = {
   readableBranchIds: string[];
   /** 允许共享给其他分线的记忆类型。 */
   sharedMemoryTypes: Array<"branch" | "public_short_term" | "long_term" | "core">;
+  /** 每个参与角色单独决定注入哪些记忆、各注入多少条。 */
+  participantMemory?: Record<string, StoryParticipantMemorySettings>;
+};
+
+export const DEFAULT_STORY_PARTICIPANT_MEMORY_SETTINGS: Omit<StoryParticipantMemorySettings, "injectShortTerm" | "injectOtherApps" | "injectLongTerm" | "injectCore"> = {
+  shortTermLimit: 12,
+  longTermLimit: 0,
+  coreLimit: 0,
 };
 
 /** 新旧数据兼容：缺少配置时沿用旧版常规剧情行为。 */
@@ -355,15 +378,56 @@ export const DEFAULT_STORY_MEMORY_SETTINGS: StoryMemorySettings = {
   allowOtherBranchesRead: true,
   readableBranchIds: [],
   sharedMemoryTypes: ["branch", "public_short_term", "long_term", "core"],
+  participantMemory: {},
 };
+
+function clampStoryMemoryLimit(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.min(200, Math.round(parsed)));
+}
+
+export function resolveStoryParticipantMemorySettings(
+  settings: StoryMemorySettings,
+  characterId: string,
+): StoryParticipantMemorySettings {
+  const custom = settings.participantMemory?.[characterId];
+  return {
+    injectShortTerm: custom?.injectShortTerm ?? settings.readPublicShortTermMemory,
+    injectOtherApps: custom?.injectOtherApps ?? settings.readOtherAppsMemory,
+    injectLongTerm: custom?.injectLongTerm ?? settings.readLongTermMemory,
+    injectCore: custom?.injectCore ?? settings.readCoreMemory,
+    shortTermLimit: custom ? clampStoryMemoryLimit(custom.shortTermLimit) : DEFAULT_STORY_PARTICIPANT_MEMORY_SETTINGS.shortTermLimit,
+    longTermLimit: custom ? clampStoryMemoryLimit(custom.longTermLimit) : DEFAULT_STORY_PARTICIPANT_MEMORY_SETTINGS.longTermLimit,
+    coreLimit: custom ? clampStoryMemoryLimit(custom.coreLimit) : DEFAULT_STORY_PARTICIPANT_MEMORY_SETTINGS.coreLimit,
+  };
+}
 
 export function resolveStoryMemorySettings(session?: Pick<StorySession, "memorySettings" | "independentStory"> | null): StoryMemorySettings {
   const stored = session?.memorySettings;
+  const participantMemory: Record<string, StoryParticipantMemorySettings> = {};
+  if (stored?.participantMemory && typeof stored.participantMemory === "object") {
+    for (const [characterId, value] of Object.entries(stored.participantMemory)) {
+      if (!characterId || !value || typeof value !== "object") continue;
+      const item = value as Partial<StoryParticipantMemorySettings>;
+      const base = resolveStoryParticipantMemorySettings({ ...DEFAULT_STORY_MEMORY_SETTINGS, ...stored, participantMemory: undefined }, characterId);
+      participantMemory[characterId] = {
+        injectShortTerm: item.injectShortTerm !== false,
+        injectOtherApps: item.injectOtherApps !== false,
+        injectLongTerm: item.injectLongTerm !== false,
+        injectCore: item.injectCore !== false,
+        shortTermLimit: item.shortTermLimit !== undefined ? clampStoryMemoryLimit(item.shortTermLimit) : base.shortTermLimit,
+        longTermLimit: item.longTermLimit !== undefined ? clampStoryMemoryLimit(item.longTermLimit) : base.longTermLimit,
+        coreLimit: item.coreLimit !== undefined ? clampStoryMemoryLimit(item.coreLimit) : base.coreLimit,
+      };
+    }
+  }
   const resolved: StoryMemorySettings = {
     ...DEFAULT_STORY_MEMORY_SETTINGS,
     ...stored,
     readableBranchIds: Array.isArray(stored?.readableBranchIds) ? [...stored.readableBranchIds] : [],
     sharedMemoryTypes: Array.isArray(stored?.sharedMemoryTypes) ? [...stored.sharedMemoryTypes] : [...DEFAULT_STORY_MEMORY_SETTINGS.sharedMemoryTypes],
+    participantMemory,
   };
   // 旧版 independentStory 继续表现为不继承角色记忆，但不覆盖新配置。
   if (!stored && session?.independentStory) {
@@ -1010,7 +1074,7 @@ export function loadStoryProjectionEntries(
     if (!participants.includes(characterId)) return false;
     const memorySettings = resolveStoryMemorySettings(item);
     const targetEnabled = options?.memoryTarget === "long_term" ? memorySettings.writeLongTermMemory : options?.memoryTarget === "core" ? memorySettings.writeCoreMemory : memorySettings.writePublicShortTermMemory;
-    return targetEnabled && (!item.independentStory || Boolean(item.includedInMemoryAt) || Boolean(item.memorySettings));
+    return targetEnabled && (!item.independentStory || Boolean(item.includedInMemoryAt));
   });
   if (!sessions.length) return [];
   const messages = sessions.flatMap((session) => loadStoryMessages(session.id))
@@ -1022,8 +1086,7 @@ export function loadStoryProjectionEntries(
     if (current.role !== "assistant") continue;
     if (options?.afterTimestamp && current.createdAt <= options.afterTimestamp) continue;
 
-    if (!current.storySummary) continue;
-    const summaryText = compactProjectionText(current.storySummary, 500);
+    const summaryText = compactProjectionText(current.storySummary || current.renderedContent || current.rawContent || "", 500);
     if (!summaryText) continue;
 
     const ts = formatChatTimestamp(current.createdAt);

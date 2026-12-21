@@ -1935,7 +1935,7 @@ export async function buildChatPromptMessages(
     const now = new Date();
     const promptTimeContext = buildCharacterTimeContext(character.timeZone, now, loadChatAppSettings().timeAware !== false);
     const promptTimestampOptions = getPromptTimestampOptionsForTimeContext(promptTimeContext);
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfig(character.id);
     const isOfflineMode = options?.appTags?.includes("offline") === true;
     const memoCapability = getInternalCapability("memo_archive");
     const memoPromptEnabled = resolvedAppId === "chat" && !session.isGroup && !isOfflineMode

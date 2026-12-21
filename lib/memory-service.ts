@@ -21,7 +21,7 @@ export async function retrieveMemoriesForPrompt(
     config: MemoryConfig
 ): Promise<MemoryEntry[]> {
     const longTermEntries = await loadMemoryEntriesByType(characterId, "long_term");
-    if (longTermEntries.length === 0 || !currentContext.trim()) return [];
+    if (longTermEntries.length === 0) return [];
 
     const budget = config.longTermTokenBudget;
 
@@ -37,7 +37,8 @@ export async function retrieveMemoriesForPrompt(
     }
 
     // Strategy 2: vector recall enabled + embedding API configured → vector search, fill by relevance
-    const embeddingApiConfig = config.vectorRecallEnabled ? resolveAuxiliaryApiConfig("embeddingApiConfigId") : null;
+    // 只有需要向量检索时才要求 query 非空；时间线为空时仍按总预算/最新优先注入。
+    const embeddingApiConfig = config.vectorRecallEnabled && currentContext.trim() ? resolveAuxiliaryApiConfig("embeddingApiConfigId") : null;
     if (embeddingApiConfig && resolveEmbeddingModel(embeddingApiConfig)) {
         const queryEmbedding = await generateEmbedding(currentContext, embeddingApiConfig);
         if (queryEmbedding) {

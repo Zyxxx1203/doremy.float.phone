@@ -6,7 +6,9 @@ import { setOnlineChatForegroundLease } from "@/lib/life/life-scheduler-coordina
 import { syncLifeScheduleSnapshot } from "@/lib/life/life-schedule-cloud";
 
 import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { storeMediaBase64 } from "@/lib/media-cache-storage";
+import { storeMediaBase64, loadMediaBlob } from "@/lib/media-cache-storage";
+import { downloadFile } from "@/lib/download-utils";
+import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import { ChatSession, ChatMessage, CHAT_APP_SETTINGS_UPDATED_EVENT, CHAT_INITIAL_VISIBLE_MESSAGE_COUNT, CHAT_LOAD_MORE_MESSAGE_COUNT, CHAT_REQUEST_REPLY_EVENT, loadChatAppSettings, loadChatMessages, loadChatSessions, saveChatSessions, CHAT_MESSAGE_PUSHED_EVENT, pushChatMessage, updateChatMessage, deleteChatMessage, deleteChatMessagesFrom, deleteChatMessagesByIds, retractChatMessage, editChatMessage, updateMessageMediaData, replaceResponseBatchWithParts, replaceGroupResponseRound, isReadingDiscussMessage, isSystemInstructionMessage, getSystemInstructionDisplayContent, createResponseBatchId, createResponseRoundId, getLatestStateValues, getLatestCharacterStateValues, compareChatMessages, isSessionStreamingEnabled, resolveChatBackgroundImage, resolveChatUserAvatar, resolveSessionCharacterId } from "@/lib/chat-storage";
 import { cleanStreamText, splitStreamPreviewSegments, stripLiteralTexts, stripXmlTagBlocks } from "@/lib/stream-preview";
 import type { StateValue } from "@/lib/chat-storage";
@@ -55,7 +57,7 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { deleteWeixinCloudMessagesFromCloud, emitWeixinSyncToast, syncAllWeixinBotRuntimesToCloud } from "@/lib/weixin-cloud-sync";
 import { loadBindingConfig, loadPresets, loadRegexes, resolveBinding, resolveUserIdentity, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
 import { generateGroupChatCompletion, generateGroupOfflineChatCompletion, parseGroupChatResponse, buildEditableGroupRoundText } from "@/lib/group-chat-engine";
-import { appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
+import { addChatOfflineSceneImage, adoptOrphanChatOfflineTurns, appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, loadOrphanChatOfflineSessions, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineOrphanSession, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
 import { applyDisplayRegex, applyEditRegex } from "@/lib/llm-prompt-assembler";
 import { scheduleFollowUp, cancelFollowUp, cancelBackgroundGeneration, isBackgroundReplyGenerating } from "@/lib/follow-up-service";
 import { beginTurn } from "@/lib/turn-coordinator";
@@ -71,6 +73,9 @@ import { getMusicControlBridge } from "@/lib/music-control-bridge";
 import { findPlayableMatch, getNeteaseLyrics, getNeteaseSongDetail } from "@/lib/music-service";
 import { approveMemoryWriteRequest } from "@/lib/tool-executor";
 import type { MemoryWriteRequest, ToolResult } from "@/lib/tool-executor";
+import { loadPendingMemoryWrites, removePendingMemoryWrite } from "@/lib/memory-write-pending";
+import { incrementEventCounter } from "@/lib/memory-storage";
+import { maybeRunSummarization } from "@/lib/memory-summarizer";
 import { formatChatUiTime } from "@/lib/chat-time";
 import { parseActionTags } from "@/lib/action-parser";
 import { kvGet, kvSet, kvRemove } from "@/lib/kv-db";
@@ -1170,6 +1175,9 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     onToggleEmojiPanel: () => void;
     onSendText: (text: string) => boolean;
     onStopGeneration: () => void;
+    onGenerateSceneImage: () => void;
+    sceneImageBusy: boolean;
+    onToggleSelectMode: () => void;
 }>(function OfflineTextInputBar({
     isOfflineGenerating,
     isSpectator,
@@ -1180,6 +1188,9 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
     onToggleEmojiPanel,
     onSendText,
     onStopGeneration,
+    onGenerateSceneImage,
+    sceneImageBusy,
+    onToggleSelectMode,
 }, ref) {
     const [inputText, setInputText] = useState("");
     const inputTextRef = useRef("");
@@ -1296,6 +1307,39 @@ const OfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
                 </button>
                 <button
                     type="button"
+                    onClick={onGenerateSceneImage}
+                    disabled={isOfflineGenerating || sceneImageBusy || isSpectator}
+                    className="ui-bare-btn text-[var(--c-text)]"
+                    style={isOfflineGenerating || sceneImageBusy || isSpectator ? { opacity: 0.35 } : undefined}
+                    aria-label="生成当前场景图"
+                    title={sceneImageBusy ? "正在生成场景图…" : "生成当前线下场景图"}
+                >
+                    {sceneImageBusy ? (
+                        <Loader2 size={21} className="animate-spin" />
+                    ) : (
+                        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                            <circle cx="8.5" cy="9.5" r="1.5" />
+                            <path d="m21 15-4.5-4.5L7 20" />
+                        </svg>
+                    )}
+                </button>
+                <button
+                    type="button"
+                    onClick={onToggleSelectMode}
+                    disabled={isOfflineGenerating}
+                    className="ui-bare-btn text-[var(--c-text)]"
+                    style={isOfflineGenerating ? { opacity: 0.35 } : undefined}
+                    aria-label="多选线下内容"
+                    title="多选线下消息和场景图导出"
+                >
+                    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M9 6h11M9 12h11M9 18h11" />
+                        <path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17" />
+                    </svg>
+                </button>
+                <button
+                    type="button"
                     onClick={() => { if (isOfflineGenerating) onStopGeneration(); else handleSubmit(); }}
                     onPointerDown={(e) => e.preventDefault()}
                     tabIndex={-1}
@@ -1382,6 +1426,14 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     const [offlineMode, setOfflineMode] = useState(false);
     const [theaterMode, setTheaterMode] = useState(() => kvGet(CHAT_THEATER_MODE_PREFIX + session.id) === "1");
     const [offlineTurns, setOfflineTurns] = useState<ChatOfflineTurn[]>([]);
+    const [orphanOfflineSessions, setOrphanOfflineSessions] = useState<ChatOfflineOrphanSession[]>([]);
+    const [offlineSceneImageBusy, setOfflineSceneImageBusy] = useState(false);
+    const [offlineSelectMode, setOfflineSelectMode] = useState(false);
+    const [selectedOfflineTurnIds, setSelectedOfflineTurnIds] = useState<Set<string>>(new Set());
+    const [selectedOfflineImageIds, setSelectedOfflineImageIds] = useState<Set<string>>(new Set());
+    const [offlineExportBusy, setOfflineExportBusy] = useState(false);
+    const [offlineImageUrls, setOfflineImageUrls] = useState<Record<string, string>>({});
+    const offlineImageUrlsRef = useRef<string[]>([]);
     const [offlineVisibleCount, setOfflineVisibleCount] = useState(OFFLINE_INITIAL_LOAD);
     const [pendingOfflineUserText, setPendingOfflineUserText] = useState("");
     const [isOfflineGenerating, setIsOfflineGenerating] = useState(false);
@@ -2062,7 +2114,22 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
 
     useEffect(() => {
         setUserIdentity(resolveUserIdentity(resolveSessionCharacterId(session) || undefined, "chat"));
-        setTransientMessages([]);
+        setTransientMessages(loadPendingMemoryWrites(session.id).map(item => ({
+            id: `memory_pending_${item.id}`,
+            sessionId: session.id,
+            role: "system" as const,
+            content: item.content,
+            status: "sent" as const,
+            createdAt: item.createdAt,
+            mediaType: "memory_write_request" as const,
+            mediaData: {
+                memoryContent: item.content,
+                memoryReason: item.reason,
+                memoryImportance: item.importance,
+                memoryRequestStatus: "pending" as const,
+                memoryRequestId: item.id,
+            },
+        })));
         setOfflineMode(kvGet(CHAT_OFFLINE_MODE_PREFIX + session.id) === "1");
         setOfflineVisibleCount(OFFLINE_INITIAL_LOAD);
         offlineTextInputRef.current?.clear();
@@ -2075,7 +2142,11 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setShowConfirmMultiDelete(false);
         setEditingOfflineTarget(null);
         setEditingOfflineContent("");
+        setOfflineSelectMode(false);
+        setSelectedOfflineTurnIds(new Set());
+        setSelectedOfflineImageIds(new Set());
         setOfflineTurns(loadChatOfflineTurns(session.id));
+        setOrphanOfflineSessions(loadOrphanChatOfflineSessions());
 
         // Prewarm sticker cache for all relevant characters, then load messages
         const allMsgs = loadChatMessages(session.id);
@@ -2139,6 +2210,17 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             kvRemove(pendingKey);
             void runManagedGeneration({ history: msgs, onDecline: triggerReply });
         }
+    }, [session.id]);
+
+    useEffect(() => {
+        const handler = (event: Event) => {
+            const detail = (event as CustomEvent<{ sessionId?: string }>).detail;
+            if (detail?.sessionId !== session.id) return;
+            setOfflineTurns(loadChatOfflineTurns(session.id));
+            setOrphanOfflineSessions(loadOrphanChatOfflineSessions());
+        };
+        window.addEventListener("chat-offline-turns-updated", handler);
+        return () => window.removeEventListener("chat-offline-turns-updated", handler);
     }, [session.id]);
 
     const needsInitialScrollRef = useRef(true);
@@ -3514,9 +3596,10 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         content: string,
         mediaType?: ChatMessage["mediaType"],
         mediaData?: ChatMessage["mediaData"],
+        id?: string,
     ) => {
         const transientMsg: ChatMessage = {
-            id: `${TRANSIENT_MESSAGE_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            id: id || `${TRANSIENT_MESSAGE_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
             sessionId: session.id,
             role,
             content,
@@ -3541,12 +3624,14 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         const pending = results.find(result => result.pendingApproval && result.pendingRequest);
         if (pending?.pendingRequest) {
             throwIfGenerationStopped(guard);
+            const pendingId = pending.pendingRequest.id;
             appendTransientMessage("system", pending.pendingRequest.content, "memory_write_request", {
                 memoryContent: pending.pendingRequest.content,
                 memoryReason: pending.pendingRequest.reason,
                 memoryImportance: pending.pendingRequest.importance,
                 memoryRequestStatus: "pending",
-            });
+                ...(pendingId ? { memoryRequestId: pendingId } : {}),
+            }, pendingId ? `memory_pending_${pendingId}` : undefined);
         }
         for (const result of results) {
             for (const att of result.mediaAttachments || []) {
@@ -3583,6 +3668,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
 
         const result = await approveMemoryWriteRequest(request);
         if (result.success) {
+            removePendingMemoryWrite(session.id, msg.mediaData?.memoryRequestId);
             updateTransientMessage(msg.id, current => ({
                 ...current,
                 mediaData: {
@@ -3598,6 +3684,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     const handleIgnoreMemoryWrite = (msg: ChatMessage) => {
         if (msg.mediaType !== "memory_write_request") return;
         persistHiddenToolResult("忽略写入记忆");
+        removePendingMemoryWrite(session.id, msg.mediaData?.memoryRequestId);
         updateTransientMessage(msg.id, current => ({
             ...current,
             mediaData: {
@@ -4787,6 +4874,224 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setEditingOfflineContent(role === "user" ? turn.userContent : formatOfflineTurnXml(turn));
     };
 
+    // 线下场景图的媒体缓存引用 → 本地 object URL（仅当前会话下线图片，不涉及生活系统/线上媒体）。
+    useEffect(() => {
+        if (!offlineMode) return;
+        let cancelled = false;
+        const refs = Array.from(new Set(offlineTurns.flatMap(turn => (turn.images || []).map(image => image.mediaRef))))
+            .filter(ref => !offlineImageUrls[ref]);
+        if (refs.length === 0) return;
+        void Promise.all(refs.map(async ref => {
+            const stored = await loadMediaBlob(ref).catch(() => null);
+            if (!stored || cancelled) return null;
+            const url = URL.createObjectURL(stored.blob);
+            offlineImageUrlsRef.current.push(url);
+            return [ref, url] as const;
+        })).then(entries => {
+            if (cancelled) return;
+            const loaded = entries.filter((entry): entry is readonly [string, string] => Boolean(entry));
+            if (!loaded.length) return;
+            setOfflineImageUrls(prev => {
+                const next = { ...prev };
+                for (const [ref, url] of loaded) next[ref] = url;
+                return next;
+            });
+        });
+        return () => { cancelled = true; };
+    }, [offlineMode, offlineTurns, offlineImageUrls]);
+
+    useEffect(() => () => {
+        offlineImageUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+        offlineImageUrlsRef.current = [];
+    }, []);
+
+    const resetOfflineSelection = () => {
+        setOfflineSelectMode(false);
+        setSelectedOfflineTurnIds(new Set());
+        setSelectedOfflineImageIds(new Set());
+    };
+
+    const toggleOfflineTurnSelected = (turnId: string) => {
+        setSelectedOfflineTurnIds(prev => {
+            const next = new Set(prev);
+            if (next.has(turnId)) next.delete(turnId);
+            else next.add(turnId);
+            return next;
+        });
+    };
+
+    const toggleOfflineImageSelected = (imageId: string) => {
+        setSelectedOfflineImageIds(prev => {
+            const next = new Set(prev);
+            if (next.has(imageId)) next.delete(imageId);
+            else next.add(imageId);
+            return next;
+        });
+    };
+
+    const selectAllVisibleOffline = () => {
+        setSelectedOfflineTurnIds(new Set(visibleOfflineTurns.map(turn => turn.id)));
+        setSelectedOfflineImageIds(new Set(visibleOfflineTurns.flatMap(turn => (turn.images || []).map(image => image.id))));
+    };
+
+    const generateOfflineSceneImage = async () => {
+        if (offlineSceneImageBusy || isOfflineGenerating) return;
+        const targetTurn = [...offlineTurns].reverse().find(turn => turn.assistantContent.trim());
+        if (!targetTurn) {
+            showChatToast("先完成一轮线下聊天，再生成当前场景图", 2500);
+            return;
+        }
+        setOfflineSceneImageBusy(true);
+        try {
+            const characterId = resolveSessionCharacterId(session) || "";
+            const baseParticipants = session.isGroup
+                ? (session.participantIds || [])
+                : (characterId ? [characterId] : []);
+            const participantIds = Array.from(new Set([...baseParticipants, "__user__"]));
+            const chars = loadCharacters();
+            const userIdentityForScene = resolveUserIdentity(session.isGroup ? undefined : characterId || undefined, session.isGroup ? "group_chat" : "chat");
+            const participantNames = participantIds
+                .map(id => id === "__user__" ? (userIdentityForScene?.name || "用户") : chars.find(character => character.id === id)?.name || id)
+                .filter(Boolean);
+            const description = [
+                "线下聊天当前场景的单帧插画，保持角色外观、服装与当前氛围，不要添加无关人物或分格文字。",
+                `场景人物：${participantNames.join("、") || "角色与用户"}`,
+                `用户刚刚：${targetTurn.userContent.slice(0, 600)}`,
+                `当前场景正文：${targetTurn.assistantContent.slice(0, 1400)}`,
+            ].join("\n");
+            const result = await generateImageFromConfiguredApi({
+                description,
+                characterId: session.isGroup ? (session.participantIds?.[0] || characterId) : characterId,
+                characterIds: session.isGroup ? (session.participantIds || []) : (characterId ? [characterId] : []),
+                participantIds,
+                appId: "chat",
+                outfitMode: "auto",
+            });
+            if (!result) {
+                showChatToast("生图服务未返回图片，请先检查「设置 → 生图设置」", 3000);
+                return;
+            }
+            const updated = addChatOfflineSceneImage(session.id, targetTurn.id, {
+                mediaRef: result.mediaRef,
+                prompt: result.prompt,
+                mimeType: result.mimeType,
+            });
+            if (updated) {
+                setOfflineTurns(current => current.map(turn => turn.id === updated.id ? updated : turn));
+                showChatToast("当前线下场景图已生成", 2000);
+            }
+        } catch (error) {
+            showChatToast(`场景图生成失败：${error instanceof Error ? error.message : String(error)}`, 3000);
+        } finally {
+            setOfflineSceneImageBusy(false);
+        }
+    };
+
+    const exportSelectedOffline = async () => {
+        if (offlineExportBusy) return;
+        const selectedTurns = offlineTurns.filter(turn => selectedOfflineTurnIds.has(turn.id));
+        const selectedImages = offlineTurns.flatMap(turn =>
+            (turn.images || []).filter(image => selectedOfflineImageIds.has(image.id)).map(image => ({ turn, image })),
+        );
+        if (selectedTurns.length === 0 && selectedImages.length === 0) {
+            showChatToast("请先勾选要导出的线下消息或场景图", 2200);
+            return;
+        }
+        setOfflineExportBusy(true);
+        try {
+            const JSZip = (await import("jszip")).default;
+            const zip = new JSZip();
+            const charName = session.isGroup ? (session.groupName || "群聊") : (character?.name || "私聊");
+            const exportedAt = new Date().toISOString();
+            const sessionInfo = {
+                id: session.id,
+                name: charName,
+                isGroup: Boolean(session.isGroup),
+                participantIds: session.isGroup ? (session.participantIds || []) : (resolveSessionCharacterId(session) ? [resolveSessionCharacterId(session)!] : []),
+                exportedAt,
+            };
+            const turnsForJson = selectedTurns.map(turn => ({
+                ...turn,
+                images: (turn.images || []).filter(image => selectedOfflineImageIds.has(image.id)),
+            }));
+            zip.file("offline-messages.json", JSON.stringify({
+                type: "float-offline-export",
+                version: 1,
+                session: sessionInfo,
+                turns: turnsForJson,
+                selectedImages: selectedImages.map(({ turn, image }) => ({
+                    turnId: turn.id,
+                    ...image,
+                })),
+            }, null, 2));
+            if (selectedTurns.length > 0) {
+                const markdown = selectedTurns.map(turn => [
+                    `## ${turn.createdAt}`,
+                    "",
+                    `**我：** ${turn.userContent}`,
+                    "",
+                    turn.assistantContent,
+                    turn.summary.trim() ? `\n> 摘要：${turn.summary.trim()}` : "",
+                    "",
+                ].join("\n")).join("\n---\n\n");
+                zip.file("offline-messages.md", `# ${charName} · 线下聊天导出\n\n导出时间：${exportedAt}\n\n${markdown}`);
+            }
+            let imageCount = 0;
+            for (const { turn, image } of selectedImages) {
+                const stored = await loadMediaBlob(image.mediaRef).catch(() => null);
+                if (!stored) continue;
+                const ext = stored.mimeType.includes("jpeg") ? "jpg" : stored.mimeType.includes("webp") ? "webp" : stored.mimeType.includes("gif") ? "gif" : "png";
+                const safeTurn = turn.id.replace(/[^a-zA-Z0-9_-]+/g, "_");
+                const safeImage = image.id.replace(/[^a-zA-Z0-9_-]+/g, "_");
+                zip.file(`scene-images/${safeTurn}/${safeImage}.${ext}`, stored.blob);
+                imageCount += 1;
+            }
+            const blob = await zip.generateAsync({ type: "blob" });
+            const safeName = charName.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 40) || "聊天";
+            const stamp = exportedAt.replace(/[:.]/g, "-").slice(0, 19);
+            await downloadFile(blob, `Float-${safeName}-线下导出-${stamp}.zip`, { destination: "file" });
+            showChatToast(`已导出 ${selectedTurns.length} 条线下消息、${imageCount} 张场景图`, 2600);
+            resetOfflineSelection();
+        } catch (error) {
+            showChatToast(`线下导出失败：${error instanceof Error ? error.message : String(error)}`, 3000);
+        } finally {
+            setOfflineExportBusy(false);
+        }
+    };
+
+    const noteOfflineMemoryTurn = () => {
+        const charIds = session.isGroup
+            ? (session.participantIds || [])
+            : [resolveSessionCharacterId(session) || ""].filter(Boolean);
+        const chars = loadCharacters();
+        for (const characterId of Array.from(new Set(charIds))) {
+            const character = chars.find(item => item.id === characterId);
+            if (!character) continue;
+            incrementEventCounter(character.id);
+            incrementEventCounter(character.id);
+            void maybeRunSummarization(character.id, character.name).catch(() => undefined);
+        }
+    };
+
+    const adoptOfflineOrphan = (sourceSessionId: string) => {
+        const count = adoptOrphanChatOfflineTurns(sourceSessionId, session.id);
+        setOrphanOfflineSessions(loadOrphanChatOfflineSessions());
+        if (count <= 0) return;
+        setOfflineTurns(loadChatOfflineTurns(session.id));
+        setOfflineVisibleCount(prev => prev + count);
+        const charIds = session.isGroup
+            ? (session.participantIds || [])
+            : [resolveSessionCharacterId(session) || ""].filter(Boolean);
+        const chars = loadCharacters();
+        for (const characterId of Array.from(new Set(charIds))) {
+            const character = chars.find(item => item.id === characterId);
+            if (!character) continue;
+            incrementEventCounter(character.id, count);
+            void maybeRunSummarization(character.id, character.name).catch(() => undefined);
+        }
+        showChatToast(`已恢复 ${count} 条线下记录到当前会话，并计入记忆时间轴`, 2800);
+    };
+
     const toggleOfflineMode = () => {
         if (!offlineMode && isGenerating) {
             showChatToast("请先等待对方回复");
@@ -4803,6 +5108,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setRichModal(null);
         setQuotingMessage(null);
         setActiveOfflineTarget(null);
+        resetOfflineSelection();
         setOfflineTurns(loadChatOfflineTurns(session.id));
         setOfflineVisibleCount(OFFLINE_INITIAL_LOAD);
         setOfflineMode(prev => {
@@ -4903,6 +5209,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     thinkingTag: result.thinkingTag,
                 });
                 setOfflineTurns(prev => [...prev, saved]);
+                noteOfflineMemoryTurn();
             } catch (error: unknown) {
                 if (!isCurrentOfflineRun() || isAbortLikeError(error)) return;
                 offlineTextInputRef.current?.setText(currentText);
@@ -5053,6 +5360,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                 thinkingTag: result.thinkingTag,
             });
             setOfflineTurns([...baseTurns, saved]);
+            noteOfflineMemoryTurn();
         } catch (error: unknown) {
             if (!isCurrentOfflineRun() || isAbortLikeError(error)) return;
             offlineTextInputRef.current?.setText(retryInput);
@@ -5942,7 +6250,9 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         const memberSet = new Set<number>();
         // 多选模式下每条都要能单独勾，所以不折。
         const foldable = (message: RenderChatMessage) => !isMultiSelectMode
-            && uiRole(message) === "system" && !isCallSysMsg(message);
+            && uiRole(message) === "system" && !isCallSysMsg(message)
+            // 记忆写入等待确认卡片必须保持完整可操作，不能卷进「N 条系统记录」折叠里。
+            && message.mediaType !== "memory_write_request";
         // tool_result / tool_call / 空 assistant 回合在界面上完全不渲染；
         // 它们夹在系统条目之间时不能切断折叠段，否则备忘录组合工具每次都会拆成一串单条。
         const hiddenBetween = (message: RenderChatMessage) => isHiddenChatFlowMessage(message);
@@ -6423,6 +6733,28 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             >
                 {offlineMode && (
                     <div className="chat-offline-body">
+                        {orphanOfflineSessions.length > 0 && (
+                            <div className="chat-offline-orphan-banner">
+                                <div className="chat-offline-orphan-title">发现未关联的线下记录</div>
+                                <div className="chat-offline-orphan-desc">这些记录所属的旧会话已不存在，所以没有进入时间轴和记忆。确认是当前角色/群聊的旧记录后，可恢复到当前会话：</div>
+                                {orphanOfflineSessions.map(orphan => (
+                                    <div key={orphan.sessionId} className="chat-offline-orphan-item">
+                                        <div className="chat-offline-orphan-meta">
+                                            <strong>{orphan.turnCount} 条</strong>
+                                            <span>{formatChatUiTime(orphan.firstCreatedAt)} ~ {formatChatUiTime(orphan.lastCreatedAt)}</span>
+                                        </div>
+                                        {orphan.preview && <div className="chat-offline-orphan-preview">{orphan.preview}</div>}
+                                        <button
+                                            type="button"
+                                            className="chat-offline-orphan-btn"
+                                            onClick={() => adoptOfflineOrphan(orphan.sessionId)}
+                                        >
+                                            恢复到当前会话
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                         {offlineTurns.length === 0 && !pendingOfflineUserText ? (
                             <div className="chat-offline-empty">
                                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0Z" /><circle cx="12" cy="10" r="3" /></svg>
@@ -6449,7 +6781,19 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                             return (
                             <Fragment key={turn.id}>
                             {showTime && <div className="chat-offline-time">{formatChatUiTime(turn.createdAt)}</div>}
-                            <div className="chat-offline-turn">
+                            <div className={`chat-offline-turn${selectedOfflineTurnIds.has(turn.id) ? " is-selected" : ""}`} data-offline-selectable={offlineSelectMode ? "" : undefined}>
+                                {offlineSelectMode && (
+                                    <button
+                                        type="button"
+                                        className="chat-offline-select-check"
+                                        role="checkbox"
+                                        aria-checked={selectedOfflineTurnIds.has(turn.id)}
+                                        aria-label="选择这条线下消息"
+                                        onClick={() => toggleOfflineTurnSelected(turn.id)}
+                                    >
+                                        {selectedOfflineTurnIds.has(turn.id) ? "✓" : ""}
+                                    </button>
+                                )}
                                 <div className="chat-offline-entry" data-role="user" style={offlineDisplay.userContent.trim() ? undefined : { display: "none" }}>
                                     {/* 头像占位：默认 display:none（见 chat.css），供自定义 CSS 显示 */}
                                     <div className="chat-offline-avatar" aria-hidden="true">
@@ -6557,6 +6901,40 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                                                 />
                                             </div>
                                         </details>
+                                    )}
+                                    {(turn.images || []).length > 0 && (
+                                        <div className="chat-offline-images">
+                                            {(turn.images || []).map(image => {
+                                                const imageUrl = offlineImageUrls[image.mediaRef];
+                                                const selected = selectedOfflineImageIds.has(image.id);
+                                                return (
+                                                    <div
+                                                        key={image.id}
+                                                        className={`chat-offline-image-tile${selected ? " is-selected" : ""}`}
+                                                        onClick={offlineSelectMode ? () => toggleOfflineImageSelected(image.id) : undefined}
+                                                    >
+                                                        {imageUrl ? (
+                                                            // eslint-disable-next-line @next/next/no-img-element
+                                                            <img src={imageUrl} alt="线下场景图" loading="lazy" />
+                                                        ) : (
+                                                            <div className="chat-offline-image-placeholder">加载中…</div>
+                                                        )}
+                                                        {offlineSelectMode && (
+                                                            <button
+                                                                type="button"
+                                                                className="chat-offline-select-check is-image"
+                                                                role="checkbox"
+                                                                aria-checked={selected}
+                                                                aria-label="选择这张场景图"
+                                                                onClick={(event) => { event.stopPropagation(); toggleOfflineImageSelected(image.id); }}
+                                                            >
+                                                                {selected ? "✓" : ""}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     )}
                                 </div>
                             </div>
@@ -7271,6 +7649,42 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             </div>
 
             {/* Input Bar — absolute at bottom, same layer as header */}
+            {offlineMode && offlineSelectMode && (
+                <div className="chat-multi-select-bar chat-room-main-pane" data-ui="offline-multi-select">
+                    <button
+                        type="button"
+                        className="chat-multi-select-icon-btn"
+                        onClick={resetOfflineSelection}
+                        aria-label="退出多选"
+                        title="退出多选"
+                    >
+                        <X size={20} strokeWidth={1.8} />
+                    </button>
+                    <div className="chat-multi-select-summary">
+                        <strong>已选 {selectedOfflineTurnIds.size} 条消息 · {selectedOfflineImageIds.size} 张场景图</strong>
+                        <span>仅导出所选线下内容，不影响线上聊天记录</span>
+                    </div>
+                    <button
+                        type="button"
+                        className="chat-multi-select-icon-btn"
+                        onClick={selectAllVisibleOffline}
+                        aria-label="全选当前线下消息"
+                        title="全选当前可见内容"
+                        style={{ width: "auto", padding: "0 10px", fontSize: 12, fontWeight: 600 }}
+                    >
+                        全选
+                    </button>
+                    <button
+                        type="button"
+                        className="chat-multi-select-delete-btn"
+                        disabled={offlineExportBusy || (selectedOfflineTurnIds.size === 0 && selectedOfflineImageIds.size === 0)}
+                        onClick={() => { void exportSelectedOffline(); }}
+                    >
+                        {offlineExportBusy ? <Loader2 size={17} className="animate-spin" /> : <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>}
+                        导出
+                    </button>
+                </div>
+            )}
             {isMultiSelectMode && !offlineMode && (
                 <div className="chat-multi-select-bar chat-room-main-pane" data-ui="multi-select">
                     <button
@@ -7301,7 +7715,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     </button>
                 </div>
             )}
-            {!isMultiSelectMode && (offlineMode ? (
+            {!isMultiSelectMode && !(offlineMode && offlineSelectMode) && (offlineMode ? (
                 <OfflineTextInputBar
                     key={session.id}
                     ref={offlineTextInputRef}
@@ -7314,6 +7728,14 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     onToggleEmojiPanel={() => { setShowEmojiPanel(!showEmojiPanel); setShowStickerPanel(false); setShowPlusMenu(false); }}
                     onSendText={handleOfflineSend}
                     onStopGeneration={clearOfflineGeneration}
+                    onGenerateSceneImage={() => { void generateOfflineSceneImage(); }}
+                    sceneImageBusy={offlineSceneImageBusy}
+                    onToggleSelectMode={() => {
+                        setShowEmojiPanel(false);
+                        setSelectedOfflineTurnIds(new Set());
+                        setSelectedOfflineImageIds(new Set());
+                        setOfflineSelectMode(true);
+                    }}
                 />
             ) : (
             <ChatTextInputBar

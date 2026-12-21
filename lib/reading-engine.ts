@@ -96,7 +96,7 @@ async function resolveReadingInput(
         : identities[0] || null;
 
     // Memory
-    const memConfig = loadMemoryConfig();
+    const memConfig = loadMemoryConfig(characterId);
     const coreMemories = await retrieveCoreMemoriesForPrompt(characterId, memConfig);
     const longTermMemories = await retrieveMemoriesForPrompt(characterId, options.bookTitle, memConfig);
 

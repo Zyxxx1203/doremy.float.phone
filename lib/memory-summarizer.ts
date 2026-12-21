@@ -50,7 +50,7 @@ export async function maybeRunSummarization(
     characterName: string,
     memoryWrites?: { writeLongTermMemory?: boolean; writeCoreMemory?: boolean },
 ): Promise<void> {
-    const config = loadMemoryConfig();
+    const config = loadMemoryConfig(characterId);
     if (!config.autoSummarizeEnabled) return;
 
     const counter = getEventCounter(characterId);
@@ -88,7 +88,7 @@ export async function runSummarizationPipeline(
         writeCoreMemory?: boolean;
     }
 ): Promise<{ success: boolean; error?: string }> {
-    const config = loadMemoryConfig();
+    const config = loadMemoryConfig(characterId);
 
     // Resolve API from auxiliary binding
     const apiConfig = resolveAuxiliaryApiConfig("memorySummaryApiConfigId");
