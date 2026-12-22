@@ -43,13 +43,18 @@ export async function retrieveMemoriesForPrompt(
         const queryEmbedding = await generateEmbedding(currentContext, embeddingApiConfig);
         if (queryEmbedding) {
             const withEmbeddings = longTermEntries.filter(m => m.embedding && m.embedding.length > 0);
+            const withoutEmbeddings = longTermEntries
+                .filter(m => !m.embedding || m.embedding.length === 0)
+                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
             if (withEmbeddings.length > 0) {
                 const scored = withEmbeddings.map(entry => ({
                     entry,
                     score: cosineSimilarity(queryEmbedding, entry.embedding!),
                 }));
                 scored.sort((a, b) => b.score - a.score);
-                return fillByBudget(scored.map(s => s.entry), budget);
+                // 没有 embedding 的条目（新写入/旧数据）排在相关条目之后按最新补入，
+                // 避免只因为一部分条目有向量就把其余长期记忆完全排除在提示词外。
+                return fillByBudget([...scored.map(s => s.entry), ...withoutEmbeddings], budget);
             }
         }
     }

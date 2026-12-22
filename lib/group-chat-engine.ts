@@ -396,6 +396,7 @@ async function buildGroupChatPromptMessages(
         excludeGroupSessionId: isOfflineMode ? undefined : session.id,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
         includeNativeToolHistory: usesNativeActions,
+        preserveHistory: isOfflineMode && session.offlineHistoryMode !== "summary",
         promptTimestampOptions: groupPromptTimestampOptions,
     });
     const promptHistory = applyVisionImagePromptLimit(

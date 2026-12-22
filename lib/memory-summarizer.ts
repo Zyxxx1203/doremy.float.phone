@@ -6,7 +6,7 @@ import type { MemoryEntry } from "./memory-types";
 import { DEFAULT_SUMMARIZATION_PROMPT } from "./memory-types";
 import {
     loadMemoryConfig,
-    loadMemoryEntries,
+    loadMemoryEntriesByType,
     saveMemoryEntry,
     deleteMemoryEntries,
     getEventCounter,
@@ -197,7 +197,8 @@ export async function runSummarizationPipeline(
         await saveMemoryEntry(longTermEntry);
         setLastSummarizedTimestamp(characterId, latest);
 
-        const allLongTerm = await loadMemoryEntries(characterId);
+        // 只裁剪长期记忆，绝不能把核心记忆一起算进 maxLongTermEntries 删掉。
+        const allLongTerm = await loadMemoryEntriesByType(characterId, "long_term");
         if (allLongTerm.length > config.maxLongTermEntries) {
             const excess = allLongTerm.slice(0, allLongTerm.length - config.maxLongTermEntries);
             await deleteMemoryEntries(excess.map(e => e.id));

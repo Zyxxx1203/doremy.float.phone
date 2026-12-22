@@ -306,6 +306,10 @@ export type StoryCharacterSettings = {
   minChars?: number;
   maxChars?: number;
   userPerspective?: "second" | "third" | "username";
+  /** 剧情历史注入方式：raw=完整原文（默认推荐），memory=按短期/长期/核心记忆压缩。 */
+  storyHistoryMode?: "raw" | "memory";
+  /** 完整原文模式下的历史 Token 上限；0 或未设置表示不限制（完整传原文）。 */
+  storyHistoryTokenBudget?: number;
   proseStyle?: string;
   proseStylePrompt?: string;
   /** 当前角色启用的文风方案（存于公用方案仓库），仅保存选择。 */
@@ -1067,9 +1071,10 @@ function compactProjectionText(text: string, maxLen = 160): string {
 
 export function loadStoryProjectionEntries(
   characterId: string,
-  options?: { afterTimestamp?: string; userName?: string; charName?: string; memoryTarget?: "short_term" | "long_term" | "core" }
+  options?: { afterTimestamp?: string; userName?: string; charName?: string; memoryTarget?: "short_term" | "long_term" | "core"; excludeSessionId?: string }
 ): StoryProjectionEntry[] {
   const sessions = _sessionsCache.filter((item) => {
+    if (options?.excludeSessionId && item.id === options.excludeSessionId) return false;
     const participants = item.participantIds?.length ? item.participantIds : [item.characterId];
     if (!participants.includes(characterId)) return false;
     const memorySettings = resolveStoryMemorySettings(item);

@@ -9,6 +9,8 @@ export type ChatOfflineSceneImage = {
     id: string;
     mediaRef: string;
     prompt: string;
+    /** 用户重新生图时填写的补充画面描述（可留空，留空则按当前线下场景自动生成）。 */
+    customPrompt?: string;
     mimeType?: string;
     createdAt: string;
 };
@@ -82,7 +84,11 @@ function normalizeTurn(value: unknown): ChatOfflineTurn | null {
         images: Array.isArray(item.images)
             ? item.images.filter((image): image is ChatOfflineSceneImage =>
                 Boolean(image) && typeof image.id === "string" && typeof image.mediaRef === "string" && typeof image.createdAt === "string"
-            ).map(image => ({ ...image, prompt: typeof image.prompt === "string" ? image.prompt : "" }))
+            ).map(image => ({
+                ...image,
+                prompt: typeof image.prompt === "string" ? image.prompt : "",
+                ...(typeof image.customPrompt === "string" && image.customPrompt.trim() ? { customPrompt: image.customPrompt.trim() } : {}),
+            }))
             : undefined,
         createdAt: item.createdAt,
     };
@@ -170,6 +176,25 @@ export function addChatOfflineSceneImage(sessionId: string, turnId: string, imag
     const turn = loadChatOfflineTurns(sessionId).find(item => item.id === turnId);
     if (!turn) return null;
     return updateChatOfflineTurn(sessionId, turnId, { images: [...(turn.images || []), entry] });
+}
+
+export function replaceChatOfflineSceneImage(
+    sessionId: string,
+    turnId: string,
+    imageId: string,
+    image: Omit<ChatOfflineSceneImage, "id" | "createdAt">,
+): ChatOfflineTurn | null {
+    const turn = loadChatOfflineTurns(sessionId).find(item => item.id === turnId);
+    if (!turn || !(turn.images || []).some(item => item.id === imageId)) return null;
+    const images = (turn.images || []).map(item => item.id === imageId
+        ? {
+            ...image,
+            id: item.id,
+            createdAt: new Date().toISOString(),
+            ...(image.customPrompt?.trim() ? { customPrompt: image.customPrompt.trim() } : {}),
+        }
+        : item);
+    return updateChatOfflineTurn(sessionId, turnId, { images });
 }
 
 export function removeChatOfflineSceneImage(sessionId: string, turnId: string, imageId: string): ChatOfflineTurn | null {

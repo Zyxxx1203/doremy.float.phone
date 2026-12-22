@@ -5,7 +5,7 @@ import { loadApiConfigs, loadBindingConfig, loadWorldBooks, resolveAuxiliaryApiC
 import { loadChatMessages, loadChatSessions } from "../chat-storage";
 import { prepareShortTermContext } from "../short-term-assembler";
 import { loadVirtualLifeState } from "../life/life-storage";
-import { isKvHydrated } from "../kv-db";
+import { isKvHydrated, kvGet, kvSet, registerKvMigration } from "../kv-db";
 import {
   appendCustomAppTimelineEntry,
   loadInstalledCustomApps,
@@ -26,14 +26,46 @@ type Row = Record<string, unknown>;
 
 /** 衣橱的「一天」从早上 6 点开始：跨夜聊天时穿搭不会在零点突然换掉。 */
 const DAY_START_HOUR = 6;
-/** 同一个角色同一周，生成失败后至少隔这么久才会再试（生图时的兜底请求除外）。 */
-const ATTEMPT_INTERVAL_MS = 20 * 60 * 1000;
+/** 同一个角色同一周，生成失败后至少隔这么久才会再试（跨重载持久化节流）。 */
+const ATTEMPT_INTERVAL_MS = 3 * 60 * 60 * 1000;
 /** 生图时发现角色还没有今日着装：最多等这么久让后台补生成，超时就先按没有着装出图。 */
 const LAZY_WAIT_MS = 12_000;
 const USER_OWNER = "user";
 const WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 /** 画面里已经明确写了特殊穿着时不套今日着装（睡衣、泳装、制服、古装……）。 */
 const SPECIAL_OUTFIT_PATTERN = /睡衣|睡袍|浴袍|浴巾|泳衣|泳装|泳裤|比基尼|婚纱|礼服|旗袍|和服|浴衣|汉服|校服|制服|病号服|囚服|铠甲|盔甲|法袍|道袍|cos服|cosplay|Cosplay|一丝不挂|裸体|裸身|没穿衣服|未着寸缕|戏服|婚服|丧服|军训服/;
+
+const WEEK_OUTFIT_MARKERS_KEY = "ai_phone_wardrobe_week_outfit_markers_v1";
+registerKvMigration(WEEK_OUTFIT_MARKERS_KEY);
+type WeekOutfitMarker = { weekStart: string; done: boolean; attemptedAt: number };
+
+function loadWeekOutfitMarkers(): Record<string, WeekOutfitMarker> {
+  try {
+    const parsed = JSON.parse(kvGet(WEEK_OUTFIT_MARKERS_KEY) || "{}") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, WeekOutfitMarker> : {};
+  } catch {
+    return {};
+  }
+}
+
+function readWeekOutfitMarker(characterId: string): WeekOutfitMarker | null {
+  const marker = loadWeekOutfitMarkers()[characterId];
+  return marker && typeof marker.weekStart === "string" ? marker : null;
+}
+
+function writeWeekOutfitMarker(characterId: string, marker: WeekOutfitMarker): void {
+  try {
+    const all = loadWeekOutfitMarkers();
+    all[characterId] = marker;
+    // 只保留最近活跃的角色记录，避免长时间使用后无限增长。
+    const entries = Object.entries(all)
+      .sort((a, b) => b[1].attemptedAt - a[1].attemptedAt)
+      .slice(0, 80);
+    kvSet(WEEK_OUTFIT_MARKERS_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    /* 标记写入失败时仍由内存里的 inflight/时间节流兜底 */
+  }
+}
 
 const inflight = new Map<string, Promise<boolean>>();
 const lastAttempt = new Map<string, number>();
@@ -644,8 +676,9 @@ async function generateCharacterWeekOutfits(character: Character, weekDays: stri
       { role: "user", content: prompt.user + attempt.suffix },
     ], { temperature: attempt.temperature, max_tokens: 8192, label: "wardrobe-week-outfits" });
     if (result.error) {
+      // 网络/接口失败不做同轮重试，避免一次同步就连续打出多个失败请求。
       console.warn("[WardrobeOutfits] weekly outfits request failed", result.error);
-      continue;
+      break;
     }
     const plan = parseJsonObject(String(result.content ?? ""));
     if (!plan) {
@@ -654,7 +687,9 @@ async function generateCharacterWeekOutfits(character: Character, weekDays: stri
     }
     const applied = applyWeekPlan(character, weekDays, plan);
     if (applied.newItems.length) enqueueAutoItemImages(character, applied.newItems);
-    if (applied.looksAdded > 0 || applied.newItems.length > 0) return true;
+    // 拿到有效计划即视为本周已处理（即使部分日期已存在或模型漏了某天），
+    // 不再让“新增了单品但少一天”触发无休止的新一轮调用和重复加衣服。
+    return true;
   }
   return false;
 }
@@ -664,6 +699,9 @@ function startWeekOutfitGeneration(character: Character, weekDays: string[]): Pr
   const key = `${character.id}:${weekDays[0]}`;
   const running = inflight.get(key);
   if (running) return running;
+  const existingMarker = readWeekOutfitMarker(character.id);
+  if (existingMarker && existingMarker.weekStart === weekDays[0] && existingMarker.done) return Promise.resolve(false);
+  writeWeekOutfitMarker(character.id, { weekStart: weekDays[0], done: false, attemptedAt: Date.now() });
   const task = new Promise<boolean>(resolve => {
     queue.push(async () => {
       try {
@@ -674,6 +712,9 @@ function startWeekOutfitGeneration(character: Character, weekDays: string[]): Pr
       }
     });
     void pump();
+  }).then(ok => {
+    if (ok) writeWeekOutfitMarker(character.id, { weekStart: weekDays[0], done: true, attemptedAt: Date.now() });
+    return ok;
   }).finally(() => { inflight.delete(key); });
   inflight.set(key, task);
   return task;
@@ -731,13 +772,23 @@ export function ensureCharacterOutfitsSynced(character: Character, anchor: Date 
   const today = wardrobeDayKey(anchor);
   noticeTodayLook(character, today);
   const weekDays = wardrobeWeekDays(anchor);
-  if (weekDays.every(day => day < today || getWardrobeLook(character.id, day))) return;
+  const marker = readWeekOutfitMarker(character.id);
+  if (marker && marker.weekStart === weekDays[0]) {
+    if (marker.done) return;
+    if (Date.now() - marker.attemptedAt < ATTEMPT_INTERVAL_MS) return;
+  }
+  if (weekDays.every(day => day < today || getWardrobeLook(character.id, day))) {
+    // 本周穿搭已完整存在：记录完成，后续不再重复检查/调用。
+    if (!marker || marker.weekStart !== weekDays[0] || !marker.done) {
+      writeWeekOutfitMarker(character.id, { weekStart: weekDays[0], done: true, attemptedAt: Date.now() });
+    }
+    return;
+  }
   const key = `${character.id}:${weekDays[0]}`;
-  if (inflight.has(key) || Date.now() - (lastAttempt.get(key) ?? 0) < ATTEMPT_INTERVAL_MS) return;
+  if (inflight.has(key)) return;
+  if (Date.now() - (lastAttempt.get(key) ?? 0) < ATTEMPT_INTERVAL_MS) return;
   lastAttempt.set(key, Date.now());
-  void startWeekOutfitGeneration(character, weekDays).then(ok => {
-    if (ok) lastAttempt.delete(key);
-  });
+  void startWeekOutfitGeneration(character, weekDays);
 }
 
 /**
@@ -747,7 +798,16 @@ export function ensureCharacterOutfitsSynced(character: Character, anchor: Date 
 export async function ensureImageOutfitsReady(characterIds: string[], anchor: Date = new Date()): Promise<void> {
   if (!isAutoOutfitsEnabled()) return;
   const today = wardrobeDayKey(anchor);
-  const pending = Array.from(new Set(characterIds)).filter(id => id && id !== "__user__" && !getWardrobeLook(id, today));
+  const weekStart = wardrobeWeekDays(anchor)[0];
+  const pending = Array.from(new Set(characterIds)).filter(id => {
+    if (!id || id === "__user__" || getWardrobeLook(id, today)) return false;
+    const marker = readWeekOutfitMarker(id);
+    if (marker && marker.weekStart === weekStart) {
+      if (marker.done) return false;
+      if (Date.now() - marker.attemptedAt < ATTEMPT_INTERVAL_MS) return false;
+    }
+    return true;
+  });
   if (!pending.length) return;
   const roster = new Map(loadCharacters().map(character => [character.id, character]));
   const tasks = pending

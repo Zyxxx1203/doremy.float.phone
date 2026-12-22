@@ -1492,7 +1492,7 @@ export function ChatSettingsPanel({
                             <ChatInfoIcon icon={Sparkles} color={BINDING_ACCENTS.preset} />
                             <div className="menu-label-group">
                                 <span className="menu-label">线下历史注入方式</span>
-                                <span className="menu-desc">仅当前会话：原文=保留之前每轮完整线下正文；仅摘要=只注入每轮 summary，节省上下文且不会把正文全文塞进提示词</span>
+                                <span className="menu-desc">仅当前会话：原文=完整传之前每轮线下正文（推荐，不被短期记忆预算截断；线上聊天等其他记录仍按短期记忆预算注入）；仅摘要=只注入每轮 summary 并受短期记忆预算限制</span>
                             </div>
                             <div className="menu-right">
                                 <select
@@ -1505,7 +1505,7 @@ export function ChatSettingsPanel({
                                         updateSession({ offlineHistoryMode: next });
                                     }}
                                 >
-                                    <option value="raw">原文（默认）</option>
+                                    <option value="raw">原文（默认，完整传）</option>
                                     <option value="summary">仅摘要</option>
                                 </select>
                             </div>

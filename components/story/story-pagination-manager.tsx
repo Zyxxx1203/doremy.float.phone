@@ -488,20 +488,14 @@ export function StoryPaginationManager(props: StoryPaginationManagerProps) {
                 </label>
               ))}
               <strong>允许共享的记忆类型</strong>
-              {([
-                ["branch", "本分线摘要"],
-                ["public_short_term", "公共短期记忆"],
-                ["long_term", "长期记忆"],
-                ["core", "核心记忆"],
-              ] as const).map(([key, title]) => (
-                <label key={key}>
-                  <input type="checkbox" checked={memorySettingsDraft.sharedMemoryTypes.includes(key)} onChange={(event) => setMemorySettingsDraft((current) => ({
-                    ...current,
-                    sharedMemoryTypes: event.target.checked ? [...new Set([...current.sharedMemoryTypes, key])] : current.sharedMemoryTypes.filter((item) => item !== key),
-                  }))} />
-                  <span>{title}</span>
-                </label>
-              ))}
+              <small>公共短期时间线、长期记忆和核心记忆统一走项目记忆系统，按注入开关和条数限制读取；这里只为「未写入公共短期时间轴」的分线保留单独的摘要共享。</small>
+              <label>
+                <input type="checkbox" checked={memorySettingsDraft.sharedMemoryTypes.includes("branch")} onChange={(event) => setMemorySettingsDraft((current) => ({
+                  ...current,
+                  sharedMemoryTypes: event.target.checked ? Array.from(new Set([...current.sharedMemoryTypes, "branch" as const])) : current.sharedMemoryTypes.filter((item) => item !== "branch"),
+                }))} />
+                <span>未入轴分线摘要</span>
+              </label>
             </div>
             <footer><button type="button" onClick={() => { setBranchModalOpen(false); setEditingMemorySessionId(null); }}>取消</button><button type="button" className="story-settings-primary" disabled={!branchName.trim()} onClick={createBranch}>{editingMemorySessionId ? "保存设置" : "创建分线"}</button></footer>
           </section>

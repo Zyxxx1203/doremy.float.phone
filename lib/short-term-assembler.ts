@@ -173,6 +173,7 @@ export function loadNativeTimeline(
         userName?: string;
         appId?: import("./settings-types").ContentAppId;
         excludeOfflineSessionId?: string;
+        excludeStorySessionId?: string;
         memoryTarget?: "short_term" | "long_term" | "core";
         timeAware?: boolean;
         promptTimestampOptions?: PromptTimestampOptions;
@@ -536,6 +537,7 @@ export function loadNativeTimeline(
         userName,
         charName,
         memoryTarget: options?.memoryTarget,
+        excludeSessionId: options?.excludeStorySessionId,
     });
     for (const storyEntry of storyEntries) {
         entries.push({
@@ -1111,8 +1113,13 @@ export function prepareShortTermContext(
         history?: ChatMessage[];
         excludeGroupSessionId?: string;
         excludeOfflineSessionId?: string;
+        excludeStorySessionId?: string;
         includeNativeToolHistory?: boolean;
         includeDirectChatEntries?: boolean;
+        /** 保留全部传入的 history（仅按预算裁剪时间线事件），用于线下原文/剧情完整原文模式。 */
+        preserveHistory?: boolean;
+        /** 覆盖本次统一短期 Token 预算；0 表示不限制（仍按各来源条数上限裁剪时间线）。 */
+        budgetOverride?: number;
         /** false 时不读取任何 APP 时间线，仅保留本次显式传入的会话消息。 */
         includeTimeline?: boolean;
         /** 只读取该时间之后的跨应用最近事件；剧情分线用它隔离创建前的短期记忆。 */
@@ -1138,6 +1145,7 @@ export function prepareShortTermContext(
         userName: options?.userName,
         appId: appId as import("./settings-types").ContentAppId,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
+        excludeStorySessionId: options?.excludeStorySessionId,
         afterTimestamp: options?.afterTimestamp,
         memoryTarget: options?.memoryTarget,
         timeAware,
@@ -1160,9 +1168,20 @@ export function prepareShortTermContext(
         timeline = timeline.slice(-Math.floor(options.timelineEntryLimit));
     }
 
-    // Activation context: full timeline for keyword matching (not truncated)
-    const wbActivationContext = timeline.slice(-10).map(e => e.content).join("\n");
-    const budget = memConfig.shortTermTokenBudget;
+    // Activation context: 最近时间线事件 + 最近聊天/历史消息一起参与世界书关键词匹配与长期记忆检索；
+    // 只取时间线会漏掉用户刚刚说的话，导致相关长期记忆召回不到、世界书不触发。
+    const activationPool = [
+        ...timeline.map(entry => ({ timestamp: entry.timestamp, content: entry.content })),
+        ...(options?.history ?? [])
+            .filter(message => !isPromptHiddenChatMessage(message, { includeNativeToolHistory: options?.includeNativeToolHistory }))
+            .map(message => ({ timestamp: message.createdAt, content: stripStateAndInnerForPrompt(message.content || "") }))
+            .filter(item => item.content.trim()),
+    ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const wbActivationContext = activationPool.slice(-10).map(item => {
+        const content = item.content.trim();
+        return content.length > 1500 ? `${content.slice(0, 1500)}…` : content;
+    }).join("\n");
+    const budget = typeof options?.budgetOverride === "number" ? options.budgetOverride : memConfig.shortTermTokenBudget;
     const currentTag = getFeatureTag(appId);
     const history = options?.history ?? [];
     // Offline/life callers often pass the online chat as `history`; keep those
@@ -1183,15 +1202,13 @@ export function prepareShortTermContext(
         raw.push({ tag: "recent_moments", order: FEATURE_ORDER.moments, entries: momentsEntries });
     }
 
-    if (appId !== "story") {
-        const storyEntries = timeline.filter(e =>
-            e.sourceApp === "story"
-            && e.sourceDetail !== "black_market_theater"
-            && !isChatOfflineEntry(e)
-        );
-        if (storyEntries.length > 0) {
-            raw.push({ tag: "recent_events", order: FEATURE_ORDER.story, entries: storyEntries });
-        }
+    const storyEntries = timeline.filter(e =>
+        e.sourceApp === "story"
+        && e.sourceDetail !== "black_market_theater"
+        && !isChatOfflineEntry(e)
+    );
+    if (storyEntries.length > 0) {
+        raw.push({ tag: "recent_events", order: FEATURE_ORDER.story, entries: storyEntries });
     }
 
     const theaterEntries = timeline.filter(e => e.sourceApp === "story" && e.sourceDetail === "black_market_theater");
@@ -1292,9 +1309,16 @@ export function prepareShortTermContext(
         raw.push({ tag: "recent_group_chat", order: FEATURE_ORDER.group_chat, entries: offlineGroupChatEntries });
     }
 
-    const offlineDirectChatEntries = skipDirectChatEntries
+    // 线下摘要不在线上私聊的 history 里：默认聊天只跳过线上 direct 条目避免重复，
+    // 必须保留线下 direct 摘要；只有调用方显式传 includeDirectChatEntries: false（如生活现场）
+    // 时才把线上和线下 direct 一起排除。
+    const offlineDirectChatEntries = options?.includeDirectChatEntries === false
         ? []
-        : timeline.filter(e => isChatOfflineEntry(e) && !e.groupSessionId);
+        : timeline.filter(e =>
+            isChatOfflineEntry(e)
+            && !e.groupSessionId
+            && !historyMessageIds.has(e.id)
+        );
     if (offlineDirectChatEntries.length > 0) {
         raw.push({ tag: "recent_chat", order: FEATURE_ORDER.chat, entries: offlineDirectChatEntries });
     }
@@ -1340,20 +1364,41 @@ export function prepareShortTermContext(
     // Truncate from oldest until within budget
     let total = pool.reduce((sum, p) => sum + p.tokens, 0);
     let startIdx = 0;
+    const droppedEntryIds = new Set<string>();
     if (budget > 0) {
-        while (total > budget && startIdx < pool.length) {
-            total -= pool[startIdx].tokens;
-            startIdx++;
+        if (options?.preserveHistory) {
+            // 保留全部 history：Token 预算只用于时间线事件（从最旧事件开始裁剪），
+            // history 本身不占事件预算，避免线下原文/剧情原文把线上记录全部挤掉。
+            const historyTokens = pool.reduce((sum, item) => sum + (item.kind === "history" ? item.tokens : 0), 0);
+            const entryBudgetTotal = budget + historyTokens;
+            const entryIndices = pool
+                .map((item, index) => item.kind === "entry" ? index : -1)
+                .filter(index => index >= 0);
+            for (const index of entryIndices) {
+                if (total <= entryBudgetTotal) break;
+                total -= pool[index].tokens;
+                const item = pool[index];
+                if (item.kind === "entry") droppedEntryIds.add(item.entryId);
+            }
+        } else {
+            while (total > budget && startIdx < pool.length) {
+                total -= pool[startIdx].tokens;
+                startIdx++;
+            }
         }
     }
 
     // Determine survivors
     const survivingEntryIds = new Set<string>();
     const survivingMsgIndices = new Set<number>();
-    for (let i = startIdx; i < pool.length; i++) {
+    const firstSurvivorIndex = options?.preserveHistory ? 0 : startIdx;
+    for (let i = firstSurvivorIndex; i < pool.length; i++) {
         const p = pool[i];
-        if (p.kind === "entry") survivingEntryIds.add(p.entryId);
-        else survivingMsgIndices.add(p.msgIdx);
+        if (p.kind === "entry") {
+            if (!droppedEntryIds.has(p.entryId)) survivingEntryIds.add(p.entryId);
+        } else {
+            survivingMsgIndices.add(p.msgIdx);
+        }
     }
 
     // Build truncated history (preserve original order)
@@ -1380,9 +1425,10 @@ export function prepareShortTermContext(
     }
 
     const unifiedRecentItems: UnifiedRecentItem[] = [];
-    for (let i = startIdx; i < pool.length; i++) {
+    for (let i = firstSurvivorIndex; i < pool.length; i++) {
         const item = pool[i];
         if (item.kind === "entry") {
+            if (droppedEntryIds.has(item.entryId)) continue;
             const meta = entryMeta.get(item.entryId);
             if (!meta) continue;
             unifiedRecentItems.push({
@@ -1419,6 +1465,8 @@ export function prepareGroupShortTermContext(
         excludeGroupSessionId?: string;
         excludeOfflineSessionId?: string;
         includeNativeToolHistory?: boolean;
+        preserveHistory?: boolean;
+        budgetOverride?: number;
         timeAware?: boolean;
         promptTimestampOptions?: PromptTimestampOptions;
     },
@@ -1457,9 +1505,12 @@ export function prepareGroupShortTermContext(
         ...timeline.map(entry => ({ timestamp: entry.timestamp, content: entry.content })),
         ...history.filter(msg => msg.mediaType !== "tool_notice").map(msg => ({ timestamp: msg.createdAt, content: msg.content })),
     ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-    const wbActivationContext = activationPool.slice(-10).map(item => item.content).join("\n");
+    const wbActivationContext = activationPool.slice(-10).map(item => {
+        const content = item.content.trim();
+        return content.length > 1500 ? `${content.slice(0, 1500)}…` : content;
+    }).join("\n");
 
-    const budget = memConfig.shortTermTokenBudget;
+    const budget = typeof options?.budgetOverride === "number" ? options.budgetOverride : memConfig.shortTermTokenBudget;
 
     const raw: { tag: string; order: number; entries: NativeTimelineEntry[] }[] = [];
 
@@ -1594,15 +1645,31 @@ export function prepareGroupShortTermContext(
 
     let total = pool.reduce((sum, item) => sum + item.tokens, 0);
     let startIdx = 0;
+    const droppedEntryIds = new Set<string>();
     if (budget > 0) {
-        while (total > budget && startIdx < pool.length) {
-            total -= pool[startIdx].tokens;
-            startIdx++;
+        if (options?.preserveHistory) {
+            const historyTokens = pool.reduce((sum, item) => sum + (item.kind === "history" ? item.tokens : 0), 0);
+            const entryBudgetTotal = budget + historyTokens;
+            const entryIndices = pool
+                .map((item, index) => item.kind === "entry" ? index : -1)
+                .filter(index => index >= 0);
+            for (const index of entryIndices) {
+                if (total <= entryBudgetTotal) break;
+                total -= pool[index].tokens;
+                const item = pool[index];
+                if (item.kind === "entry") droppedEntryIds.add(item.entryId);
+            }
+        } else {
+            while (total > budget && startIdx < pool.length) {
+                total -= pool[startIdx].tokens;
+                startIdx++;
+            }
         }
     }
 
+    const firstSurvivorIndex = options?.preserveHistory ? 0 : startIdx;
     const survivingMsgIndices = new Set<number>();
-    for (let i = startIdx; i < pool.length; i++) {
+    for (let i = firstSurvivorIndex; i < pool.length; i++) {
         const item = pool[i];
         if (item.kind === "history") {
             survivingMsgIndices.add(item.msgIdx);
@@ -1618,9 +1685,10 @@ export function prepareGroupShortTermContext(
     });
 
     const unifiedRecentItems: UnifiedRecentItem[] = [];
-    for (let i = startIdx; i < pool.length; i++) {
+    for (let i = firstSurvivorIndex; i < pool.length; i++) {
         const item = pool[i];
         if (item.kind === "entry") {
+            if (droppedEntryIds.has(item.entryId)) continue;
             const entry = entryMeta.get(item.entryId);
             if (!entry) continue;
             unifiedRecentItems.push({

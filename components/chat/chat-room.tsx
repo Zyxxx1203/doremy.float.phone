@@ -6,7 +6,7 @@ import { setOnlineChatForegroundLease } from "@/lib/life/life-scheduler-coordina
 import { syncLifeScheduleSnapshot } from "@/lib/life/life-schedule-cloud";
 
 import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { storeMediaBase64, loadMediaBlob } from "@/lib/media-cache-storage";
+import { storeMediaBase64, loadMediaBlob, deleteMediaRef } from "@/lib/media-cache-storage";
 import { downloadFile } from "@/lib/download-utils";
 import { generateImageFromConfiguredApi } from "@/lib/image-generation-service";
 import { ChatSession, ChatMessage, CHAT_APP_SETTINGS_UPDATED_EVENT, CHAT_INITIAL_VISIBLE_MESSAGE_COUNT, CHAT_LOAD_MORE_MESSAGE_COUNT, CHAT_REQUEST_REPLY_EVENT, loadChatAppSettings, loadChatMessages, loadChatSessions, saveChatSessions, CHAT_MESSAGE_PUSHED_EVENT, pushChatMessage, updateChatMessage, deleteChatMessage, deleteChatMessagesFrom, deleteChatMessagesByIds, retractChatMessage, editChatMessage, updateMessageMediaData, replaceResponseBatchWithParts, replaceGroupResponseRound, isReadingDiscussMessage, isSystemInstructionMessage, getSystemInstructionDisplayContent, createResponseBatchId, createResponseRoundId, getLatestStateValues, getLatestCharacterStateValues, compareChatMessages, isSessionStreamingEnabled, resolveChatBackgroundImage, resolveChatUserAvatar, resolveSessionCharacterId } from "@/lib/chat-storage";
@@ -57,7 +57,7 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { deleteWeixinCloudMessagesFromCloud, emitWeixinSyncToast, syncAllWeixinBotRuntimesToCloud } from "@/lib/weixin-cloud-sync";
 import { loadBindingConfig, loadPresets, loadRegexes, resolveBinding, resolveUserIdentity, USER_IDENTITIES_UPDATED_EVENT } from "@/lib/settings-storage";
 import { generateGroupChatCompletion, generateGroupOfflineChatCompletion, parseGroupChatResponse, buildEditableGroupRoundText } from "@/lib/group-chat-engine";
-import { addChatOfflineSceneImage, adoptOrphanChatOfflineTurns, appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, loadOrphanChatOfflineSessions, parseOfflineResponse, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineOrphanSession, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
+import { addChatOfflineSceneImage, adoptOrphanChatOfflineTurns, appendChatOfflineTurn, deleteChatOfflineTurn, deleteChatOfflineTurnsFrom, extractThinkingTag, loadChatOfflineTurns, loadOrphanChatOfflineSessions, parseOfflineResponse, removeChatOfflineSceneImage, replaceChatOfflineSceneImage, saveChatOfflineTurns, updateChatOfflineTurn, type ChatOfflineOrphanSession, type ChatOfflineTurn } from "@/lib/chat-offline-storage";
 import { applyDisplayRegex, applyEditRegex } from "@/lib/llm-prompt-assembler";
 import { scheduleFollowUp, cancelFollowUp, cancelBackgroundGeneration, isBackgroundReplyGenerating } from "@/lib/follow-up-service";
 import { beginTurn } from "@/lib/turn-coordinator";
@@ -1432,6 +1432,10 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
     const [selectedOfflineTurnIds, setSelectedOfflineTurnIds] = useState<Set<string>>(new Set());
     const [selectedOfflineImageIds, setSelectedOfflineImageIds] = useState<Set<string>>(new Set());
     const [offlineExportBusy, setOfflineExportBusy] = useState(false);
+    const [offlineSceneRegenerateBusy, setOfflineSceneRegenerateBusy] = useState(false);
+    const [offlineImageViewer, setOfflineImageViewer] = useState<{ turnId: string; imageId: string } | null>(null);
+    const [offlineRegeneratePromptOpen, setOfflineRegeneratePromptOpen] = useState(false);
+    const [offlineRegeneratePromptDraft, setOfflineRegeneratePromptDraft] = useState("");
     const [offlineImageUrls, setOfflineImageUrls] = useState<Record<string, string>>({});
     const offlineImageUrlsRef = useRef<string[]>([]);
     const [offlineVisibleCount, setOfflineVisibleCount] = useState(OFFLINE_INITIAL_LOAD);
@@ -2145,6 +2149,9 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setOfflineSelectMode(false);
         setSelectedOfflineTurnIds(new Set());
         setSelectedOfflineImageIds(new Set());
+        setOfflineImageViewer(null);
+        setOfflineRegeneratePromptOpen(false);
+        setOfflineRegeneratePromptDraft("");
         setOfflineTurns(loadChatOfflineTurns(session.id));
         setOrphanOfflineSessions(loadOrphanChatOfflineSessions());
 
@@ -4911,6 +4918,28 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setSelectedOfflineImageIds(new Set());
     };
 
+    const offlineViewerImages = useMemo(
+        () => offlineTurns.flatMap(turn => (turn.images || []).map(image => ({ turn, image }))),
+        [offlineTurns],
+    );
+    const offlineViewerIndex = offlineImageViewer
+        ? offlineViewerImages.findIndex(item => item.turn.id === offlineImageViewer.turnId && item.image.id === offlineImageViewer.imageId)
+        : -1;
+    const offlineViewerEntry = offlineViewerIndex >= 0 ? offlineViewerImages[offlineViewerIndex] : null;
+
+    const openOfflineImageViewer = (turnId: string, imageId: string) => {
+        const image = offlineTurns.find(turn => turn.id === turnId)?.images?.find(item => item.id === imageId);
+        setOfflineImageViewer({ turnId, imageId });
+        setOfflineRegeneratePromptOpen(false);
+        setOfflineRegeneratePromptDraft(image?.customPrompt || "");
+    };
+
+    const closeOfflineImageViewer = () => {
+        setOfflineImageViewer(null);
+        setOfflineRegeneratePromptOpen(false);
+        setOfflineRegeneratePromptDraft("");
+    };
+
     const toggleOfflineTurnSelected = (turnId: string) => {
         setSelectedOfflineTurnIds(prev => {
             const next = new Set(prev);
@@ -4929,19 +4958,28 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         });
     };
 
-    const selectAllVisibleOffline = () => {
+    const selectAllOffline = () => {
+        setSelectedOfflineTurnIds(new Set(offlineTurns.map(turn => turn.id)));
+        setSelectedOfflineImageIds(new Set(offlineTurns.flatMap(turn => (turn.images || []).map(image => image.id))));
+    };
+
+    const selectVisibleOffline = () => {
         setSelectedOfflineTurnIds(new Set(visibleOfflineTurns.map(turn => turn.id)));
         setSelectedOfflineImageIds(new Set(visibleOfflineTurns.flatMap(turn => (turn.images || []).map(image => image.id))));
     };
 
-    const generateOfflineSceneImage = async () => {
-        if (offlineSceneImageBusy || isOfflineGenerating) return;
-        const targetTurn = [...offlineTurns].reverse().find(turn => turn.assistantContent.trim());
+    const generateOfflineSceneImage = async (options?: { turnId?: string; replaceImageId?: string; customPrompt?: string }) => {
+        if (offlineSceneImageBusy || offlineSceneRegenerateBusy || isOfflineGenerating) return;
+        const targetTurn = options?.turnId
+            ? offlineTurns.find(turn => turn.id === options.turnId)
+            : [...offlineTurns].reverse().find(turn => turn.assistantContent.trim());
         if (!targetTurn) {
             showChatToast("先完成一轮线下聊天，再生成当前场景图", 2500);
             return;
         }
-        setOfflineSceneImageBusy(true);
+        const replacing = Boolean(options?.replaceImageId);
+        if (replacing) setOfflineSceneRegenerateBusy(true);
+        else setOfflineSceneImageBusy(true);
         try {
             const characterId = resolveSessionCharacterId(session) || "";
             const baseParticipants = session.isGroup
@@ -4953,12 +4991,14 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
             const participantNames = participantIds
                 .map(id => id === "__user__" ? (userIdentityForScene?.name || "用户") : chars.find(character => character.id === id)?.name || id)
                 .filter(Boolean);
+            const customPrompt = (options?.customPrompt ?? "").trim();
             const description = [
                 "线下聊天当前场景的单帧插画，保持角色外观、服装与当前氛围，不要添加无关人物或分格文字。",
                 `场景人物：${participantNames.join("、") || "角色与用户"}`,
                 `用户刚刚：${targetTurn.userContent.slice(0, 600)}`,
                 `当前场景正文：${targetTurn.assistantContent.slice(0, 1400)}`,
-            ].join("\n");
+                customPrompt ? `补充画面要求：${customPrompt.slice(0, 800)}` : "",
+            ].filter(Boolean).join("\n");
             const result = await generateImageFromConfiguredApi({
                 description,
                 characterId: session.isGroup ? (session.participantIds?.[0] || characterId) : characterId,
@@ -4971,20 +5011,116 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                 showChatToast("生图服务未返回图片，请先检查「设置 → 生图设置」", 3000);
                 return;
             }
-            const updated = addChatOfflineSceneImage(session.id, targetTurn.id, {
-                mediaRef: result.mediaRef,
-                prompt: result.prompt,
-                mimeType: result.mimeType,
-            });
+            const oldImage = replacing
+                ? targetTurn.images?.find(image => image.id === options?.replaceImageId)
+                : undefined;
+            const updated = replacing && options?.replaceImageId
+                ? replaceChatOfflineSceneImage(session.id, targetTurn.id, options.replaceImageId, {
+                    mediaRef: result.mediaRef,
+                    prompt: result.prompt,
+                    mimeType: result.mimeType,
+                    ...(customPrompt ? { customPrompt } : {}),
+                })
+                : addChatOfflineSceneImage(session.id, targetTurn.id, {
+                    mediaRef: result.mediaRef,
+                    prompt: result.prompt,
+                    mimeType: result.mimeType,
+                    ...(customPrompt ? { customPrompt } : {}),
+                });
             if (updated) {
                 setOfflineTurns(current => current.map(turn => turn.id === updated.id ? updated : turn));
-                showChatToast("当前线下场景图已生成", 2000);
+                if (oldImage?.mediaRef && oldImage.mediaRef !== result.mediaRef) {
+                    const oldUrl = offlineImageUrlsRef.current;
+                    setOfflineImageUrls(prev => {
+                        const next = { ...prev };
+                        const url = next[oldImage.mediaRef];
+                        if (url) {
+                            URL.revokeObjectURL(url);
+                            offlineImageUrlsRef.current = oldUrl.filter(item => item !== url);
+                        }
+                        delete next[oldImage.mediaRef];
+                        return next;
+                    });
+                    await deleteMediaRef(oldImage.mediaRef).catch(() => undefined);
+                }
+                if (replacing) {
+                    setOfflineRegeneratePromptOpen(false);
+                    showChatToast("线下场景图已重新生成并替换", 2000);
+                } else {
+                    showChatToast("当前线下场景图已生成", 2000);
+                }
+            } else if (replacing && oldImage) {
+                await deleteMediaRef(result.mediaRef).catch(() => undefined);
+                showChatToast("原场景图已不存在，本次生成未保存", 2400);
             }
         } catch (error) {
             showChatToast(`场景图生成失败：${error instanceof Error ? error.message : String(error)}`, 3000);
         } finally {
-            setOfflineSceneImageBusy(false);
+            if (replacing) setOfflineSceneRegenerateBusy(false);
+            else setOfflineSceneImageBusy(false);
         }
+    };
+
+    const downloadOfflineSceneImage = async (turn: ChatOfflineTurn, image: NonNullable<ChatOfflineTurn["images"]>[number]) => {
+        try {
+            const stored = await loadMediaBlob(image.mediaRef).catch(() => null);
+            if (!stored) {
+                showChatToast("读取原图失败，请稍后再试", 2400);
+                return;
+            }
+            const ext = stored.mimeType.includes("jpeg") ? "jpg"
+                : stored.mimeType.includes("webp") ? "webp"
+                : stored.mimeType.includes("gif") ? "gif"
+                : stored.mimeType.includes("svg") ? "svg"
+                : stored.mimeType.includes("png") ? "png"
+                : "png";
+            const safeTurn = turn.id.replace(/[^a-zA-Z0-9_-]+/g, "_");
+            const safeImage = image.id.replace(/[^a-zA-Z0-9_-]+/g, "_");
+            await downloadFile(stored.blob, `Float-线下场景-${safeTurn}-${safeImage}.${ext}`, { destination: "file" });
+            showChatToast("已保存场景原图", 1800);
+        } catch (error) {
+            showChatToast(`保存场景图失败：${error instanceof Error ? error.message : String(error)}`, 3000);
+        }
+    };
+
+    const deleteOfflineSceneImage = async (turnId: string, imageId: string) => {
+        const turn = offlineTurns.find(item => item.id === turnId);
+        const image = turn?.images?.find(item => item.id === imageId);
+        if (!turn || !image) return;
+        if (!window.confirm("确定删除这张线下场景图吗？会同时清理本地媒体缓存。")) return;
+        const updated = removeChatOfflineSceneImage(session.id, turnId, imageId);
+        setSelectedOfflineImageIds(prev => {
+            const next = new Set(prev);
+            next.delete(imageId);
+            return next;
+        });
+        if (updated) {
+            setOfflineTurns(current => current.map(item => item.id === updated.id ? updated : item));
+        }
+        const index = offlineViewerImages.findIndex(item => item.turn.id === turnId && item.image.id === imageId);
+        const remaining = offlineViewerImages.filter(item => item.image.id !== imageId);
+        if (offlineImageViewer?.imageId === imageId) {
+            if (remaining.length === 0) closeOfflineImageViewer();
+            else {
+                const nextIndex = Math.min(index, remaining.length - 1);
+                const nextEntry = remaining[Math.max(0, nextIndex)];
+                setOfflineImageViewer({ turnId: nextEntry.turn.id, imageId: nextEntry.image.id });
+                setOfflineRegeneratePromptOpen(false);
+                setOfflineRegeneratePromptDraft(nextEntry.image.customPrompt || "");
+            }
+        }
+        setOfflineImageUrls(prev => {
+            const next = { ...prev };
+            const oldUrl = next[image.mediaRef];
+            if (oldUrl) {
+                URL.revokeObjectURL(oldUrl);
+                offlineImageUrlsRef.current = offlineImageUrlsRef.current.filter(url => url !== oldUrl);
+            }
+            delete next[image.mediaRef];
+            return next;
+        });
+        await deleteMediaRef(image.mediaRef).catch(() => undefined);
+        showChatToast("已删除线下场景图", 1800);
     };
 
     const exportSelectedOffline = async () => {
@@ -5109,6 +5245,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
         setQuotingMessage(null);
         setActiveOfflineTarget(null);
         resetOfflineSelection();
+        closeOfflineImageViewer();
         setOfflineTurns(loadChatOfflineTurns(session.id));
         setOfflineVisibleCount(OFFLINE_INITIAL_LOAD);
         setOfflineMode(prev => {
@@ -6911,7 +7048,19 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                                                     <div
                                                         key={image.id}
                                                         className={`chat-offline-image-tile${selected ? " is-selected" : ""}`}
-                                                        onClick={offlineSelectMode ? () => toggleOfflineImageSelected(image.id) : undefined}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        aria-label={offlineSelectMode ? "选择这张场景图" : "查看线下场景图"}
+                                                        onClick={() => {
+                                                            if (offlineSelectMode) toggleOfflineImageSelected(image.id);
+                                                            else openOfflineImageViewer(turn.id, image.id);
+                                                        }}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key !== "Enter" && event.key !== " ") return;
+                                                            event.preventDefault();
+                                                            if (offlineSelectMode) toggleOfflineImageSelected(image.id);
+                                                            else openOfflineImageViewer(turn.id, image.id);
+                                                        }}
                                                     >
                                                         {imageUrl ? (
                                                             // eslint-disable-next-line @next/next/no-img-element
@@ -7661,18 +7810,28 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                         <X size={20} strokeWidth={1.8} />
                     </button>
                     <div className="chat-multi-select-summary">
-                        <strong>已选 {selectedOfflineTurnIds.size} 条消息 · {selectedOfflineImageIds.size} 张场景图</strong>
+                        <strong>已选 {selectedOfflineTurnIds.size} / {offlineTurns.length} 条消息 · {selectedOfflineImageIds.size} 张场景图</strong>
                         <span>仅导出所选线下内容，不影响线上聊天记录</span>
                     </div>
                     <button
                         type="button"
                         className="chat-multi-select-icon-btn"
-                        onClick={selectAllVisibleOffline}
-                        aria-label="全选当前线下消息"
-                        title="全选当前可见内容"
-                        style={{ width: "auto", padding: "0 10px", fontSize: 12, fontWeight: 600 }}
+                        onClick={selectAllOffline}
+                        aria-label="全选全部线下消息"
+                        title="全选全部线下消息与场景图（包括尚未展开的记录）"
+                        style={{ width: "auto", padding: "0 8px", fontSize: 11, fontWeight: 600 }}
                     >
-                        全选
+                        全选全部
+                    </button>
+                    <button
+                        type="button"
+                        className="chat-multi-select-icon-btn"
+                        onClick={selectVisibleOffline}
+                        aria-label="仅选当前可见的线下消息"
+                        title="仅选择当前已展开可见的消息和场景图"
+                        style={{ width: "auto", padding: "0 8px", fontSize: 11, fontWeight: 600 }}
+                    >
+                        仅选可见
                     </button>
                     <button
                         type="button"
@@ -7729,7 +7888,7 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                     onSendText={handleOfflineSend}
                     onStopGeneration={clearOfflineGeneration}
                     onGenerateSceneImage={() => { void generateOfflineSceneImage(); }}
-                    sceneImageBusy={offlineSceneImageBusy}
+                    sceneImageBusy={offlineSceneImageBusy || offlineSceneRegenerateBusy}
                     onToggleSelectMode={() => {
                         setShowEmojiPanel(false);
                         setSelectedOfflineTurnIds(new Set());
@@ -7772,6 +7931,138 @@ export function ChatRoom({ session, onBack, onDeleted, isActive = true }: ChatRo
                 onSendSticker={(name, url) => { setShowStickerPanel(false); sendRichMessage("sticker", { label: name, stickerUrl: url }); }}
             />
             ))}
+
+            {offlineViewerEntry && (() => {
+                const { turn, image } = offlineViewerEntry;
+                const imageUrl = offlineImageUrls[image.mediaRef];
+                const goRelative = (delta: number) => {
+                    const nextIndex = offlineViewerIndex + delta;
+                    if (nextIndex < 0 || nextIndex >= offlineViewerImages.length) return;
+                    const nextEntry = offlineViewerImages[nextIndex];
+                    openOfflineImageViewer(nextEntry.turn.id, nextEntry.image.id);
+                };
+                return (
+                    <div
+                        className="chat-offline-image-viewer"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="线下场景图查看器"
+                        onClick={closeOfflineImageViewer}
+                    >
+                        <div className="chat-offline-image-viewer-toolbar" onClick={(event) => event.stopPropagation()}>
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-btn"
+                                onClick={() => { void downloadOfflineSceneImage(turn, image); }}
+                                aria-label="下载保存场景图"
+                                title="下载原图"
+                            >
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
+                            </button>
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-btn"
+                                disabled={offlineSceneRegenerateBusy}
+                                onClick={() => {
+                                    setOfflineRegeneratePromptDraft(image.customPrompt || "");
+                                    setOfflineRegeneratePromptOpen(true);
+                                }}
+                                aria-label="重新生成这张场景图"
+                                title="重新生成并替换这张场景图"
+                            >
+                                {offlineSceneRegenerateBusy ? <Loader2 size={18} className="animate-spin" /> : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>}
+                            </button>
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-btn"
+                                disabled={offlineSceneRegenerateBusy}
+                                onClick={() => { void deleteOfflineSceneImage(turn.id, image.id); }}
+                                aria-label="删除这张场景图"
+                                title="删除"
+                            >
+                                <Trash2 size={18} strokeWidth={1.8} />
+                            </button>
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-btn"
+                                onClick={closeOfflineImageViewer}
+                                aria-label="关闭图片"
+                                title="关闭"
+                            >
+                                <X size={20} strokeWidth={1.8} />
+                            </button>
+                        </div>
+                        <div className="chat-offline-image-viewer-stage" onClick={(event) => event.stopPropagation()}>
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-nav"
+                                disabled={offlineViewerIndex <= 0}
+                                onClick={() => goRelative(-1)}
+                                aria-label="上一张场景图"
+                            >
+                                ‹
+                            </button>
+                            {imageUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={imageUrl} alt="线下场景图" className="chat-offline-image-viewer-img" />
+                            ) : (
+                                <div className="chat-offline-image-viewer-loading">图片加载中…</div>
+                            )}
+                            <button
+                                type="button"
+                                className="chat-offline-image-viewer-nav"
+                                disabled={offlineViewerIndex >= offlineViewerImages.length - 1}
+                                onClick={() => goRelative(1)}
+                                aria-label="下一张场景图"
+                            >
+                                ›
+                            </button>
+                        </div>
+                        <div className="chat-offline-image-viewer-footer" onClick={(event) => event.stopPropagation()}>
+                            <span>{offlineViewerIndex + 1} / {offlineViewerImages.length}</span>
+                            <span>线下场景图 · {formatChatUiTime(image.createdAt)}</span>
+                            {image.customPrompt ? <span className="chat-offline-image-viewer-prompt">补充描述：{image.customPrompt}</span> : null}
+                        </div>
+                        {offlineRegeneratePromptOpen && (
+                            <div className="chat-offline-image-regenerate-panel" onClick={(event) => event.stopPropagation()}>
+                                <div className="chat-offline-image-regenerate-title">重新生成并替换这张场景图</div>
+                                <textarea
+                                    value={offlineRegeneratePromptDraft}
+                                    onChange={(event) => setOfflineRegeneratePromptDraft(event.target.value)}
+                                    rows={2}
+                                    maxLength={800}
+                                    placeholder="补充画面描述（可留空，留空则按当前线下场景自动生成）"
+                                    className="chat-offline-image-regenerate-input"
+                                />
+                                <div className="chat-offline-image-regenerate-actions">
+                                    <button
+                                        type="button"
+                                        className="chat-offline-image-regenerate-cancel"
+                                        disabled={offlineSceneRegenerateBusy}
+                                        onClick={() => setOfflineRegeneratePromptOpen(false)}
+                                    >
+                                        取消
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="chat-offline-image-regenerate-confirm"
+                                        disabled={offlineSceneRegenerateBusy}
+                                        onClick={() => {
+                                            void generateOfflineSceneImage({
+                                                turnId: turn.id,
+                                                replaceImageId: image.id,
+                                                customPrompt: offlineRegeneratePromptDraft,
+                                            });
+                                        }}
+                                    >
+                                        {offlineSceneRegenerateBusy ? "正在生成…" : "确认重新生成"}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                );
+            })()}
 
             {showConfirmMultiDelete && (
                 <ConfirmDialog
